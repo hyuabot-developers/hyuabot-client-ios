@@ -10,10 +10,8 @@ import UIKit
 /// "알림 받기" and "모든 정류장" actions.
 final class ShuttleExpandedTransferCellView: UITableViewCell {
     static let reuseIdentifier = "ShuttleExpandedTransferCellView"
-    static let transferHeaderHeight: CGFloat = 34
     static let actionHeight: CGFloat = 44
     static let verticalGap: CGFloat = 10
-    static let noteHeight: CGFloat = 40
     static let bottomPadding: CGFloat = 12
 
     private let cardView = UIView()
@@ -86,15 +84,9 @@ final class ShuttleExpandedTransferCellView: UITableViewCell {
     }
 
     static func preferredHeight(transferView: ShuttleTransferInfoView?) -> CGFloat {
-        preferredHeight(transferViews: transferView.map { [$0] } ?? [])
-    }
-
-    static func preferredHeight(transferViews: [ShuttleTransferInfoView]) -> CGFloat {
         let actions = actionHeight + bottomPadding
-        let visible = transferViews.filter { $0.preferredHeight > 0 }
-        guard !visible.isEmpty else { return actions }
-        let groups = visible.reduce(CGFloat(0)) { $0 + transferHeaderHeight + $1.preferredHeight + ($1.inlineNote == nil ? 0 : noteHeight) }
-        return groups + verticalGap + actions
+        guard let transferView, transferView.preferredHeight > 0 else { return actions }
+        return transferView.preferredHeight + verticalGap + actions
     }
 
     func setup(
@@ -103,87 +95,16 @@ final class ShuttleExpandedTransferCellView: UITableViewCell {
         onAlarm: @escaping () -> Void,
         onStops: @escaping () -> Void
     ) {
-        setup(transferViews: transferView.map { [$0] } ?? [], isAlarmActive: isAlarmActive, onAlarm: onAlarm, onStops: onStops)
-    }
-
-    func setup(
-        transferViews: [ShuttleTransferInfoView],
-        isAlarmActive: Bool,
-        onAlarm: @escaping () -> Void,
-        onStops: @escaping () -> Void
-    ) {
         clearContent()
         self.onAlarm = onAlarm
         self.onStops = onStops
         updateAlarmButton(isActive: isAlarmActive)
-        let visible = transferViews.filter { $0.preferredHeight > 0 }
-        guard !visible.isEmpty else {
+        guard let transferView, transferView.preferredHeight > 0 else {
             panelView.isHidden = true
             return
         }
         panelView.isHidden = false
-        for (index, transferView) in visible.enumerated() {
-            groupStack.addArrangedSubview(makeGroup(transferView: transferView, showsTopDivider: index > 0))
-        }
-    }
-
-    private func makeGroup(transferView: ShuttleTransferInfoView, showsTopDivider: Bool) -> UIView {
-        let group = UIView()
-        let header = UILabel()
-        header.numberOfLines = 1
-        header.lineBreakMode = .byTruncatingTail
-        header.attributedText = Self.headerText(
-            location: transferView.inlineLocationName,
-            walkMinutes: transferView.inlineConnectorTravelMinutes
-        )
-        let separator = UIView()
-        separator.backgroundColor = SettingsStyle.Color.separator
-        group.addSubview(header)
-        group.addSubview(separator)
-        group.addSubview(transferView)
-        header.snp.makeConstraints { make in
-            make.top.equalToSuperview()
-            make.height.equalTo(Self.transferHeaderHeight)
-            make.leading.trailing.equalToSuperview().inset(12)
-        }
-        separator.snp.makeConstraints { make in
-            make.top.equalTo(header.snp.bottom)
-            make.leading.trailing.equalToSuperview()
-            make.height.equalTo(1 / UIScreen.main.scale)
-        }
-        if let note = transferView.inlineNote {
-            let noteLabel = UILabel()
-            noteLabel.numberOfLines = 2
-            noteLabel.font = SettingsStyle.font(12)
-            noteLabel.textColor = SettingsStyle.Color.secondaryText
-            noteLabel.text = note
-            group.addSubview(noteLabel)
-            noteLabel.snp.makeConstraints { make in
-                make.leading.trailing.equalToSuperview().inset(12)
-                make.bottom.equalToSuperview()
-                make.height.equalTo(Self.noteHeight)
-            }
-            transferView.snp.remakeConstraints { make in
-                make.top.equalTo(separator.snp.bottom)
-                make.leading.trailing.equalToSuperview()
-                make.bottom.equalTo(noteLabel.snp.top)
-            }
-        } else {
-            transferView.snp.remakeConstraints { make in
-                make.top.equalTo(separator.snp.bottom)
-                make.leading.trailing.bottom.equalToSuperview()
-            }
-        }
-        if showsTopDivider {
-            let divider = UIView()
-            divider.backgroundColor = SettingsStyle.Color.separator
-            group.addSubview(divider)
-            divider.snp.makeConstraints { make in
-                make.top.leading.trailing.equalToSuperview()
-                make.height.equalTo(1 / UIScreen.main.scale)
-            }
-        }
-        return group
+        groupStack.addArrangedSubview(transferView)
     }
 
     private func clearContent() {
@@ -217,24 +138,6 @@ final class ShuttleExpandedTransferCellView: UITableViewCell {
         attributed.font = SettingsStyle.font(14, bold: true)
         configuration.attributedTitle = attributed
         button.configuration = configuration
-    }
-
-    private static func headerText(location: String?, walkMinutes: Int?) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        if let location {
-            result.append(NSAttributedString(
-                string: String(format: String(localized: "shuttle.expand.alight.%@"), locale: Locale.current, location),
-                attributes: [.font: SettingsStyle.font(13, bold: true), .foregroundColor: SettingsStyle.Color.text]
-            ))
-        }
-        if let walkMinutes {
-            let walk = String(format: String(localized: "shuttle.expand.walk.%lld"), locale: Locale.current, walkMinutes)
-            result.append(NSAttributedString(
-                string: (result.length > 0 ? " · " : "") + walk,
-                attributes: [.font: SettingsStyle.font(12), .foregroundColor: SettingsStyle.Color.secondaryText]
-            ))
-        }
-        return result
     }
 
     @objc

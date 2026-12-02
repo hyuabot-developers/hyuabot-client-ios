@@ -74,7 +74,6 @@ class ShuttleRealtimeTimeTableDelegate: NSObject {
     let stopID: ShuttleStopEnum
     var activeBoardingAlarmKeys: Set<String> = []
     var showsInitialSkeleton = true
-    var transferViewProvider: ((ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) -> [ShuttleTransferInfoView])?
     private var expandedRow: Int?
 
     required init(
@@ -124,8 +123,8 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
             return ShuttleRealtimeCellView.informationRowHeight
         }
         if isExpansionRow(indexPath) {
-            let item = expandedRow.flatMap { timetableData?.indices.contains($0) == true ? timetableData?[$0] : nil }
-            return ShuttleExpandedTransferCellView.preferredHeight(transferViews: item.flatMap { transferViewProvider?($0) } ?? [])
+            // Android shows transfers only on direction cards, so the departure-order panel holds just the actions.
+            return ShuttleExpandedTransferCellView.preferredHeight(transferView: nil)
         }
         if hasNoEntries {
             return UITableView.automaticDimension
@@ -177,7 +176,7 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
             let stopID = stopID
             expandedCell.setCardBottomRounded(expandedRow == min(data.count, 8) - 1)
             expandedCell.setup(
-                transferViews: transferViewProvider?(item) ?? [],
+                transferView: nil,
                 isAlarmActive: isBoardingAlarmActive(stopID: stopID, item: item),
                 onAlarm: { [weak self] in self?.showAlarmVC(stopID, item) },
                 onStops: { [weak self] in self?.showViaVC(item) }

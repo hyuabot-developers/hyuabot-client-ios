@@ -36,7 +36,6 @@ class ShuttleRealtimeTabVC: UIViewController {
     var onActiveTableChanged: (() -> Void)?
     private(set) var transferInfoView: ShuttleTransferInfoView?
     private var transferInfoViewsByIndexPath: [IndexPath: ShuttleTransferInfoView] = [:]
-    private var transferInfoViewsByOrderSeq: [String: ShuttleTransferInfoView] = [:]
     private var expandedShuttleIndexPath: IndexPath?
     private var isAnimatingShuttleExpansion = false
     private var latestTransferData: ShuttleRealtimePageQuery.Data?
@@ -141,7 +140,6 @@ class ShuttleRealtimeTabVC: UIViewController {
             stopID: self.stopID
         )
         super.init(nibName: nil, bundle: nil)
-        timetableDelegate.transferViewProvider = { [weak self] item in self?.orderTransferViews(for: item) ?? [] }
     }
 
     @available(*, unavailable)
@@ -229,9 +227,6 @@ class ShuttleRealtimeTabVC: UIViewController {
                 guard let self else { return }
                 latestTransferData = data
                 for transferView in transferInfoViewsByIndexPath.values {
-                    transferView.setup(data: data)
-                }
-                for transferView in transferInfoViewsByOrderSeq.values {
                     transferView.setup(data: data)
                 }
                 shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
@@ -403,35 +398,6 @@ class ShuttleRealtimeTabVC: UIViewController {
         case 1: .terminal
         case 2: .jungangStation
         default: nil
-        }
-    }
-
-    private func orderTransferViews(
-        for item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order
-    ) -> [ShuttleTransferInfoView] {
-        guard shouldShowTransferSection else { return [] }
-        let stopNames = Set(item.stops.map(\.stop))
-        let destinations: [ShuttleTransferDestination] = switch item.route.tag {
-        case "DY" where stopNames.contains("terminal"): [.terminal]
-        case "DJ": []
-        default:
-            [
-                stopNames.contains("station") ? ShuttleTransferDestination.station : nil,
-                stopNames.contains("terminal") ? ShuttleTransferDestination.terminal : nil
-            ].compactMap { $0 }
-        }
-        return destinations.map { destination in
-            let cacheKey = "\(item.seq)-\(destination)"
-            let transferView: ShuttleTransferInfoView
-            if let cached = transferInfoViewsByOrderSeq[cacheKey] {
-                transferView = cached
-            } else {
-                transferView = ShuttleTransferInfoView(stopID: stopID, destination: destination, presentation: .inline)
-                transferInfoViewsByOrderSeq[cacheKey] = transferView
-            }
-            transferView.selectShuttle(item)
-            transferView.setup(data: latestTransferData)
-            return transferView
         }
     }
 

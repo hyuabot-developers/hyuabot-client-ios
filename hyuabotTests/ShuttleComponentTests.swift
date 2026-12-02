@@ -73,22 +73,16 @@ final class ShuttleComponentTests: XCTestCase {
         XCTAssertFalse(descendants(of: cell).contains { $0 is BusRouteBadgeView })
     }
 
-    func testCompactBusTransferRowShowsRealtimeThenLog() throws {
-        let realtime = transferEntry(minutes: 3, stops: 2, source: .realtime, clockTime: nil)
-        let log = transferEntry(
-            minutes: nil,
-            stops: nil,
-            source: .arrivalLog,
-            clockTime: Foundation.Date(timeIntervalSince1970: 1_794_456_000)
-        )
-        let view = ShuttleCompactTransferRowView(row: transferRow(timeline: [realtime, log]))
-        let texts = visibleTexts(view)
-        XCTAssertTrue(texts.contains(try XCTUnwrap(log.scheduledArrivalText)))
-        XCTAssertTrue(texts.contains { $0.contains(minuteText(3)) })
-        XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).contains(try XCTUnwrap(log.scheduledArrivalText)))
+    func testCompactTransferRowShowsPlusMinutesWithoutWalkSubtraction() throws {
+        var entry = transferEntry(minutes: 3, stops: 2, source: .realtime, clockTime: nil)
+        entry.plusMinutes = 12
+        let view = ShuttleCompactTransferRowView(row: transferRow(timeline: [entry]))
+        let plus = String(format: String(localized: "shuttle.route.plus.%lld"), locale: Locale.current, 12)
+        XCTAssertTrue(visibleTexts(view).contains(plus))
+        XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).contains(plus))
     }
 
-    func testCompactBusTransferRowShowsLogOnly() throws {
+    func testCompactBusTransferRowFallsBackToFirstLogArrival() throws {
         let first = transferEntry(
             minutes: nil, stops: nil, source: .arrivalLog,
             clockTime: Foundation.Date(timeIntervalSince1970: 1_794_456_000)
@@ -99,40 +93,56 @@ final class ShuttleComponentTests: XCTestCase {
         )
         let view = ShuttleCompactTransferRowView(row: transferRow(timeline: [first, second]))
         let texts = visibleTexts(view)
-        XCTAssertTrue(texts.contains(try XCTUnwrap(first.scheduledArrivalText)))
-        XCTAssertTrue(texts.contains(try XCTUnwrap(second.scheduledArrivalText)))
-        XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).contains(try XCTUnwrap(first.scheduledArrivalText)))
-        XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).contains(try XCTUnwrap(second.scheduledArrivalText)))
-    }
-
-    func testCompactBusTransferRowShowsTwoRealtimeArrivals() {
-        let first = transferEntry(minutes: 3, stops: 2, source: .realtime, clockTime: nil)
-        let second = transferEntry(minutes: 7, stops: 4, source: .realtime, clockTime: nil)
-        let view = ShuttleCompactTransferRowView(row: transferRow(timeline: [first, second]))
-        let texts = visibleTexts(view)
-        XCTAssertTrue(texts.contains { $0.contains(minuteText(3)) })
-        XCTAssertTrue(texts.contains { $0.contains(minuteText(7)) })
-    }
-
-    func testCompactBusTransferRowHandlesEmptyTimeline() {
-        let view = ShuttleCompactTransferRowView(row: transferRow(timeline: []))
-        XCTAssertEqual(view.accessibilityLabel, "50")
-        XCTAssertEqual(ShuttleCompactTransferRowView.rowHeight, 48)
-    }
-
-    func testCompactSubwayTransferRowStaysSingleLine() throws {
-        let first = transferEntry(
-            minutes: nil, stops: nil, source: .arrivalLog,
-            clockTime: Foundation.Date(timeIntervalSince1970: 1_794_456_000)
-        )
-        let second = transferEntry(
-            minutes: nil, stops: nil, source: .arrivalLog,
-            clockTime: Foundation.Date(timeIntervalSince1970: 1_794_456_600)
-        )
-        let row = TransferRow(name: "50", targetName: "Terminal", color: .systemGreen, vehicleType: .subway, timeline: [first, second])
-        let texts = visibleTexts(ShuttleCompactTransferRowView(row: row))
         XCTAssertTrue(texts.contains(try XCTUnwrap(first.scheduledArrivalText)))
         XCTAssertFalse(texts.contains(try XCTUnwrap(second.scheduledArrivalText)))
+    }
+
+    func testCompactBusTransferRowHandlesEmptyTimeline() throws {
+        let view = ShuttleCompactTransferRowView(row: transferRow(timeline: []))
+        XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).hasPrefix("50"))
+        XCTAssertEqual(ShuttleCompactTransferRowView.rowHeight, 44)
+    }
+
+    func testCompactSubwayTransferRowUsesShortBadgeAndDestinationTitle() throws {
+        let entry = transferEntry(minutes: 4, stops: 2, source: .realtime, clockTime: nil)
+        let row = TransferRow(
+            name: "Line 4", targetName: "Station", color: .systemBlue, vehicleType: .subway, timeline: [entry], shortName: "4"
+        )
+        let view = ShuttleCompactTransferRowView(row: row)
+        let texts = visibleTexts(view)
+        XCTAssertTrue(texts.contains("4"))
+        let title = String(format: String(localized: "shuttle.transfer.subway.title.%@"), locale: Locale.current, "Terminal")
+        XCTAssertTrue(texts.contains(title))
+        let badge = try XCTUnwrap(descendants(of: view).first { $0.accessibilityIdentifier == "shuttle.transfer.badge" }?.superview)
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: ShuttleCompactTransferRowView.rowHeight)
+        view.layoutIfNeeded()
+        XCTAssertEqual(badge.bounds.size, ShuttleCompactTransferRowView.badgeSize)
+    }
+
+    func testTransferBadgeTextColorFollowsLuminance() {
+        let traits = UITraitCollection(userInterfaceStyle: .light)
+        let seohae = UIColor(red: 0x8F / 255, green: 0xC2 / 255, blue: 0x1F / 255, alpha: 1)
+        let line4 = UIColor(red: 0, green: 0xA4 / 255, blue: 0xE3 / 255, alpha: 1)
+        XCTAssertNotEqual(ShuttleCompactTransferRowView.badgeTextColor(on: seohae).resolvedColor(with: traits), .white)
+        XCTAssertEqual(ShuttleCompactTransferRowView.badgeTextColor(on: line4).resolvedColor(with: traits), .white)
+    }
+
+    func testTransferConnectorShowsOnlyForSecondLegs() throws {
+        let entry = transferEntry(minutes: 4, stops: nil, source: .realtime, clockTime: nil)
+        let plain = TransferRow(name: "4", targetName: "Station", color: .systemBlue, vehicleType: .subway, timeline: [entry])
+        XCTAssertNil(ShuttleTransferConnectorView(row: plain))
+        let choji = TransferRow(
+            name: "Seohae", targetName: "Station", color: .systemGreen, vehicleType: .subway, timeline: [entry],
+            connectorTitle: "Choji", connectorTravelMinutes: 8
+        )
+        let connector = try XCTUnwrap(ShuttleTransferConnectorView(row: choji))
+        XCTAssertTrue(visibleTexts(connector).contains(
+            String(format: String(localized: "shuttle.transfer.middle.%@.%lld"), locale: Locale.current, "Choji", 8)
+        ))
+        XCTAssertEqual(
+            ShuttleCompactTransferRowView.inlineHeight(rows: [plain, choji]),
+            ShuttleCompactTransferRowView.rowHeight * 2 + ShuttleTransferConnectorView.height + ShuttleCompactTransferRowView.rowSpacing * 2
+        )
     }
 
     private func transferEntry(
