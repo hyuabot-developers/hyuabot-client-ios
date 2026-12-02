@@ -53,8 +53,8 @@ final class InquiryNoticeViewTests: XCTestCase {
         ))
     }
 
-    func testInquiryMapChoicesStartWithAppleMaps() {
-        let choices = InquiryMapChoices.choices(
+    func testMapAppChoicesStartWithAppleMaps() {
+        let choices = MapAppChoices.choices(
             name: String(localized: "inquiry.shuttleLost.office"),
             coordinate: CLLocationCoordinate2D(latitude: 37.29275316695924, longitude: 126.83714484865253)
         )

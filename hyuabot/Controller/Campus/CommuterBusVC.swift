@@ -7,7 +7,6 @@
 
 import Api
 import CoreLocation
-import MapKit
 import UIKit
 
 @MainActor
@@ -272,13 +271,6 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
 }
 
 extension CommuterBusVC {
-    private struct MapAppCandidate {
-        let name: String
-        let symbol: String
-        let color: UIColor
-        let url: URL?
-    }
-
     private func updateLabel(
         _ label: UILabel,
         text: String,
@@ -399,68 +391,8 @@ extension CommuterBusVC {
     private func openMap(for stop: CommuterStop) {
         guard stop.hasCoordinate else { return }
         let coordinate = CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude)
-        let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-        mapItem.name = stop.name
-        let apps = installedMapApps(for: stop)
-        let choices = [CommuterMapChoice(
-            name: String(localized: "commuter.map.apple"),
-            symbol: "map.fill",
-            brandColor: SettingsStyle.Color.link,
-            action: { [self] in openAppleMaps(mapItem) }
-        )] + apps
+        let choices = MapAppChoices.choices(name: stop.name, coordinate: coordinate)
         present(CommuterMapChooserVC(stopName: stop.name, choices: choices), animated: true)
-    }
-
-    private func installedMapApps(for stop: CommuterStop) -> [CommuterMapChoice] {
-        var naver = URLComponents(string: "nmap://route/public")
-        naver?.queryItems = [
-            URLQueryItem(name: "dlat", value: String(stop.latitude)),
-            URLQueryItem(name: "dlng", value: String(stop.longitude)),
-            URLQueryItem(name: "dname", value: stop.name),
-            URLQueryItem(name: "appname", value: "net.jaram.hyuabot"),
-        ]
-        let coordinate = "\(stop.latitude),\(stop.longitude)"
-        let candidates = [
-            MapAppCandidate(
-                name: String(localized: "commuter.map.naver"), symbol: "N",
-                color: UIColor(red: 3 / 255, green: 199 / 255, blue: 90 / 255, alpha: 1), url: naver?.url
-            ),
-            MapAppCandidate(
-                name: String(localized: "commuter.map.kakao"), symbol: "K",
-                color: UIColor(red: 254 / 255, green: 229 / 255, blue: 0, alpha: 1),
-                url: URL(string: "kakaomap://route?ep=\(coordinate)&by=PUBLICTRANSIT")
-            ),
-            MapAppCandidate(
-                name: String(localized: "commuter.map.google"), symbol: "G",
-                color: UIColor(red: 66 / 255, green: 133 / 255, blue: 244 / 255, alpha: 1),
-                url: URL(string: "comgooglemaps://?daddr=\(coordinate)&directionsmode=transit")
-            )
-        ]
-        return candidates.compactMap { candidate in
-            guard let url = candidate.url, UIApplication.shared.canOpenURL(url) else { return nil }
-            return CommuterMapChoice(name: candidate.name, symbol: candidate.symbol, brandColor: candidate.color) {
-                UIApplication.shared.open(url) { [self] success in
-                    if !success {
-                        let fallbackItem = MKMapItem(placemark: MKPlacemark(
-                        coordinate: CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude)
-                        ))
-                        fallbackItem.name = stop.name
-                        openAppleMaps(fallbackItem)
-                    }
-                }
-            }
-        }
-    }
-
-    private func openAppleMaps(_ mapItem: MKMapItem) {
-        guard !mapItem.openInMaps() else { return }
-        var components = URLComponents(string: "http://maps.apple.com/")
-        let coordinate = mapItem.placemark.coordinate
-        components?.queryItems = [
-            URLQueryItem(name: "ll", value: "\(coordinate.latitude),\(coordinate.longitude)"),
-            URLQueryItem(name: "q", value: mapItem.name),
-        ]
-        if let url = components?.url { UIApplication.shared.open(url) }
     }
 }
 
