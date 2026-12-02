@@ -243,8 +243,9 @@ class ShuttleTimetableVC: UIViewController {
     }
 
     private func publishTimetable(_ timetable: [ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order]) {
+        let unique = ShuttleDisplayLogic.dedupedTimetable(timetable, isWeekday: \.weekday, time: \.time)
         DispatchQueue.main.async {
-            ShuttleTimetableData.shared.timetable.accept(timetable)
+            ShuttleTimetableData.shared.timetable.accept(unique)
         }
     }
 
