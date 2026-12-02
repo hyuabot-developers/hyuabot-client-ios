@@ -100,7 +100,7 @@ final class BusTimetableHeaderView: UIView {
         configureTitle(content.routeNames, stopName: content.stopName)
         configureDays(content)
         configureFilters(content)
-        configureState(content.state)
+        configureState(content.state, themeRoute: content.filter ?? content.routeNames.first ?? "")
     }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
@@ -209,7 +209,7 @@ final class BusTimetableHeaderView: UIView {
         return button
     }
 
-    private func configureState(_ state: BusTimetableHeaderState) {
+    private func configureState(_ state: BusTimetableHeaderState, themeRoute: String) {
         stateContainer.subviews.forEach { $0.removeFromSuperview() }
         stateContainer.isHidden = false
         switch state {
@@ -217,51 +217,15 @@ final class BusTimetableHeaderView: UIView {
         case let .empty(title, detail): makeEmpty(title: title, detail: detail)
         case let .list(hiddenPastCount):
             stateContainer.isHidden = hiddenPastCount <= 0
-            if hiddenPastCount > 0 { makeFoldButton(hiddenPastCount) }
+            if hiddenPastCount > 0 { makeFoldButton(hiddenPastCount, color: BusThemeColors.of(route: themeRoute).text) }
         }
     }
 
+    /// Hour blocks of tiles while loading (Android TimetableSkeleton). The stack already carries the 20pt gutter.
     private func makeSkeleton() {
-        let card = UIView()
-        card.backgroundColor = SettingsStyle.Color.card
-        card.layer.cornerRadius = HYUMetrics.Radius.card
-        card.layoutMargins = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
-        stateContainer.addSubview(card)
-        card.snp.makeConstraints { $0.edges.equalToSuperview() }
-        let rows = UIStackView()
-        rows.axis = .vertical
-        rows.spacing = 12
-        card.addSubview(rows)
-        rows.snp.makeConstraints { $0.edges.equalTo(card.layoutMarginsGuide) }
-        let widths: [CGFloat] = [22, 18, 26, 20, 24, 16, 22, 18, 20, 24]
-        for percent in widths { addSkeletonRow(to: rows, percent: percent) }
-    }
-
-    private func addSkeletonRow(to rows: UIStackView, percent: CGFloat) {
-        let row = UIView()
-        rows.addArrangedSubview(row)
-        row.snp.makeConstraints { $0.height.equalTo(44) }
-        let time = skeletonBar(width: 48, height: 16, radius: 8)
-        row.addSubview(time)
-        time.snp.makeConstraints { $0.leading.centerY.equalToSuperview() }
-        let destination = skeletonBar(width: nil, height: 14, radius: 7)
-        row.addSubview(destination)
-        destination.snp.makeConstraints {
-            $0.leading.equalTo(time.snp.trailing).offset(12)
-            $0.centerY.equalToSuperview()
-            $0.width.equalTo(row.snp.width).offset(-60).multipliedBy(percent / 100)
-        }
-    }
-
-    private func skeletonBar(width: CGFloat?, height: CGFloat, radius: CGFloat) -> UIView {
-        let bar = UIView()
-        bar.backgroundColor = SettingsStyle.Color.segmentBackground
-        bar.layer.cornerRadius = radius
-        bar.snp.makeConstraints {
-            if let width { $0.width.equalTo(width) }
-            $0.height.equalTo(height)
-        }
-        return bar
+        let skeleton = TimetableGridSkeletonView(hourBarWidth: 36, horizontalInset: 0)
+        stateContainer.addSubview(skeleton)
+        skeleton.snp.makeConstraints { $0.edges.equalToSuperview() }
     }
 
     private func makeEmpty(title: String, detail: String) {
@@ -303,88 +267,21 @@ final class BusTimetableHeaderView: UIView {
         return label
     }
 
-    private func makeFoldButton(_ count: Int) {
-        let button = UIButton(type: .system)
-        button.backgroundColor = SettingsStyle.Color.card
-        button.layer.cornerRadius = HYUMetrics.Radius.card
-        button.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        var config = UIButton.Configuration.plain()
-        config.image = UIImage(systemName: "chevron.up")?.applyingSymbolConfiguration(
-            UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
-        )
-        config.imagePlacement = .leading
-        config.imagePadding = 4
-        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
-        config.baseForegroundColor = SettingsStyle.Color.link
-        config.attributedTitle = AttributedString(SettingsStyle.attributedText(
-            String(format: String(localized: "bus.timetable.fold.%lld"), count),
-            font: SettingsStyle.font(13, bold: true), color: SettingsStyle.Color.link, lineHeight: 18
-        ))
-        button.configuration = config
+    private func makeFoldButton(_ count: Int, color: UIColor) {
+        let button = TimetableFoldButton(identifier: "bus.timetable.fold")
+        button.configure(title: String(format: String(localized: "bus.timetable.fold.%lld"), count), color: color)
         button.addAction(UIAction { [weak self] _ in self?.onExpand?() }, for: .touchUpInside)
-        let separator = UIView()
-        separator.backgroundColor = SettingsStyle.Color.separator
-        let stack = UIStackView(arrangedSubviews: [button, separator])
-        stack.axis = .vertical
-        stateContainer.addSubview(stack)
-        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
-        button.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
-        separator.snp.makeConstraints { $0.height.equalTo(1) }
+        stateContainer.addSubview(button)
+        button.snp.makeConstraints {
+            $0.top.bottom.centerX.equalToSuperview()
+            $0.leading.greaterThanOrEqualToSuperview()
+        }
     }
 
     private func spacer(_ height: CGFloat) -> UIView {
         let view = UIView()
         view.snp.makeConstraints { $0.height.equalTo(height) }
         return view
-    }
-}
-
-final class BusTimetableHourHeaderView: UITableViewHeaderFooterView {
-    static let reuseIdentifier = "BusTimetableHourHeaderView"
-    private let strip = UIView()
-    private let label = UILabel()
-
-    override init(reuseIdentifier: String?) {
-        super.init(reuseIdentifier: reuseIdentifier)
-        backgroundConfiguration = .clear()
-        contentView.backgroundColor = SettingsStyle.Color.background
-        contentView.addSubview(strip)
-        strip.snp.makeConstraints { $0.leading.trailing.equalToSuperview().inset(20); $0.top.bottom.equalToSuperview() }
-        strip.addSubview(label)
-        label.snp.makeConstraints {
-            $0.leading.trailing.equalToSuperview().inset(16)
-            $0.top.equalToSuperview().offset(6)
-            $0.bottom.equalToSuperview().inset(2)
-            $0.height.equalTo(18)
-        }
-        label.adjustsFontForContentSizeCategory = true
-        label.accessibilityTraits = .header
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    static func height(isFirst: Bool) -> CGFloat { (isFirst ? 12 : 6) + 18 + 2 }
-
-    func configure(hour: Int, isFirst: Bool, roundsTop: Bool, horizontalInset: CGFloat = 20) {
-        let hourText = String(format: "%02d", hour >= 24 ? hour - 24 : hour)
-        let text: String
-        if hour >= 24 {
-            text = String(format: String(localized: "bus.timetable.hour.after_midnight.%@"), hourText)
-        } else {
-            text = String(format: String(localized: "bus.timetable.hour.%@"), hourText)
-        }
-        label.attributedText = SettingsStyle.attributedText(
-            text,
-            font: SettingsStyle.font(13, bold: true),
-            color: SettingsStyle.Color.secondaryText,
-            lineHeight: 18
-        )
-        label.snp.updateConstraints { $0.top.equalToSuperview().offset(isFirst ? 12 : 6) }
-        strip.snp.updateConstraints { $0.leading.trailing.equalToSuperview().inset(horizontalInset) }
-        strip.backgroundColor = SettingsStyle.Color.card
-        strip.layer.cornerRadius = roundsTop ? 16 : 0
-        strip.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     }
 }
 

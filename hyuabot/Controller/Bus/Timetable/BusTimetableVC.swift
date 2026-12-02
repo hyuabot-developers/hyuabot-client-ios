@@ -23,7 +23,7 @@ final class BusTimetableVC: UIViewController {
     private var sections: [BusTimetableHourGroup] = []
     private var hiddenPastCount = 0
     private var showsCard = false
-    private let tableView = UITableView(frame: .zero, style: .grouped)
+    private let tableView = UITableView(frame: .zero, style: .plain)
     private let headerView = BusTimetableHeaderView()
     private let footerView = BusTimetableCardFooterView()
 
@@ -72,15 +72,12 @@ final class BusTimetableVC: UIViewController {
         tableView.backgroundColor = SettingsStyle.Color.background
         tableView.separatorStyle = .none
         tableView.sectionHeaderTopPadding = 0
-        tableView.sectionFooterHeight = 0
-        tableView.estimatedSectionFooterHeight = 0
-        tableView.rowHeight = BusTimetableRowCell.rowHeight
-        tableView.estimatedRowHeight = BusTimetableRowCell.rowHeight
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 92
         tableView.accessibilityIdentifier = "bus.timetable.table"
         tableView.dataSource = self
         tableView.delegate = self
-        tableView.register(BusTimetableRowCell.self, forCellReuseIdentifier: BusTimetableRowCell.reuseIdentifier)
-        tableView.register(BusTimetableHourHeaderView.self, forHeaderFooterViewReuseIdentifier: BusTimetableHourHeaderView.reuseIdentifier)
+        tableView.register(TimetableHourBlockCell.self, forCellReuseIdentifier: TimetableHourBlockCell.reuseIdentifier)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
         tableView.tableHeaderView = headerView
@@ -98,6 +95,9 @@ final class BusTimetableVC: UIViewController {
         headerView.onExpand = { [weak self] in
             self?.expanded = true
             self?.render()
+        }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: Self, _: UITraitCollection) in
+            controller.tableView.reloadData()
         }
     }
 
@@ -241,42 +241,24 @@ final class BusTimetableVC: UIViewController {
 }
 
 extension BusTimetableVC: UITableViewDataSource, UITableViewDelegate {
-    func numberOfSections(in tableView: UITableView) -> Int { sections.count }
+    func numberOfSections(in tableView: UITableView) -> Int { 1 }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].rows.count
+        sections.count
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        guard let cell = tableView.dequeueReusableCell(
-            withIdentifier: BusTimetableRowCell.reuseIdentifier, for: indexPath
-        ) as? BusTimetableRowCell else { return UITableViewCell() }
-        let row = sections[indexPath.section].rows[indexPath.row]
-        let isMerged = routeNames.count > 1 && filter == nil
-        let isLastRow = indexPath.section == sections.count - 1
-            && indexPath.row == sections[indexPath.section].rows.count - 1
+        guard sections.indices.contains(indexPath.row), let cell = tableView.dequeueReusableCell(
+            withIdentifier: TimetableHourBlockCell.reuseIdentifier, for: indexPath
+        ) as? TimetableHourBlockCell else { return UITableViewCell() }
+        let themeRoute = filter ?? routeNames.first ?? ""
         cell.configure(
-            row, showsRouteBadge: BusDisplayLogic.showsTimetableRouteBadge(isMerged: isMerged), roundsBottom: isLastRow
+            BusTimetableGrid.block(sections[indexPath.row], stopID: stopID, themeRoute: themeRoute),
+            columns: TimetableHourGrid.columns(for: traitCollection.preferredContentSizeCategory),
+            isFirst: indexPath.row == 0,
+            belowFold: hiddenPastCount > 0,
+            tappable: false
         )
         return cell
-    }
-
-    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        BusTimetableHourHeaderView.height(isFirst: section == 0)
-    }
-
-    func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat { .leastNonzeroMagnitude }
-
-    func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? { UIView() }
-
-    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        guard let header = tableView.dequeueReusableHeaderFooterView(
-            withIdentifier: BusTimetableHourHeaderView.reuseIdentifier
-        ) as? BusTimetableHourHeaderView else { return nil }
-        header.configure(
-            hour: sections[section].hour, isFirst: section == 0,
-            roundsTop: section == 0 && hiddenPastCount == 0
-        )
-        return header
     }
 }

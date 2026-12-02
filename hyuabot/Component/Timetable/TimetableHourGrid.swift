@@ -292,7 +292,7 @@ final class TimetableHourBlockCell: UITableViewCell {
 final class TimetableGridSkeletonView: UIView {
     private var bars: [UIView] = []
 
-    init(hourBarWidth: CGFloat = 32) {
+    init(hourBarWidth: CGFloat = 32, horizontalInset: CGFloat = TimetableHourGrid.gutter) {
         super.init(frame: .zero)
         isAccessibilityElement = false
         let blocks = UIStackView()
@@ -301,7 +301,7 @@ final class TimetableGridSkeletonView: UIView {
         addSubview(blocks)
         blocks.snp.makeConstraints {
             $0.top.equalToSuperview().inset(16)
-            $0.leading.trailing.equalToSuperview().inset(TimetableHourGrid.gutter)
+            $0.leading.trailing.equalToSuperview().inset(horizontalInset)
             $0.bottom.equalToSuperview()
         }
         for _ in 0 ..< 5 {
