@@ -73,6 +73,21 @@ final class ShuttleComponentTests: XCTestCase {
         XCTAssertFalse(descendants(of: cell).contains { $0 is BusRouteBadgeView })
     }
 
+    func testTimetableCellUsesTileSurfacesByState() throws {
+        let cell = ShuttleTimetableCellView(style: .default, reuseIdentifier: nil)
+        let tile = try XCTUnwrap(descendants(of: cell).first { $0.accessibilityIdentifier == "shuttle.timetable.tile" })
+        XCTAssertEqual(tile.layer.cornerRadius, 12)
+        XCTAssertGreaterThanOrEqual(ShuttleTimetableCellView.tileHeight, 52)
+        cell.apply(state: .next, roundsBottom: false, minutesUntil: 5)
+        XCTAssertEqual(tile.backgroundColor, SettingsStyle.Color.brandDeep)
+        XCTAssertTrue(try XCTUnwrap(cell.accessibilityLabel).contains(
+            String(format: String(localized: "shuttle.row.after_minutes.%lld"), 5)
+        ))
+        cell.apply(state: .past, roundsBottom: false)
+        XCTAssertEqual(tile.layer.borderWidth, 1)
+        XCTAssertFalse(descendants(of: cell).contains { $0 is BusRouteBadgeView })
+    }
+
     func testExpandedPanelHoldsTonalActionsInsideThePanel() throws {
         let cell = ShuttleExpandedTransferCellView(style: .default, reuseIdentifier: nil)
         cell.setup(transferView: nil, isAlarmActive: false, onAlarm: {}, onStops: {})
