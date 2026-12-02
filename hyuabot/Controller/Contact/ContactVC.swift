@@ -14,6 +14,7 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     var selectedDepartment: String?
     var sections: [ContactSection] = []
     var isLoading = false
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .contact)
     var pendingItemCoachMark = false
     var loadsContactsOnLoad = true
     private var notificationToken: NotificationToken?
@@ -216,8 +217,22 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
                 }
             } else {
                 setLoading(false, message: "")
+                showLoadFailure(true)
             }
         }
+    }
+
+    /// Contacts are cached in the database, so a failure only shows the error state when nothing is stored yet.
+    private func showLoadFailure(_ failed: Bool) {
+        let hasData = !Database.shared.database.objects(Contact.self).isEmpty
+        loadFailureOverlay.update(
+            visible: LoadFailurePolicy.showsError(requestFailed: failed, hasData: hasData),
+            in: view,
+            onRetry: { [weak self] in
+                self?.showLoadFailure(false)
+                self?.updateContactVersion()
+            }
+        )
     }
 
     func updateContact(version: String) {
@@ -230,6 +245,7 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
                 UserDefaults.standard.set(data.phonebook.version, forKey: "contactVersion")
             }
             setLoading(false, message: "")
+            showLoadFailure(response?.data == nil)
             applyFilter()
         }
     }

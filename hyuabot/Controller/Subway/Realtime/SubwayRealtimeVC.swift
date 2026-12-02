@@ -32,6 +32,7 @@ class SubwayRealtimeVC: UIViewController {
     private var lastAppliedGeneration = 0
     private let disposeBag = DisposeBag()
     private let contentView = SubwayRealtimeContentView()
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .subwayRealtime)
     private var selectedTab: SubwayTabType = .line4
     private var subscription: Disposable?
 
@@ -337,6 +338,20 @@ class SubwayRealtimeVC: UIViewController {
                     SubwayRealtimeData.shared.isLoading.accept(false)
                     self.contentView.endRefreshing()
                 }
+                // A failed poll keeps the arrivals already shown; only a failed first load shows the error.
+                self.loadFailureOverlay.update(
+                    visible: LoadFailurePolicy.showsError(
+                        requestFailed: response?.data == nil,
+                        hasData: !SubwayRealtimeData.shared.realtimeData.value.isEmpty
+                    ),
+                    in: self.view,
+                    onRetry: { [weak self] in
+                        guard let self else { return }
+                        loadFailureOverlay.update(visible: false, in: view, onRetry: {})
+                        SubwayRealtimeData.shared.isLoading.accept(true)
+                        fetchSubwayRealtimeData()
+                    }
+                )
             }
         }
     }

@@ -25,6 +25,7 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     private var headerLeadingConstraint: Constraint?
     private var headerTrailingConstraint: Constraint?
     var isRefreshing = false
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .readingRoom)
     var lastUpdatedAt: Foundation.Date?
     var toastContainer: UIView {
         navigationController?.view ?? view
@@ -203,14 +204,26 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
                 }
             }
             let response = try? await Network.shared.client.fetch(query: ReadingRoomPageQuery(), cachePolicy: .networkOnly)
-            if let data = response?.data {
-                await MainActor.run {
+            await MainActor.run {
+                if let data = response?.data {
                     let filtered = data.readingRoom.filter { $0.campus == self.campusID }
                     self.lastUpdatedAt = filtered.compactMap { $0.updatedAt.toZonedDateTimeOrNil() }.max() ?? Foundation.Date()
                     self.roomSubject.accept(filtered)
                 }
+                // A failed poll keeps the rooms already shown; only a failed first load shows the error.
+                self.loadFailureOverlay.update(
+                    visible: LoadFailurePolicy.showsError(requestFailed: response?.data == nil, hasData: !self.roomSubject.value.isEmpty),
+                    in: self.view,
+                    onRetry: { [weak self] in self?.retryLoad() }
+                )
             }
         }
+    }
+
+    private func retryLoad() {
+        loadFailureOverlay.update(visible: false, in: view, onRetry: {})
+        isLoading.accept(true)
+        fetchReadingRoomData()
     }
 
     private func observeSubjects() {

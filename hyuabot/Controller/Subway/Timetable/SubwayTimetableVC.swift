@@ -16,6 +16,7 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     private var day: SubwayDayType
     private var expanded = false
     private var isLoading = true
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .subwayTimetable)
     private var weekdays: [SubwayTimetableDeparture] = []
     private var weekends: [SubwayTimetableDeparture] = []
     private var layout = SubwayTimetableLayout(hiddenPastCount: 0, groups: [])
@@ -159,9 +160,27 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
             async let suin = merged ? fetchTimetable(station: "K251", direction: "down") : []
             let (primaryRows, suinRows) = await (primary, suin)
             await MainActor.run {
-                weekdays = self.departures(primaryRows, suinRows: suinRows, day: .weekdays)
-                weekends = self.departures(primaryRows, suinRows: suinRows, day: .weekends)
+                // A failed Suin request must not silently drop its trains from the merged list, so either
+                // failure counts as a failed load: keep what is shown, or show the error on the first load.
+                if let primaryRows, let suinRows {
+                    weekdays = self.departures(primaryRows, suinRows: suinRows, day: .weekdays)
+                    weekends = self.departures(primaryRows, suinRows: suinRows, day: .weekends)
+                }
                 isLoading = false
+                loadFailureOverlay.update(
+                    visible: LoadFailurePolicy.showsError(
+                        requestFailed: primaryRows == nil || suinRows == nil,
+                        hasData: !weekdays.isEmpty || !weekends.isEmpty
+                    ),
+                    in: view,
+                    onRetry: { [weak self] in
+                        guard let self else { return }
+                        loadFailureOverlay.update(visible: false, in: view, onRetry: {})
+                        isLoading = true
+                        render()
+                        fetchSubwayTimetable()
+                    }
+                )
                 render()
             }
         }
@@ -170,7 +189,7 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     private func fetchTimetable(
         station: String,
         direction: String
-    ) async -> [SubwayTimetablePageQuery.Data.Subway.Timetable] {
+    ) async -> [SubwayTimetablePageQuery.Data.Subway.Timetable]? {
         let response = try? await Network.shared.client.fetch(
             query: SubwayTimetablePageQuery(
                 station: station,
@@ -179,7 +198,9 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
             ),
             cachePolicy: .networkOnly
         )
-        return response?.data?.subway.first?.timetable ?? []
+        // nil means the request failed; an empty list is a successful response without trains.
+        guard let data = response?.data else { return nil }
+        return data.subway.first?.timetable ?? []
     }
 
     private func departures(
