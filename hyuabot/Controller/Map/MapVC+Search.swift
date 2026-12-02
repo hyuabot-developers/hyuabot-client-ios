@@ -27,7 +27,14 @@ extension MapVC: UITableViewDataSource, UITableViewDelegate {
     }
 
     func observeSearch() {
-        MapData.shared.searchKeyword.subscribe(onNext: { [weak self] rawKeyword in
+        MapData.shared.searchKeyword
+            // Wait until typing pauses so each keystroke does not start a request; clearing applies at once.
+            .flatMapLatest { keyword -> Observable<String?> in
+                guard keyword != nil else { return .just(nil) }
+                let pause = RxTimeInterval.milliseconds(MapSearchLogic.searchDebounceMilliseconds)
+                return Observable.just(keyword).delay(pause, scheduler: MainScheduler.instance)
+            }
+            .subscribe(onNext: { [weak self] rawKeyword in
             guard let self else { return }
             guard let keyword = MapSearchLogic.searchLaunchKeyword(rawKeyword, isSearching: self.isSearchMode) else {
                 self.invalidateSearch()
