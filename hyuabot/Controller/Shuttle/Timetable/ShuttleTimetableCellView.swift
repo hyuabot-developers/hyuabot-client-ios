@@ -14,7 +14,11 @@ class ShuttleTimetableCellView: UITableViewCell {
 
     var item: ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order?
 
-    private let chipView = BusRouteBadgeView(size: .shuttle)
+    private let chipView = UILabel().then {
+        $0.font = SettingsStyle.font(12, bold: true)
+        $0.numberOfLines = 1
+        $0.accessibilityIdentifier = "shuttle.timetable.chip"
+    }
     private let nextBadge = PaddedBadgeLabel()
     private var chipText: String?
     private let shuttleTimeLabel = UILabel().then {
@@ -165,7 +169,8 @@ class ShuttleTimetableCellView: UITableViewCell {
     private func setChip(_ chip: ShuttleDisplayLogic.RouteChip) {
         chipText = chip.label.text
         chipView.isHidden = false
-        chipView.configure(text: chip.label.text, fill: BusRouteBadgeView.shuttleFill(for: chip.kind))
+        chipView.text = chip.label.text
+        chipView.textColor = chip.kind.inkColor
     }
 
     func setNextBadge(_ text: String?) {

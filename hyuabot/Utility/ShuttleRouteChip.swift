@@ -2,7 +2,7 @@
 //  ShuttleRouteChip.swift
 //  hyuabot
 //
-import Foundation
+import UIKit
 
 /// Route chips on shuttle rows, ported from Android ShuttleDisplayLogic.chip and ShuttleTimetableLogic.cellChip.
 extension ShuttleDisplayLogic {
@@ -95,5 +95,18 @@ extension ShuttleDisplayLogic {
                 : RouteChip(.fallback, .dormitory)
         }
         return realtimeChip(stopID: stopID, destinationKey: destinationKey, routeTag: routeTag, routeName: routeName)
+    }
+}
+
+extension ShuttleDisplayLogic.RouteChipKind {
+    /// Text colour for chips drawn as plain text (Android ShuttleStyle inkColor). Filled chips keep `shuttleFill`.
+    var inkColor: UIColor {
+        switch self {
+        case .direct: SettingsStyle.Color.shuttleRouteDirectInk
+        case .circular: SettingsStyle.Color.shuttleRouteCircularInk
+        case .jungang: SettingsStyle.Color.shuttleRouteJungangInk
+        case .terminal: SettingsStyle.Color.shuttleRouteTerminalInk
+        case .fallback: SettingsStyle.Color.shuttleRouteFallbackInk
+        }
     }
 }

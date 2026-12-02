@@ -12,7 +12,13 @@ class ShuttleRealtimeCellView: UITableViewCell {
     static let informationRowHeight: CGFloat = 56
     static let expandedRowHeight: CGFloat = 48
     private let cardBackground = UIView().then { $0.backgroundColor = SettingsStyle.Color.card }
-    private let routeBadge = BusRouteBadgeView(size: .shuttle)
+    private let routeChipLabel = UILabel().then {
+        $0.font = SettingsStyle.monospacedDigitFont(16, bold: true)
+        $0.numberOfLines = 1
+        $0.accessibilityIdentifier = "shuttle.row.chip"
+        $0.setContentHuggingPriority(.required, for: .horizontal)
+        $0.setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
 
     private var chipText: String?
     private let primaryLabel = UILabel().then {
@@ -63,7 +69,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
         $0.isHidden = true
     }
 
-    private lazy var primaryStack = UIStackView(arrangedSubviews: [routeBadge, primaryLabel, lastRunView, shuttleAlertView]).then {
+    private lazy var primaryStack = UIStackView(arrangedSubviews: [routeChipLabel, primaryLabel, lastRunView, shuttleAlertView]).then {
         $0.axis = .horizontal
         $0.alignment = .center
         $0.spacing = 6
@@ -291,8 +297,8 @@ class ShuttleRealtimeCellView: UITableViewCell {
 
     private func applyRouteChip(_ chip: ShuttleDisplayLogic.RouteChip) {
         chipText = chip.label.text
-        routeBadge.isHidden = false
-        routeBadge.configure(text: chip.label.text, fill: BusRouteBadgeView.shuttleFill(for: chip.kind))
+        routeChipLabel.text = chip.label.text
+        routeChipLabel.textColor = chip.kind.inkColor
     }
 
     private func renderSubtitle() {
