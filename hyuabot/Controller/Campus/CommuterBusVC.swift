@@ -105,6 +105,11 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        logScreenView(.commuterBus)
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         SettingsNavigationStyle.screenWillDisappear(self)
@@ -224,15 +229,18 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         routeGrid.onSelect = { [weak self] name in
             guard let self, let context = self.context else { return }
             let model = CommuterBusLogic.makeModel(routes: self.routes, context: context, selection: self.selection)
+            AnalyticsManager.logSelect(.commuterSelectRoute, name: name)
             self.selection = CommuterSelection(direction: model.selectedDirection, routeName: name, expanded: false)
             self.render()
         }
         routeHeader.onResetToNearest = { [weak self] in
+            AnalyticsManager.logSelect(.commuterResetNearest)
             self?.selection = .auto
             self?.render()
         }
         timeline.onExpand = { [weak self] in
             guard let self else { return }
+            AnalyticsManager.logSelect(.commuterExpandStops)
             self.selection.expanded = true
             self.render()
         }
@@ -391,7 +399,9 @@ extension CommuterBusVC {
     private func openMap(for stop: CommuterStop) {
         guard stop.hasCoordinate else { return }
         let coordinate = CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude)
-        let choices = MapAppChoices.choices(name: stop.name, coordinate: coordinate)
+        let choices = MapAppChoices.choices(name: stop.name, coordinate: coordinate) { app in
+            AnalyticsManager.logSelect(.commuterSelectMapApp, name: app.rawValue)
+        }
         present(CommuterMapChooserVC(stopName: stop.name, choices: choices), animated: true)
     }
 }
