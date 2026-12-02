@@ -202,6 +202,12 @@ enum SettingsStyle {
         static let capsuleRadius: CGFloat = 16
     }
 
+    /// Text about 1.3x larger than the default (Android isLargeFont, fontScale >= 1.3): grids drop a column and
+    /// side-by-side summary cells stack.
+    static func isLargeText(_ category: UIContentSizeCategory) -> Bool {
+        category >= .extraExtraExtraLarge
+    }
+
     static func font(_ size: CGFloat, bold: Bool = false) -> UIFont {
         UIFontMetrics(forTextStyle: .body).scaledFont(
             for: UIFont.godo(size: size, weight: bold ? .bold : .regular)

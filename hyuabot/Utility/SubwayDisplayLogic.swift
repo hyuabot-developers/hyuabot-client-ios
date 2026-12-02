@@ -135,11 +135,11 @@ struct SubwayTimetableDeparture: Equatable {
 
 struct SubwayTimetableRowModel: Equatable {
     let timeText: String
-    let destination: String
+    /// The bare terminal name: the grid tile has no room for "행" (the accessibility label keeps it).
+    let terminalName: String
     let line: SubwayLine
     let isPast: Bool
     let isNext: Bool
-    let nextText: String?
     let isFirst: Bool
     let isLast: Bool
     let accessibilityLabel: String
@@ -353,35 +353,33 @@ enum SubwayDisplayLogic {
             let destination = String(format: String(localized: "subway.transfer.destination.%@"), departure.terminalName)
             let past = nowMinutes.map { departure.minutes < $0 } ?? false
             let isNext = index == next
-            let nextText: String? = isNext ? (departure.minutes - (nowMinutes ?? departure.minutes) <= 0 ?
-                String(localized: "subway.transfer.soon") :
-                String(format: String(localized: "subway.minutes.after.%lld"), departure.minutes - (nowMinutes ?? departure.minutes))) : nil
             let linePrefix = merged ? departure.line == .line4 ? String(localized: "subway.line.name.line4") + " " :
                 String(localized: "subway.line.name.suin") + " " : ""
+            // "14:09 진접행, 다음 열차 7분 후, 막차, 첫차" (Android cellA11y).
             let label = "\(timeText) \(linePrefix)\(destination)" +
                 (past ? ", " + String(localized: "subway.timetable.a11y.past") : "") +
                 (isNext ? ", " + String(
                     format: String(localized: "subway.timetable.a11y.next.%lld"),
                     max(0, departure.minutes - (nowMinutes ?? departure.minutes))
                 ) : "") +
-                (departure.isLast ? ", " + String(localized: "subway.chip.last") : "")
+                (departure.isLast ? ", " + String(localized: "subway.chip.last") : "") +
+                (departure.isFirst ? ", " + String(localized: "subway.chip.first") : "")
             let row = SubwayTimetableRowModel(
                 timeText: timeText,
-                destination: destination,
+                terminalName: departure.terminalName,
                 line: departure.line,
                 isPast: past,
                 isNext: isNext,
-                nextText: nextText,
                 isFirst: departure.isFirst,
                 isLast: departure.isLast,
                 accessibilityLabel: label
             )
-            let title = hour >= 24 ? String(
-                format: String(localized: "subway.timetable.hour.after.midnight.%@"),
-                String(format: "%02d", hour - 24)
-            ) :
-                String(format: String(localized: "subway.timetable.hour.%@"), String(format: "%02d", hour))
-            let accessibility = String(format: String(localized: "subway.timetable.hour.a11y.%lld"), hour % 24)
+            // After midnight the hour still reads "00시"; only VoiceOver says it is after midnight.
+            let title = String(format: String(localized: "subway.timetable.hour.%@"), String(format: "%02d", hour % 24))
+            let accessibility = String(
+                format: String(localized: hour >= 24 ? "subway.timetable.hour.midnight.a11y.%lld" : "subway.timetable.hour.a11y.%lld"),
+                hour % 24
+            )
             if groups.last?.hour == hour {
                 let previous = groups.removeLast()
                 groups.append(SubwayTimetableHourGroup(
@@ -402,12 +400,18 @@ enum SubwayDisplayLogic {
         let title = title(line: line, heading: heading)
         let label = String(format: String(localized: "subway.realtime.timetable.a11y.%@.%@"), route.name, title)
         let target = SubwayTimetableTarget(line: line, heading: heading, accessibilityLabel: label)
+        // The summary card shows the first train, so the card lists the rest and says why nothing follows.
+        let emptyMessage = if let first = arrivals.first {
+            String(localized: first.isLast ? "subway.realtime.empty.last" : "subway.realtime.empty.no_more")
+        } else {
+            String(localized: "subway.realtime.empty.title")
+        }
         return SubwaySectionContent(
             badge: .line(route),
             title: title,
             timetable: target,
-            rows: .arrivals(arrivals.map(arrivalRow)),
-            emptyMessage: String(localized: "subway.realtime.empty.title")
+            rows: .arrivals(arrivals.dropFirst().map(arrivalRow)),
+            emptyMessage: emptyMessage
         )
     }
 

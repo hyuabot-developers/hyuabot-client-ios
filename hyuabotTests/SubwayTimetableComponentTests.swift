@@ -7,39 +7,42 @@ import XCTest
 
 @MainActor
 final class SubwayTimetableComponentTests: XCTestCase {
-    func testRowCellUsesFortyFourPointHeight() {
-        let cell = SubwayTimetableRowCell(style: .default, reuseIdentifier: nil)
-        cell.configure(row(), merged: true)
-        let size = cell.contentView.systemLayoutSizeFitting(
-            CGSize(width: 390, height: 0),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel
-        )
-        XCTAssertEqual(size.height, 44)
+    func testNextTileUsesTheLineSurfaceAndMergedTilesShowARingedDot() {
+        let line4 = SubwayTimetableGrid.tile(row(line: .line4, isNext: true), merged: true)
+        XCTAssertEqual(line4.minute, "05")
+        XCTAssertEqual(line4.caption, "Seoul")
+        XCTAssertEqual(line4.surface, .filled(SettingsStyle.Color.subwayLine4Surface))
+        XCTAssertEqual(line4.minuteColor, .white)
+        XCTAssertEqual(line4.captionColor, .white)
+        XCTAssertTrue(line4.captionBold)
+        XCTAssertEqual(line4.dot, .init(color: SettingsStyle.Color.subwayLine4Surface, ringed: true))
+        XCTAssertEqual(line4.horizontalPadding, 6)
+
+        let suin = SubwayTimetableGrid.tile(row(line: .suin, isNext: true), merged: true)
+        XCTAssertEqual(suin.surface, .filled(SettingsStyle.Color.subwaySuinSurface))
+        XCTAssertEqual(suin.minuteColor, SettingsStyle.Color.subwaySuinBadge)
+        XCTAssertEqual(suin.dot, .init(color: SettingsStyle.Color.subwaySuinBadge, ringed: true))
+
+        let upcoming = SubwayTimetableGrid.tile(row(line: .suin), merged: true)
+        XCTAssertEqual(upcoming.surface, .plain)
+        XCTAssertEqual(upcoming.captionColor, SettingsStyle.Color.secondaryText)
+        XCTAssertEqual(upcoming.dot?.ringed, false)
+        XCTAssertNil(SubwayTimetableGrid.tile(row(line: .line4), merged: false).dot)
+
+        let past = SubwayTimetableGrid.tile(row(line: .line4, isPast: true), merged: false)
+        XCTAssertEqual(past.surface, .outlined)
+        XCTAssertFalse(past.minuteBold)
+        XCTAssertEqual(past.minuteColor, SettingsStyle.Color.secondaryText)
     }
 
-    func testHourHeaderHeights() {
-        let group = SubwayTimetableHourGroup(hour: 8, title: "08:00", accessibilityLabel: "08:00", rows: [])
-        let first = SubwayTimetableHourHeaderView(reuseIdentifier: nil)
-        first.configure(group, isFirst: true, roundsTop: true)
-        let following = SubwayTimetableHourHeaderView(reuseIdentifier: nil)
-        following.configure(group, isFirst: false, roundsTop: false)
-        XCTAssertEqual(first.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, 28)
-        XCTAssertEqual(following.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, 28)
-    }
-
-    func testPinnedHourHeaderUsesCardRadiusAndCanvasBackground() throws {
-        let group = SubwayTimetableHourGroup(hour: 8, title: "08:00", accessibilityLabel: "08:00", rows: [])
-        let header = SubwayTimetableHourHeaderView(reuseIdentifier: nil)
-        header.configure(group, isFirst: false, roundsTop: false)
-        let strip = try XCTUnwrap(header.contentView.subviews.first)
-
-        header.setPinned(true)
-        XCTAssertEqual(strip.layer.cornerRadius, HYUMetrics.Radius.card)
-        XCTAssertNotEqual(header.contentView.backgroundColor, .clear)
-
-        header.setPinned(false)
-        XCTAssertEqual(strip.layer.cornerRadius, 0)
+    func testHourIsHighlightedOnlyWhenItHoldsTheNextTrain() {
+        let group = SubwayTimetableHourGroup(hour: 8, title: "08시", accessibilityLabel: "8시 출발", rows: [row(line: .line4)])
+        let plain = SubwayTimetableGrid.block(group, merged: false)
+        XCTAssertEqual(plain.hourText, "08시")
+        XCTAssertEqual(plain.hourColor, SettingsStyle.Color.text)
+        XCTAssertNil(plain.hourSubtitle)
+        let next = SubwayTimetableHourGroup(hour: 8, title: "08시", accessibilityLabel: "8시 출발", rows: [row(line: .line4, isNext: true)])
+        XCTAssertEqual(SubwayTimetableGrid.block(next, merged: false).hourColor, SettingsStyle.Color.link)
     }
 
     func testMergedDownHeaderHasLegend() {
@@ -81,17 +84,16 @@ final class SubwayTimetableComponentTests: XCTestCase {
         return view
     }
 
-    private func row() -> SubwayTimetableRowModel {
+    private func row(line: SubwayLine, isNext: Bool = false, isPast: Bool = false) -> SubwayTimetableRowModel {
         SubwayTimetableRowModel(
-            timeText: "08:00",
-            destination: "Seoul",
-            line: .line4,
-            isPast: false,
-            isNext: false,
-            nextText: nil,
+            timeText: "08:05",
+            terminalName: "Seoul",
+            line: line,
+            isPast: isPast,
+            isNext: isNext,
             isFirst: false,
             isLast: false,
-            accessibilityLabel: "08:00 Seoul"
+            accessibilityLabel: "08:05 Seoul"
         )
     }
 }

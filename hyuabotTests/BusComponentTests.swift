@@ -9,19 +9,57 @@ import XCTest
 
 final class BusComponentTests: XCTestCase {
     @MainActor
-    func testHourHeaderInsetDefaultsToTwentyAndAcceptsSixteen() throws {
-        let header = BusTimetableHourHeaderView(reuseIdentifier: nil)
-        header.frame = CGRect(x: 0, y: 0, width: 390, height: BusTimetableHourHeaderView.height(isFirst: true))
-        header.configure(hour: 8, isFirst: true, roundsTop: true)
-        header.layoutIfNeeded()
-        let strip = try XCTUnwrap(header.contentView.subviews.first)
-        XCTAssertEqual(strip.frame.minX, 20, accuracy: 0.5)
-        XCTAssertEqual(strip.frame.maxX, 370, accuracy: 0.5)
+    func testTimetableNextTileUsesItsRouteHeroColorsAndHourUsesTheTheme() {
+        let next = BusTimetableRowModel(
+            entry: BusTimetableEntry(route: "3100", minutes: 8 * 60 + 5, isFirst: true, isLast: false),
+            state: .next(minutesUntil: 4)
+        )
+        let past = BusTimetableRowModel(
+            entry: BusTimetableEntry(route: "50", minutes: 8 * 60, isFirst: false, isLast: false), state: .past
+        )
+        let upcoming = BusTimetableRowModel(
+            entry: BusTimetableEntry(route: "50", minutes: 8 * 60 + 30, isFirst: false, isLast: true), state: .upcoming
+        )
+        let block = BusTimetableGrid.block(
+            BusTimetableHourGroup(hour: 8, rows: [past, next, upcoming]), stopID: 216_000_379, themeRoute: "50"
+        )
+        XCTAssertEqual(block.hourText, "8시")
+        XCTAssertEqual(block.hourColor, SettingsStyle.Color.busRouteTextGreen)
+        XCTAssertEqual(block.accessibilityLabel, "8시 출발")
+        XCTAssertEqual(block.tiles.map(\.minute), ["00", "05", "30"])
+        XCTAssertEqual(block.tiles.map(\.caption), ["50", "3100", "50"])
+        XCTAssertEqual(block.tiles[0].surface, .outlined)
+        XCTAssertEqual(block.tiles[1].surface, .filled(SettingsStyle.Color.busHeroRed))
+        XCTAssertEqual(block.tiles[1].minuteColor, BusThemeColors.red.onHero)
+        XCTAssertTrue(block.tiles[1].captionBold)
+        XCTAssertEqual(block.tiles[2].surface, .plain)
+        XCTAssertEqual(block.tiles[0].accessibilityLabel, "08:00 50번, 지난 버스")
+        XCTAssertEqual(block.tiles[1].accessibilityLabel, "08:05 3100번, 다음 버스, 첫차")
+        XCTAssertEqual(block.tiles[2].accessibilityLabel, "08:30 50번, 막차")
+    }
 
-        header.configure(hour: 8, isFirst: true, roundsTop: true, horizontalInset: 16)
-        header.layoutIfNeeded()
-        XCTAssertEqual(strip.frame.minX, 16, accuracy: 0.5)
-        XCTAssertEqual(strip.frame.maxX, 374, accuracy: 0.5)
+    @MainActor
+    func testTimetableNextTileSaysMinutesOnlyAtTheOriginStop() {
+        let next = BusTimetableRowModel(
+            entry: BusTimetableEntry(route: "3102", minutes: 600, isFirst: false, isLast: false),
+            state: .next(minutesUntil: 7)
+        )
+        XCTAssertEqual(BusTimetableGrid.tile(next, stopID: 216_000_379).accessibilityLabel, "10:00 3102번, 다음 버스 7분 후")
+        XCTAssertEqual(BusTimetableGrid.tile(next, stopID: 213_000_487).accessibilityLabel, "10:00 3102번, 다음 버스 7분 후")
+        XCTAssertEqual(BusTimetableGrid.tile(next, stopID: 216_000_381).accessibilityLabel, "10:00 3102번, 다음 버스")
+        XCTAssertTrue(BusDisplayLogic.isOriginStop(stopID: 216_000_379, route: "3102"))
+        XCTAssertFalse(BusDisplayLogic.isOriginStop(stopID: 216_000_379, route: "3100"))
+    }
+
+    @MainActor
+    func testGreenHeroUsesDarkInkInDarkMode() {
+        let dark = UITraitCollection(userInterfaceStyle: .dark)
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        XCTAssertEqual(BusThemeColors.green.onHero.resolvedColor(with: light), .white)
+        XCTAssertNotEqual(BusThemeColors.green.onHero.resolvedColor(with: dark), .white)
+        XCTAssertEqual(BusThemeColors.red.onHero.resolvedColor(with: dark), .white)
+        XCTAssertEqual(BusThemeColors.of(route: "3102").hero, SettingsStyle.Color.busHeroRed)
+        XCTAssertEqual(BusThemeColors.of(route: "50").hero, SettingsStyle.Color.busHeroGreen)
     }
 
     @MainActor
@@ -136,45 +174,6 @@ final class BusComponentTests: XCTestCase {
     }
 
     @MainActor
-    func testTimetableRouteBadgeLeadsTimeInFixedSlotOnMergedRows() throws {
-        let cell = BusTimetableRowCell(style: .default, reuseIdentifier: BusTimetableRowCell.reuseIdentifier)
-        let row = BusTimetableRowModel(
-            entry: BusTimetableEntry(route: "3100", minutes: 600, isFirst: true, isLast: false), state: .upcoming
-        )
-        cell.frame = CGRect(x: 0, y: 0, width: 390, height: BusTimetableRowCell.rowHeight)
-        cell.configure(row, showsRouteBadge: true)
-        cell.layoutIfNeeded()
-        let time = try XCTUnwrap(allLabels(in: cell).first { $0.attributedText?.string == "10:00" })
-        let badge = try XCTUnwrap(descendants(of: cell).compactMap { $0 as? BusRouteBadgeView }.first)
-        let chip = try XCTUnwrap(allLabels(in: cell).first { $0.attributedText?.string == String(localized: "bus.timetable.chip.first") })
-        let badgeFrame = badge.convert(badge.bounds, to: cell)
-        let mergedTimeX = time.convert(.zero, to: cell).x
-        XCTAssertFalse(badge.isHidden)
-        XCTAssertGreaterThan(badgeFrame.height, 0)
-        XCTAssertEqual(badgeFrame.minX, 36, accuracy: 0.5)
-        XCTAssertLessThan(badgeFrame.maxX, mergedTimeX)
-        XCTAssertGreaterThan(chip.convert(chip.bounds, to: cell).minX, time.convert(time.bounds, to: cell).maxX)
-        XCTAssertFalse(chip.isDescendant(of: badge))
-        XCTAssertTrue(cell.accessibilityLabel?.contains("3100") == true)
-
-        let lastRow = BusTimetableRowModel(
-            entry: BusTimetableEntry(route: "50", minutes: 660, isFirst: false, isLast: true), state: .upcoming
-        )
-        cell.configure(lastRow, showsRouteBadge: true)
-        cell.layoutIfNeeded()
-        XCTAssertFalse(badge.isHidden)
-        XCTAssertEqual(allLabels(in: badge).first?.text, "50")
-        XCTAssertEqual(badge.bounds.width, badgeFrame.width, accuracy: 0.5)
-        XCTAssertEqual(time.convert(.zero, to: cell).x, mergedTimeX, accuracy: 0.5)
-
-        cell.configure(row, showsRouteBadge: false)
-        cell.layoutIfNeeded()
-        XCTAssertTrue(badge.isHidden)
-        XCTAssertEqual(time.convert(.zero, to: cell).x, 36, accuracy: 0.5)
-        XCTAssertFalse(cell.accessibilityLabel?.contains("3100") == true)
-    }
-
-    @MainActor
     func testDepartureLogCellResetsHighlightWhenReused() {
         let cell = BusLogCell(style: .default, reuseIdentifier: BusLogCell.reuseIdentifier)
         cell.configure(BusDepartureLogRowModel(time: "15:00", isPast: false, isNext: true))
@@ -255,12 +254,6 @@ final class BusComponentTests: XCTestCase {
 
     private func descendants(of view: UIView) -> [UIView] {
         view.subviews.flatMap { [$0] + descendants(of: $0) }
-    }
-
-    func testTimetableLayoutMetrics() {
-        XCTAssertEqual(BusTimetableRowCell.rowHeight, 44)
-        XCTAssertEqual(BusTimetableHourHeaderView.height(isFirst: true), 32)
-        XCTAssertEqual(BusTimetableHourHeaderView.height(isFirst: false), 26)
     }
 
     func testArrivalRowRendersKoreanETA() {

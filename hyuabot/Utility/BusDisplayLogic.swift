@@ -206,10 +206,19 @@ enum BusDisplayLogic {
         return BusDepartureLogLayout(columns: rows, hiddenPastCount: hiddenCount)
     }
 
+    /// 광역/직행 노선(3100·3101·3102·7070·9090 계열)은 빨강, 그 외 시내버스는 초록
+    static func isRedRoute(_ route: String) -> Bool {
+        ["3100", "3100N", "3101", "3102", "7070", "9090"].contains(route)
+    }
+
     static func routeColor(_ route: String) -> UIColor {
-        // 광역/직행 노선(3100·3101·3102·7070·9090 계열)은 빨강, 그 외 시내버스는 초록
-        let intercityRoutes: Set<String> = ["3100", "3100N", "3101", "3102", "7070", "9090"]
-        return intercityRoutes.contains(route) ? .busRed : .busGreen
+        isRedRoute(route) ? .busRed : .busGreen
+    }
+
+    /// Whether the timetable times at this stop are the route's origin departures (Android isOriginStop).
+    /// Elsewhere the times are origin-based, so the next bus does not read out "in N min".
+    static func isOriginStop(stopID: Int32, route: String) -> Bool {
+        (stopID == 216_000_379 && route == "3102") || stopID == 213_000_487
     }
 
     /// Route number colour on arrival rows (Android BusRouteNumber): red for the intercity routes, green otherwise.
@@ -346,10 +355,6 @@ enum BusDisplayLogic {
                 isLast: index == lastIndex
             )
         }
-    }
-
-    static func showsTimetableRouteBadge(isMerged: Bool) -> Bool {
-        isMerged
     }
 
     static func layout(entries: [BusTimetableEntry], isToday: Bool, nowMinutes: Int, expanded: Bool) -> BusTimetableLayout {

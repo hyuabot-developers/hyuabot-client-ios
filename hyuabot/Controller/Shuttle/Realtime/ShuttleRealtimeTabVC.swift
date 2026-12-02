@@ -34,6 +34,14 @@ class ShuttleRealtimeTabVC: UIViewController {
     private var headerExpandedStates: [Int: Bool] = [:]
     private var routeHeights: [Int: CGFloat] = [:]
     private weak var headerHost: UIView?
+    /// The next-departure summary card under the parent's list header.
+    private let heroView = ShuttleRealtimeHeroView()
+    /// The table header: the parent's list header (while this tab is shown) and then the summary card.
+    private lazy var headerContainer: UIStackView = {
+        let stack = UIStackView(arrangedSubviews: [heroView])
+        stack.axis = .vertical
+        return stack
+    }()
     private(set) var isPinnedToTop = false
     private var topPinToken = 0
     /// Fires when the toggle swaps which table is visible so the parent can re-point the large title.
@@ -152,6 +160,7 @@ class ShuttleRealtimeTabVC: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
+        heroView.onRender = { [weak self] in self?.layoutHeader() }
         observeSubjects()
         observeAlarmStateChanges()
         reloadActiveBoardingAlarmKeys()
@@ -211,6 +220,7 @@ class ShuttleRealtimeTabVC: UIViewController {
             shuttleRealtimeTableView.isHidden = showArrivalByTime
             shuttleRealtimeTableTimeView.isHidden = !showArrivalByTime
             applyHeader()
+            updateHero()
             onActiveTableChanged?()
         }).disposed(by: disposeBag)
 
@@ -224,6 +234,7 @@ class ShuttleRealtimeTabVC: UIViewController {
                 #endif
                 showsInitialSkeleton = isLoading
                 timetableDelegate.showsInitialSkeleton = isLoading
+                updateHero()
                 UIView.performWithoutAnimation {
                     self.shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
                     self.shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
@@ -241,6 +252,11 @@ class ShuttleRealtimeTabVC: UIViewController {
         favoritesStore.changes.skip(1)
             .subscribe(onNext: { [weak self] _ in
                 self?.updateVisibleFavoriteStars()
+            }).disposed(by: disposeBag)
+
+        ShuttleRealtimeData.shared.showRemainingTime.skip(1)
+            .subscribe(onNext: { [weak self] _ in
+                self?.updateHero()
             }).disposed(by: disposeBag)
 
         ShuttleRealtimeData.shared.busAlternatives
@@ -510,6 +526,7 @@ class ShuttleRealtimeTabVC: UIViewController {
     }
 
     func reload() {
+        updateHero()
         shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
         shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
         destinationRefreshControl.endRefreshing()
@@ -873,11 +890,13 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
     }
 
     /// The parent's list header lives inside the visible table so it scrolls (and folds the large title) with the rows.
+    /// It shares the table header with this tab's summary card.
     func attachHeader(_ host: UIView) {
         headerHost = host
         applyHeader()
     }
 
+    /// Leaves the host where it is: the next tab's `applyHeader` takes it, whichever order the parent calls these in.
     func detachHeader() {
         headerHost = nil
         shuttleRealtimeTableView.tableHeaderView = nil
@@ -886,14 +905,23 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
 
     private func applyHeader() {
         guard let host = headerHost else { return }
+        if host.superview !== headerContainer {
+            host.removeFromSuperview()
+            headerContainer.insertArrangedSubview(host, at: 0)
+        }
         let active = visibleTableView
         let inactive = active === shuttleRealtimeTableView ? shuttleRealtimeTableTimeView : shuttleRealtimeTableView
         if inactive.tableHeaderView != nil { inactive.tableHeaderView = nil }
-        // The host can only have one superview; claim it for the visible table whenever it is anywhere else.
-        if active.tableHeaderView !== host || host.superview !== active {
-            host.removeFromSuperview()
-            host.frame = CGRect(x: 0, y: 0, width: max(active.bounds.width, 1), height: max(host.frame.height, 1))
-            active.tableHeaderView = host
+        // The container can only have one superview; claim it for the visible table whenever it is anywhere else.
+        if active.tableHeaderView !== headerContainer || headerContainer.superview !== active {
+            headerContainer.removeFromSuperview()
+            headerContainer.frame = CGRect(
+                x: 0,
+                y: 0,
+                width: max(active.bounds.width, 1),
+                height: max(headerContainer.frame.height, 1)
+            )
+            active.tableHeaderView = headerContainer
         }
         layoutHeader()
     }
@@ -902,23 +930,63 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
     func layoutHeader() {
         guard let host = headerHost else { return }
         let table = visibleTableView
-        if host.superview !== table || table.tableHeaderView !== host {
+        if host.superview !== headerContainer || headerContainer.superview !== table || table.tableHeaderView !== headerContainer {
             applyHeader()
             return
         }
         let width = table.bounds.width
         guard width > 0 else { return }
-        let size = host.systemLayoutSizeFitting(
+        let size = headerContainer.systemLayoutSizeFitting(
             CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel
         )
-        guard abs(host.frame.height - size.height) > 0.5 || abs(host.frame.width - width) > 0.5 else { return }
+        guard abs(headerContainer.frame.height - size.height) > 0.5 || abs(headerContainer.frame.width - width) > 0.5 else { return }
         // A header that grows or shrinks while the user is scrolled (e.g. a notice appearing) must not move the rows.
         table.reloadPreservingScrollPosition {
-            host.frame = CGRect(x: 0, y: 0, width: width, height: size.height)
-            table.tableHeaderView = host
+            headerContainer.frame = CGRect(x: 0, y: 0, width: width, height: size.height)
+            table.tableHeaderView = headerContainer
         }
+    }
+
+    private func updateHero() {
+        let data = ShuttleRealtimeData.shared
+        let now = Foundation.Date.now
+        heroView.configure(ShuttleHeroLogic.state(
+            isFavorites: isFavorites,
+            isHalted: data.isHalted.value,
+            isLoading: showsInitialSkeleton,
+            items: ShuttleHeroLogic.items(heroCells(now: now), now: now, showsRemainingTime: data.showRemainingTime.value)
+        ))
+    }
+
+    /// Departure-order mode shows the stop's next shuttle; otherwise each running direction's next shuttle.
+    private func heroCells(now: Foundation.Date) -> [ShuttleHeroCell] {
+        let stopKey = ShuttleDisplayLogic.stopKey(stopID)
+        if ShuttleRealtimeData.shared.showArrivalByTime.value {
+            guard let first = timetableDelegate.timetableData?.first,
+                  let departure = ShuttleDisplayLogic.departureDate(time: first.time, now: now)
+            else { return [] }
+            let chip = ShuttleDisplayLogic.realtimeChip(
+                stopID: stopKey,
+                destinationKey: nil,
+                routeTag: first.route.tag,
+                routeName: first.route.name
+            )
+            return [ShuttleHeroCell(direction: nil, chip: chip, departure: departure)]
+        }
+        return ShuttleHeroLogic.directionCells(sections.map { ref in
+            guard let first = ref.entries.first,
+                  let departure = ShuttleDisplayLogic.departureDate(time: first.time, now: now)
+            else { return nil }
+            let chip = ShuttleDisplayLogic.realtimeChip(
+                stopID: ref.stopKey,
+                destinationKey: ref.destinationKey,
+                routeTag: first.route.tag,
+                routeName: first.route.name
+            )
+            return ShuttleHeroCell(direction: ShuttleFavorite.directionName(ref.destinationKey ?? ""), chip: chip, departure: departure)
+        })
     }
 
     func numberOfSections(in tableView: UITableView) -> Int {

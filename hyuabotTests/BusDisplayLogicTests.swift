@@ -66,26 +66,17 @@ final class BusDisplayLogicTests: XCTestCase {
         )
     }
 
-    func testMergedTimetableShowsRouteBadgeOnEveryRowAndChipsOnlyAtUnionEndpoints() throws {
+    func testMergedTimetableMarksOnlyUnionEndpointsAndEveryTileShowsItsRoute() throws {
         let entries = BusDisplayLogic.entries(items: [
             try item("A", "weekdays", 5, 0), try item("A", "weekdays", 8, 0),
             try item("B", "weekdays", 6, 0), try item("B", "weekdays", 23, 30)
         ], day: .weekdays, routeFilter: nil)
         XCTAssertEqual(entries.map(\.isFirst), [true, false, false, false])
         XCTAssertEqual(entries.map(\.isLast), [false, false, false, true])
-        XCTAssertTrue(BusDisplayLogic.showsTimetableRouteBadge(isMerged: true))
         let folded = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 480, expanded: false)
         XCTAssertGreaterThan(folded.hiddenPastCount, 0)
-        XCTAssertTrue(BusDisplayLogic.showsTimetableRouteBadge(isMerged: true))
-        XCTAssertFalse(BusDisplayLogic.showsTimetableRouteBadge(isMerged: false))
-    }
-
-    func testMergedTimetableBadgeDependsOnlyOnMergedState() {
-        let entries = ["A", "B", "C"].map {
-            BusTimetableEntry(route: $0, minutes: 300, isFirst: false, isLast: false)
-        }
-        XCTAssertTrue(BusDisplayLogic.showsTimetableRouteBadge(isMerged: true))
-        XCTAssertFalse(BusDisplayLogic.showsTimetableRouteBadge(isMerged: false))
+        let tiles = folded.groups.flatMap { BusTimetableGrid.block($0, stopID: 1, themeRoute: "A").tiles }
+        XCTAssertEqual(tiles.map(\.caption), folded.groups.flatMap { $0.rows.map(\.entry.route) })
     }
 
     func testDepartureLogFoldingKeepsRecentPastAndHighlightsNextInEachColumn() {
@@ -271,7 +262,7 @@ final class BusDisplayLogicTests: XCTestCase {
         XCTAssertEqual(BusDisplayLogic.today(date: try date(9, 4, 0), tabs: mergedTabs), .weekdays)
     }
 
-    func testMergedBoundariesAndFilteredRouteBadges() throws {
+    func testMergedBoundariesAndFilteredRoutes() throws {
         let items = try [
             item("A", "saturday", 5, 0), item("A", "saturday", 22, 0),
             item("B", "saturday", 6, 0), item("B", "saturday", 23, 30),
@@ -280,13 +271,9 @@ final class BusDisplayLogicTests: XCTestCase {
         let merged = BusDisplayLogic.entries(items: items, day: .saturday, routeFilter: nil)
         XCTAssertEqual(merged.map(\.isFirst), [true, false, false, false])
         XCTAssertEqual(merged.map(\.isLast), [false, false, false, true])
-        XCTAssertTrue(BusDisplayLogic.showsTimetableRouteBadge(isMerged: true))
-        let folded = BusDisplayLogic.layout(entries: merged, isToday: true, nowMinutes: 1400, expanded: false)
-        XCTAssertTrue(BusDisplayLogic.showsTimetableRouteBadge(isMerged: true))
         let filtered = BusDisplayLogic.entries(items: items, day: .saturday, routeFilter: "A")
         XCTAssertEqual(filtered.map(\.isFirst), [true, false])
         XCTAssertEqual(filtered.map(\.isLast), [false, true])
-        XCTAssertFalse(BusDisplayLogic.showsTimetableRouteBadge(isMerged: false))
         let single = BusDisplayLogic.entries(items: items, day: .sunday, routeFilter: nil)
         XCTAssertTrue(try XCTUnwrap(single.first).isFirst)
         XCTAssertTrue(try XCTUnwrap(single.first).isLast)

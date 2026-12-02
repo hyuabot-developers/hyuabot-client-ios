@@ -21,7 +21,7 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     private var weekends: [SubwayTimetableDeparture] = []
     private var layout = SubwayTimetableLayout(hiddenPastCount: 0, groups: [])
     private var lastTableWidth: CGFloat = 0
-    private let tableView = UITableView(frame: .zero, style: .grouped)
+    private let tableView = UITableView(frame: .zero, style: .plain)
     private let header = SubwayTimetableHeaderView()
     private let footer = SubwayTimetableCardFooterView()
     private let compactBar = SubwayCompactBarView(maxTitleWidth: 200, titleCenterFromBottom: 22)
@@ -92,12 +92,10 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         tableView.sectionHeaderTopPadding = 0
         tableView.showsVerticalScrollIndicator = false
         tableView.contentInsetAdjustmentBehavior = .automatic
-        tableView.estimatedRowHeight = 44
-        tableView.sectionFooterHeight = 0
+        tableView.estimatedRowHeight = 88
         tableView.delegate = self
         tableView.dataSource = self
-        tableView.register(SubwayTimetableRowCell.self, forCellReuseIdentifier: SubwayTimetableRowCell.reuseIdentifier)
-        tableView.register(SubwayTimetableHourHeaderView.self, forHeaderFooterViewReuseIdentifier: "SubwayTimetableHourHeaderView")
+        tableView.register(TimetableHourBlockCell.self, forCellReuseIdentifier: TimetableHourBlockCell.reuseIdentifier)
         tableView.tableHeaderView = header
         tableView.tableFooterView = footer
         tableView.accessibilityLabel = String(
@@ -108,6 +106,9 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
         compactBar.setTitle(SubwayDisplayLogic.title(line: line, heading: heading))
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: Self, _: UITraitCollection) in
+            controller.tableView.reloadData()
+        }
         view.addSubview(compactBar)
         compactBar.snp.makeConstraints {
             $0.leading.trailing.top.equalToSuperview()
@@ -260,12 +261,10 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         tableView.tableFooterView = footer
     }
 
-    func numberOfSections(in tableView: UITableView) -> Int {
-        isLoading ? 0 : layout.groups.count
-    }
+    func numberOfSections(in tableView: UITableView) -> Int { 1 }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        layout.groups[section].rows.count
+        isLoading ? 0 : layout.groups.count
     }
 
     func tableView(
@@ -273,35 +272,19 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         cellForRowAt indexPath: IndexPath
     ) -> UITableViewCell {
         guard let cell = tableView.dequeueReusableCell(
-            withIdentifier: SubwayTimetableRowCell.reuseIdentifier,
+            withIdentifier: TimetableHourBlockCell.reuseIdentifier,
             for: indexPath
-        ) as? SubwayTimetableRowCell else { return UITableViewCell() }
-        cell.configure(layout.groups[indexPath.section].rows[indexPath.row], merged: merged)
-        let isLastRow = indexPath.section == layout.groups.count - 1
-            && indexPath.row == layout.groups[indexPath.section].rows.count - 1
-        cell.setRoundsBottom(isLastRow)
+        ) as? TimetableHourBlockCell else { return UITableViewCell() }
+        cell.configure(
+            SubwayTimetableGrid.block(layout.groups[indexPath.row], merged: merged),
+            columns: TimetableHourGrid.columns(for: traitCollection.preferredContentSizeCategory),
+            isFirst: indexPath.row == 0,
+            belowFold: layout.hiddenPastCount > 0,
+            tappable: false,
+            topInset: SubwayTimetableGrid.blockTopInset
+        )
         return cell
     }
-
-    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        guard let headerView = tableView.dequeueReusableHeaderFooterView(
-            withIdentifier: "SubwayTimetableHourHeaderView"
-        ) as? SubwayTimetableHourHeaderView else { return nil }
-        headerView.configure(layout.groups[section], isFirst: section == 0, roundsTop: section == 0 && layout.hiddenPastCount == 0)
-        return headerView
-    }
-
-    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        UITableView.automaticDimension
-    }
-
-    func tableView(_ tableView: UITableView, estimatedHeightForHeaderInSection section: Int) -> CGFloat {
-        28
-    }
-
-    func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat { .leastNonzeroMagnitude }
-
-    func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? { UIView() }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         compactBar.setRevealProgress(

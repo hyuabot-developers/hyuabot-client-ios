@@ -186,7 +186,15 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
                 direction: BusRealtimeSections.directionName(for: spec)
             )
         }
-        contentView.render(tab: selectedTab, specs: specs, contents: contents)
+        let heroEntries = BusHeroLogic.entries(zip(specs, contents).map { ($0.stopID, $1.rows) })
+        let hero: TransitHeroView.State = if isLoading {
+            .loading(height: BusHeroLogic.skeletonHeight)
+        } else if let model = BusHeroLogic.model(heroEntries) {
+            .content(model)
+        } else {
+            .hidden
+        }
+        contentView.render(tab: selectedTab, specs: specs, contents: contents, hero: hero)
 
     }
 

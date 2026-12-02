@@ -14,6 +14,8 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
     private let contentStack = UIStackView()
     let segmentView = SubwaySegmentView(buttonIdentifierPrefix: "viewpager.tab")
     private let skeletonList = SubwayRealtimeSkeletonListView()
+    /// The first train each way on the line tabs (Android SubwayHero).
+    let heroView = TransitHeroView(identifier: "subway.hero")
     private let cardsStack = UIStackView()
     private let footnoteContainer = UIView()
     private let footnoteLabel = UILabel()
@@ -34,9 +36,16 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func render(tab: SubwayTabType, isLoading: Bool, sections: [SubwaySectionContent], splitSecond: Bool = false) {
+    func render(
+        tab: SubwayTabType,
+        isLoading: Bool,
+        sections: [SubwaySectionContent],
+        hero: TransitHeroView.State = .hidden,
+        splitSecond: Bool = false
+    ) {
         let selected = tab == .line4 ? 0 : tab == .lineSuin ? 1 : 2
         segmentView.configure(items: segmentItems, selected: selected)
+        heroView.configure(hero)
         skeletonList.isHidden = !isLoading
         skeletonList.setAnimating(isLoading)
         cardsStack.isHidden = isLoading
@@ -63,7 +72,17 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
     func updateDuoTopInset() {
         guard !cardsStack.isHidden else { return }
         // Derived from the segment (always first) rather than cardsStack.frame, which is stale while the skeleton collapses.
-        let firstCardY = segmentView.frame.maxY + HYUMetrics.Layout.controlToContent
+        var firstCardY = segmentView.frame.maxY + HYUMetrics.Layout.controlToContent
+        if !heroView.isHidden {
+            // The summary card sits above the first card on the left only.
+            heroView.layoutIfNeeded()
+            let heroHeight = heroView.systemLayoutSizeFitting(
+                CGSize(width: contentStack.bounds.width, height: 0),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            ).height
+            firstCardY += heroHeight + HYUMetrics.Layout.cardGap
+        }
         duoColumn.setTopInset(scrollView.adjustedContentInset.top + 8 + firstCardY)
     }
 
@@ -106,6 +125,8 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         }
         contentStack.addArrangedSubview(segmentView)
         contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: segmentView)
+        contentStack.addArrangedSubview(heroView)
+        contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: heroView)
         contentStack.addArrangedSubview(skeletonList)
         contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: skeletonList)
         cardsStack.axis = .vertical
