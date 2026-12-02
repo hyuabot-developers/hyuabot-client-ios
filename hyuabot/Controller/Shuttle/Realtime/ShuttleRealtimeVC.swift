@@ -1086,12 +1086,9 @@ class ShuttleRealtimeVC: UIViewController {
 
     private func checkBirthdayDialog() {
         // Open Birthday Dialog on Dec 12
-        let now = Date.now
-        let dateTimeFormatter = DateFormatter().then {
-            $0.timeZone = TimeZone(identifier: "Asia/Seoul")
-            $0.dateFormat = "MM/dd"
-        }
-        if dateTimeFormatter.string(from: now) == "12/12" {
+        // Compare Gregorian components in Seoul; a formatter would follow the device calendar.
+        let today = BusDisplayLogic.serviceCalendar.dateComponents([.month, .day], from: .now)
+        if today.month == 12, today.day == 12 {
             guard let nc = navigationController as? ShuttleNC else { return }
             nc.openBirthdayDialog()
         }

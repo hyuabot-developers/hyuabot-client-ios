@@ -19,7 +19,7 @@ final class BirthdayVC: UIViewController, UIGestureRecognizerDelegate {
         static let checkboxRowHeight: CGFloat = 44
     }
 
-    let currentYear = Calendar.current.component(.year, from: Date())
+    let currentYear = BusDisplayLogic.serviceCalendar.component(.year, from: Date())
     var backgroundClicked: (() -> Void)?
 
     private let card = UIView()
@@ -33,7 +33,7 @@ final class BirthdayVC: UIViewController, UIGestureRecognizerDelegate {
     /// Presents the birthday dialog full screen so the scrim also covers the tab bar.
     /// - Parameter ignoreHideFlag: `true` skips the "do not show this year" check (debug entry point).
     static func present(from presenter: UIViewController, ignoreHideFlag: Bool = false) {
-        let year = Calendar.current.component(.year, from: Date())
+        let year = BusDisplayLogic.serviceCalendar.component(.year, from: Date())
         if !ignoreHideFlag, UserDefaults.standard.bool(forKey: "hideBirthdayPopup\(year)") { return }
         let birthdayVC = BirthdayVC()
         birthdayVC.modalPresentationStyle = .overFullScreen

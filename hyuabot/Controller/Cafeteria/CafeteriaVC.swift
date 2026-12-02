@@ -19,9 +19,10 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     private var didReceiveExternalMealSelection = false
     private var today: Foundation.Date {
         #if DEBUG
-            return Calendar.current.startOfDay(for: CafeteriaDebugFixture.activeMode == nil ? .now : CafeteriaDebugFixture.now)
+            let now = CafeteriaDebugFixture.activeMode == nil ? Foundation.Date.now : CafeteriaDebugFixture.now
+            return CafeteriaDisplayLogic.seoulCalendar.startOfDay(for: now)
         #else
-            return Calendar.current.startOfDay(for: .now)
+            return CafeteriaDisplayLogic.seoulCalendar.startOfDay(for: .now)
         #endif
     }
 
@@ -177,9 +178,8 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 }
             #endif
             CafeteriaData.shared.isLoading.accept(true)
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            let date = formatter.string(from: feedDate)
+            // Seoul date with a fixed POSIX/ISO calendar so device locale and time zone cannot shift it.
+            let date = feedDate.toLocalDateString()
             fetchTask?.cancel()
             fetchTask = Task {
                 let response = try? await Network.shared.client.fetch(query: CafeteriaPageQuery(date: date, campusID: Int32(campusID)))
@@ -202,7 +202,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     // swiftlint:disable:next function_body_length
     private func render() {
         let selectedDate = CafeteriaData.shared.feedDate.value
-        let isToday = Calendar.current.isDate(selectedDate, inSameDayAs: today)
+        let isToday = CafeteriaDisplayLogic.seoulCalendar.isDate(selectedDate, inSameDayAs: today)
         let cards = CafeteriaDisplayLogic.cards(from: sources, meal: selectedMeal, showsStatus: isToday, now: now)
         let campusID = UserDefaults.standard.integer(forKey: "campusID") == 0 ? 2 : UserDefaults.standard.integer(forKey: "campusID")
         headerBar.configure(
@@ -281,7 +281,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 actionTitle: String(localized: "cafeteria.empty.day.action")
             )
             emptyCard.onAction = { [weak self] in
-                guard let next = Calendar.current.date(byAdding: .day, value: 1, to: date) else { return }
+                guard let next = CafeteriaDisplayLogic.seoulCalendar.date(byAdding: .day, value: 1, to: date) else { return }
                 AnalyticsManager.logSelect(.cafeteriaNextDate, type: .dateControl)
                 CafeteriaData.shared.feedDate.accept(next)
             }
@@ -328,7 +328,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         let selection = CafeteriaData.automaticMealSelection(at: now)
         selectedMeal = CafeteriaMeal(rawValue: selection.mealIndex) ?? .breakfast
         let current = CafeteriaData.shared.feedDate.value
-        if !Calendar.current.isDate(current, inSameDayAs: selection.date) {
+        if !CafeteriaDisplayLogic.seoulCalendar.isDate(current, inSameDayAs: selection.date) {
             CafeteriaData.shared.feedDate.accept(selection.date)
         } else {
             render()
@@ -346,7 +346,7 @@ extension CafeteriaVC {
     private func shiftWeek(_ direction: Int) {
         AnalyticsManager.logSelect(direction < 0 ? .cafeteriaPreviousDate : .cafeteriaNextDate, type: .dateControl)
         let current = CafeteriaData.shared.feedDate.value
-        guard let date = Calendar.current.date(byAdding: .day, value: direction * 7, to: current) else { return }
+        guard let date = CafeteriaDisplayLogic.seoulCalendar.date(byAdding: .day, value: direction * 7, to: current) else { return }
         lastWeekShift = direction
         selectedMeal = CafeteriaMeal(rawValue: CafeteriaData.automaticMealSelection(at: now).mealIndex) ?? .breakfast
         CafeteriaData.shared.feedDate.accept(date)
@@ -355,7 +355,7 @@ extension CafeteriaVC {
     private func selectToday() {
         AnalyticsManager.logSelect(.cafeteriaDateChanged, type: .dateControl)
         let current = CafeteriaData.shared.feedDate.value
-        if !Calendar.current.isDate(current, equalTo: today, toGranularity: .weekOfYear) {
+        if !CafeteriaDisplayLogic.seoulCalendar.isDate(current, equalTo: today, toGranularity: .weekOfYear) {
             lastWeekShift = current > today ? -1 : 1
         }
         selectedMeal = CafeteriaMeal(rawValue: CafeteriaData.automaticMealSelection(at: now).mealIndex) ?? .breakfast
@@ -389,6 +389,7 @@ extension CafeteriaVC {
     private func formatted(_ date: Foundation.Date, template: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = .current
+        formatter.timeZone = CafeteriaDisplayLogic.seoulCalendar.timeZone
         formatter.dateFormat = DateFormatter.dateFormat(fromTemplate: template, options: 0, locale: .current)
         return formatter.string(from: date)
     }

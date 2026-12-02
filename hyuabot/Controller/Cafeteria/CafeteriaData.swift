@@ -26,7 +26,8 @@ extension CafeteriaData {
     nonisolated static func automaticMealSelection(
         at date: Foundation.Date = .now
     ) -> (date: Foundation.Date, mealIndex: Int) {
-        let hour = Calendar.current.component(.hour, from: date)
+        let calendar = CafeteriaDisplayLogic.seoulCalendar
+        let hour = calendar.component(.hour, from: date)
         switch hour {
         case ..<10:
             return (date, 0)
@@ -35,7 +36,7 @@ extension CafeteriaData {
         case ..<20:
             return (date, 2)
         default:
-            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: date) ?? date
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: date) ?? date
             return (tomorrow, 0)
         }
     }
