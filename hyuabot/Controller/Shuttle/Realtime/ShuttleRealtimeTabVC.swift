@@ -28,6 +28,7 @@ class ShuttleRealtimeTabVC: UIViewController {
     private let showBusAlternativeStop: @MainActor (ShuttleStopEnum, ShuttleBusAlternativeDisplayData) -> Void
     private let showAlarmVC: @MainActor (ShuttleStopEnum, ShuttleAlarmContext) -> Void
     private let timetableDelegate: ShuttleRealtimeTimeTableDelegate
+    private let favoritesStore: ShuttleFavoritesStore
     private var headerExpandedStates: [Int: Bool] = [:]
     private var routeHeights: [Int: CGFloat] = [:]
     private weak var headerHost: UIView?
@@ -115,9 +116,11 @@ class ShuttleRealtimeTabVC: UIViewController {
         showViaVCByDestination: @escaping @MainActor (ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry) -> Void,
         showStopVC: @escaping @MainActor (ShuttleStopEnum) -> Void,
         showBusAlternativeStop: @escaping @MainActor (ShuttleStopEnum, ShuttleBusAlternativeDisplayData) -> Void,
-        showAlarmVC: @escaping @MainActor (ShuttleStopEnum, ShuttleAlarmContext) -> Void
+        showAlarmVC: @escaping @MainActor (ShuttleStopEnum, ShuttleAlarmContext) -> Void,
+        favoritesStore: ShuttleFavoritesStore = .shared
     ) {
         self.stopID = stopID
+        self.favoritesStore = favoritesStore
         sections = ShuttleRealtimeSectionRef.sections(of: stopID)
         self.refreshMethod = refreshMethod
         self.showEntireTimetable = showEntireTimetable
@@ -208,6 +211,11 @@ class ShuttleRealtimeTabVC: UIViewController {
             }
         }).disposed(by: disposeBag)
 
+        favoritesStore.changes.skip(1)
+            .subscribe(onNext: { [weak self] _ in
+                self?.updateVisibleFavoriteStars()
+            }).disposed(by: disposeBag)
+
         ShuttleRealtimeData.shared.busAlternatives
             .subscribe(onNext: { [weak self] alternatives in
                 self?.updateBusAlternatives(alternatives)
@@ -225,6 +233,21 @@ class ShuttleRealtimeTabVC: UIViewController {
                     shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
                 }
             }).disposed(by: disposeBag)
+    }
+
+    private func favorite(section: Int) -> ShuttleFavorite? {
+        guard sections.indices.contains(section), let destination = sections[section].destinationKey else { return nil }
+        return ShuttleFavorite(stop: sections[section].stop, destination: destination)
+    }
+
+    /// Refreshes the header stars in place so a toggle does not reload the rows.
+    private func updateVisibleFavoriteStars() {
+        for section in sections.indices {
+            guard let header = shuttleRealtimeTableView.headerView(forSection: section) as? ShuttleRealtimeHeaderView,
+                  let favorite = favorite(section: section)
+            else { continue }
+            header.setFavorite(isOn: favoritesStore.contains(favorite), spokenName: favorite.directionName)
+        }
     }
 
     private func observeAlarmStateChanges() {
@@ -872,11 +895,17 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         guard sections.indices.contains(section) else { return UIView() }
         let ref = sections[section]
         let isExpanded = headerExpandedStates[section] ?? false
+        let favorite = favorite(section: section)
         headerView.setupUI(
             title: String(localized: ref.titleKey),
             stop: ref.stop,
             section: ref.section,
-            isExpanded: isExpanded
+            isExpanded: isExpanded,
+            favorite: favorite.map { (isOn: favoritesStore.contains($0), spokenName: $0.directionName) },
+            onToggleFavorite: { [weak self] in
+                guard let self, let favorite else { return }
+                favoritesStore.toggle(favorite)
+            }
         )
         headerView.onToggle = { [weak self] isExpanded in
             self?.headerExpandedStates[section] = isExpanded

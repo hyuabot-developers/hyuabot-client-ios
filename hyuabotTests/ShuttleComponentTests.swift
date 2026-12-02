@@ -47,6 +47,60 @@ final class ShuttleComponentTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(badge.intrinsicContentSize.width, 44)
     }
 
+    func testDirectionHeaderStarFlipsAndHidesWithoutFavorite() throws {
+        let header = ShuttleRealtimeHeaderView(reuseIdentifier: nil)
+        var toggles = 0
+        header.setupUI(
+            title: "Station",
+            stop: .dormiotryOut,
+            section: 0,
+            favorite: (isOn: false, spokenName: "Station"),
+            onToggleFavorite: { toggles += 1 }
+        )
+        let star = header.favoriteButton
+        XCTAssertEqual(star.accessibilityIdentifier, "shuttle.section.favorite")
+        XCTAssertFalse(star.isHidden)
+        XCTAssertEqual(
+            star.accessibilityLabel,
+            String(format: String(localized: "shuttle.realtime.favorite.add.a11y.%@"), "Station")
+        )
+        XCTAssertEqual(star.tintColor, SettingsStyle.Color.secondaryText)
+        star.sendActions(for: .touchUpInside)
+        XCTAssertEqual(toggles, 1)
+
+        header.setFavorite(isOn: true, spokenName: "Station")
+        XCTAssertEqual(
+            star.accessibilityLabel,
+            String(format: String(localized: "shuttle.realtime.favorite.remove.a11y.%@"), "Station")
+        )
+        XCTAssertEqual(star.tintColor, SettingsStyle.Color.link)
+        XCTAssertTrue(star.accessibilityTraits.contains(.selected))
+
+        // A reused header for an order-mode card has no star and no toggle.
+        header.setupUI(title: "Order", stop: .dormiotryOut, section: 0, onToggleFavorite: { toggles += 1 })
+        XCTAssertTrue(star.isHidden)
+        star.sendActions(for: .touchUpInside)
+        XCTAssertEqual(toggles, 1)
+    }
+
+    func testDirectionHeaderStarStaysVisibleWithLongTitle() throws {
+        let header = ShuttleRealtimeHeaderView(reuseIdentifier: nil)
+        header.setupUI(
+            title: String(repeating: "Very long direction title ", count: 6),
+            stop: .station,
+            section: 0,
+            favorite: (isOn: true, spokenName: "Campus")
+        )
+        header.frame = CGRect(x: 0, y: 0, width: 390, height: ShuttleRealtimeHeaderView.headerHeight)
+        header.layoutIfNeeded()
+        let star = header.favoriteButton
+        let starFrame = star.convert(star.bounds, to: header)
+        let toggleFrame = header.routeToggleButton.convert(header.routeToggleButton.bounds, to: header)
+        XCTAssertGreaterThan(starFrame.width, 0)
+        XCTAssertLessThanOrEqual(starFrame.maxX, toggleFrame.minX)
+        XCTAssertTrue(star.point(inside: CGPoint(x: star.bounds.midX - 20, y: star.bounds.midY), with: nil))
+    }
+
     func testRealtimeRowFlagsAreRoundedPills() {
         let flag = ShuttleRowFlagView(
             text: "Last",
