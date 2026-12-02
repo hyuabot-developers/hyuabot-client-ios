@@ -34,6 +34,14 @@ final class AnalyticsConfigurationTests: XCTestCase {
         XCTAssertEqual(Set(AnalyticsContentType.allCases.map(\.rawValue)).count, AnalyticsContentType.allCases.count)
     }
 
+    func testCommuterAnalyticsMatchAndroidCatalog() {
+        XCTAssertEqual(AnalyticsScreen.commuterBus.rawValue, "commuter_bus")
+        XCTAssertEqual(
+            [AnalyticsItem.commuterSelectRoute, .commuterResetNearest, .commuterExpandStops, .commuterSelectMapApp].map(\.rawValue),
+            ["commuter_select_route", "commuter_reset_nearest", "commuter_expand_stops", "commuter_select_map_app"]
+        )
+    }
+
     func testSelectionParametersIncludeReportableDimensions() {
         let parameters = AnalyticsManager.selectionParameters(
             .campusSelectTool,

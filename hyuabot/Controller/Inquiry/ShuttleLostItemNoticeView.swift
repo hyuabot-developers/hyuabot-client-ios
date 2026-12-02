@@ -87,7 +87,7 @@ final class ShuttleLostItemNoticeView: UIView {
         let officeName = String(localized: "inquiry.shuttleLost.office")
         let chooser = CommuterMapChooserVC(
             stopName: officeName,
-            choices: InquiryMapChoices.choices(name: officeName, coordinate: Self.officeCoordinate)
+            choices: MapAppChoices.choices(name: officeName, coordinate: Self.officeCoordinate)
         )
         var responder: UIResponder? = self
         while let current = responder {
