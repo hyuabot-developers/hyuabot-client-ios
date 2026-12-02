@@ -15,12 +15,19 @@ enum CommuterDebugFixture {
         case noLocation
         case vacation
         case weekend
+        case error
+        case refresh
+        case locationOff
+        case manualRoute
     }
 
     struct Scenario {
         let routes: [CommuterRoute]
-        let context: CommuterServiceContext
-        let isLoading: Bool
+        let context: CommuterServiceContext?
+        var load: CommuterLoad = .idle
+        var failed = false
+        var locationGranted = true
+        var selection = CommuterSelection.auto
     }
 
     static var activeMode: Mode? {
@@ -32,40 +39,36 @@ enum CommuterDebugFixture {
 
     static let routes: [CommuterRoute] = CommuterDesignRoutes.all
 
-    static func scenario(_ mode: Mode) -> Scenario {
-        let endDay = CommuterBusLogic.day(year: 2026, month: 12, day: 21)
-        let standard = context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 9),
-                               nowMinutes: 398, periodEndDay: endDay,
-                               userLocation: ShuttleGeoCoordinate(latitude: 37.5162, longitude: 127.0998))
+    private static let endDay = CommuterBusLogic.day(year: 2026, month: 12, day: 21)
+    private static let jamsil = ShuttleGeoCoordinate(latitude: 37.5162, longitude: 127.0998)
 
+    /// A Monday in the semester at `nowMinutes`, optionally near `location`.
+    private static func monday(_ nowMinutes: Int, _ location: ShuttleGeoCoordinate?) -> CommuterServiceContext {
+        context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 9), nowMinutes: nowMinutes,
+                periodEndDay: endDay, userLocation: location)
+    }
+
+    static func scenario(_ mode: Mode) -> Scenario {
+        let standard = monday(398, jamsil)
         switch mode {
         case .standard:
-            return Scenario(routes: routes, context: standard, isLoading: false)
+            return Scenario(routes: routes, context: standard)
         case .five:
-            return Scenario(
-                routes: routes,
-                context: context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 9),
-                                 nowMinutes: 439, periodEndDay: endDay,
-                                 userLocation: ShuttleGeoCoordinate(latitude: 37.3270, longitude: 127.1092)),
-                isLoading: false
-            )
+            return Scenario(routes: routes, context: monday(439, ShuttleGeoCoordinate(latitude: 37.3270, longitude: 127.1092)))
         case .from:
-            return Scenario(
-                routes: routes,
-                context: context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 9),
-                                 nowMinutes: 1045, periodEndDay: endDay,
-                                 userLocation: ShuttleGeoCoordinate(latitude: 37.2993, longitude: 126.8342)),
-                isLoading: false
-            )
+            return Scenario(routes: routes, context: monday(1045, ShuttleGeoCoordinate(latitude: 37.2993, longitude: 126.8342)))
         case .loading:
-            return Scenario(routes: routes, context: standard, isLoading: true)
+            return Scenario(routes: routes, context: standard, load: .first)
         case .noLocation:
-            return Scenario(
-                routes: routes,
-                context: context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 9),
-                                 nowMinutes: 420, periodEndDay: endDay, userLocation: nil),
-                isLoading: false
-            )
+            return Scenario(routes: routes, context: monday(420, nil))
+        case .error:
+            return Scenario(routes: [], context: nil, failed: true)
+        case .refresh:
+            return Scenario(routes: routes, context: standard, load: .refresh)
+        case .locationOff:
+            return Scenario(routes: routes, context: monday(398, nil), locationGranted: false)
+        case .manualRoute:
+            return Scenario(routes: routes, context: standard, selection: CommuterSelection(routeName: "5", expanded: false))
         case .vacation:
             return Scenario(
                 routes: routes,
@@ -73,16 +76,13 @@ enum CommuterDebugFixture {
                                  periodType: "vacation_session",
                                  periodEndDay: CommuterBusLogic.day(year: 2027, month: 1, day: 15),
                                  nextRunDay: CommuterBusLogic.day(year: 2027, month: 3, day: 2),
-                                 userLocation: ShuttleGeoCoordinate(latitude: 37.5162, longitude: 127.0998)),
-                isLoading: false
+                                 userLocation: jamsil)
             )
         case .weekend:
             return Scenario(
                 routes: routes,
-                context: context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 7),
-                                 nowMinutes: 620, periodEndDay: endDay,
-                                 userLocation: ShuttleGeoCoordinate(latitude: 37.5162, longitude: 127.0998)),
-                isLoading: false
+                context: context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 7), nowMinutes: 620,
+                                 periodEndDay: endDay, userLocation: jamsil)
             )
         }
     }

@@ -8,6 +8,8 @@ import XCTest
 
 final class CommuterBusLogicTests: XCTestCase {
     private let routes = CommuterDesignRoutes.all
+    private let monday = CommuterBusLogic.day(year: 2026, month: 11, day: 9)
+
     private func context(
         _ date: Date,
         _ minute: Int,
@@ -28,138 +30,89 @@ final class CommuterBusLogicTests: XCTestCase {
         )
     }
 
-    private func stopIndex(_ model: CommuterScreenModel, _ index: Int) -> CommuterStopRow? {
+    private func stopRows(_ model: CommuterScreenModel) -> [CommuterStopRow] {
         model.rows.compactMap {
-            if case let .stop(row) = $0 {
-                row
-            } else {
-                nil
-            }
-        }.first { $0.index == index }
+            if case let .stop(row) = $0 { row } else { nil }
+        }
     }
 
-    func testStandardDesignScenario() throws {
+    private func stopIndex(_ model: CommuterScreenModel, _ index: Int) -> CommuterStopRow? {
+        stopRows(model).first { $0.index == index }
+    }
+
+    // MARK: Design routes (CommuterDesignRoutes, same data as Android SAMPLE_ROUTES)
+
+    func testStandardDesignScenario() {
         let model = CommuterBusLogic.makeModel(
             routes: routes,
-            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 9), 398, location: .init(
-                latitude: 37.5162,
-                longitude: 127.0998
-            )),
+            context: context(monday, 398, location: .init(latitude: 37.5162, longitude: 127.0998)),
             selection: .auto
         )
-        XCTAssertEqual(model.selectedDirection, .toCampus)
         XCTAssertEqual(model.selectedRouteName, "4")
+        XCTAssertEqual(model.routes.map(\.name), ["4", "5", "D"])
+        XCTAssertEqual(model.routes.map(\.direction), [.toCampus, .toCampus, .fromCampus])
         XCTAssertTrue(stopIndex(model, 3)?.isNear == true)
-        XCTAssertEqual(model.rows.first, try .stop(XCTUnwrap(stopIndex(model, 0))))
-        XCTAssertEqual(model.rows[1], .bus)
-        XCTAssertFalse(model.rows.contains {
-            if case .fold = $0 {
-                true
-            } else {
-                false
-            }
-        })
-        XCTAssertTrue(model.rows.contains {
-            if case .gap(minutes: 57, traveled: _) = $0 {
-                true
-            } else {
-                false
-            }
-        })
-        XCTAssertEqual(model.summary?.phase, .running)
-        XCTAssertEqual(model.summary?.durationMinutes, 115)
+        XCTAssertEqual(stopRows(model).first?.index, 0)
+        XCTAssertEqual(stopRows(model).filter(\.hasBus).map(\.index), [0])
+        XCTAssertEqual(stopRows(model).first?.railBottom, .split)
+        XCTAssertEqual(model.rows.count, routes[0].stops.count)
+        XCTAssertEqual(model.hero?.kind, .near)
+        XCTAssertEqual(model.hero?.phase, .running)
+        XCTAssertEqual(model.hero?.stop.time, "06:46")
+        XCTAssertFalse(model.isPartial)
     }
 
     func testNoLocationFoldsToCurrentRoute() {
-        let model = CommuterBusLogic.makeModel(
-            routes: routes,
-            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 9), 420),
-            selection: .auto
-        )
+        let model = CommuterBusLogic.makeModel(routes: routes, context: context(monday, 420), selection: .auto)
         XCTAssertEqual(model.selectedRouteName, "4")
-        XCTAssertEqual(model.rows.first, .fold(hiddenCount: 7))
-        let bus = model.rows.firstIndex(of: .bus)
-        XCTAssertEqual(stopIndex(model, 8).map { model.rows.firstIndex(of: .stop($0)) }, bus.map { $0 - 1 })
+        XCTAssertEqual(model.rows.first, .fold(hiddenCount: 7, passed: true))
+        XCTAssertEqual(stopRows(model).first?.index, 7)
+        XCTAssertEqual(stopRows(model).filter(\.hasBus).map(\.index), [8])
+        XCTAssertEqual(model.hero?.kind, .next)
+        XCTAssertTrue(stopRows(model).allSatisfy { !$0.isNear })
     }
 
     func testRouteFiveNearest() {
         let model = CommuterBusLogic.makeModel(
             routes: routes,
-            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 9), 439, location: .init(
-                latitude: 37.3270,
-                longitude: 127.1092
-            )),
+            context: context(monday, 439, location: .init(latitude: 37.3270, longitude: 127.1092)),
             selection: .auto
         )
         XCTAssertEqual(model.selectedRouteName, "5")
         XCTAssertTrue(stopIndex(model, 4)?.isNear == true)
-        XCTAssertEqual(
-            model.rows.firstIndex(of: .bus),
-            model.rows.firstIndex(where: {
-                if case let .stop(row) = $0 {
-                    row.index == 1
-                } else {
-                    false
-                }
-            }).map { $0 + 1 }
-        )
+        XCTAssertEqual(stopRows(model).filter(\.hasBus).map(\.index), [1])
+        XCTAssertEqual(model.hero?.stop.name, routes[1].stops[4].name)
     }
 
     func testPartialFromRoute() {
-        let model = CommuterBusLogic.makeModel(
-            routes: routes,
-            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 9), 1045),
-            selection: .auto
-        )
-        XCTAssertEqual(model.selectedDirection, .fromCampus)
+        let model = CommuterBusLogic.makeModel(routes: routes, context: context(monday, 1045), selection: .auto)
         XCTAssertEqual(model.selectedRouteName, "D")
-        XCTAssertEqual(model.summary?.phase, .beforeRun)
-        XCTAssertEqual(
-            model.summary?.durationMinutes,
-            nil
-        )
-        XCTAssertTrue(model.summary?.isPartial == true)
-        XCTAssertFalse(model.rows.contains {
-            if case .bus = $0 {
-                true
-            } else if case .gap = $0 {
-                true
-            } else {
-                false
-            }
-        })
+        XCTAssertEqual(model.hero?.phase, .beforeRun)
+        XCTAssertEqual(model.hero?.kind, .first)
+        XCTAssertEqual(model.hero?.direction, .fromCampus)
+        XCTAssertTrue(model.isPartial)
+        XCTAssertTrue(stopRows(model).allSatisfy { !$0.hasBus })
     }
 
     func testWeekendAndVacationNotice() {
         let weekend = CommuterBusLogic.makeModel(
             routes: routes,
-            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 7), 620, next: CommuterBusLogic.day(
-                year: 2026,
-                month: 11,
-                day: 9
-            )),
+            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 7), 620, next: monday),
             selection: .auto
         )
-        XCTAssertEqual(weekend.summary?.phase, .off)
-        XCTAssertEqual(
-            weekend.offNotice,
-            CommuterOffNotice(reason: .weekend, nextRunDay: CommuterBusLogic.day(year: 2026, month: 11, day: 9))
-        )
+        XCTAssertFalse(weekend.running)
+        XCTAssertNil(weekend.hero)
+        XCTAssertEqual(weekend.offNotice, CommuterOffNotice(reason: .weekend, nextRunDay: monday))
         let vacation = CommuterBusLogic.makeModel(
             routes: routes,
             context: context(
-                CommuterBusLogic.day(year: 2026, month: 12, day: 28),
-                420,
-                period: "vacation_session",
-                next: CommuterBusLogic.day(
-                    year: 2027,
-                    month: 3,
-                    day: 2
-                )
+                CommuterBusLogic.day(year: 2026, month: 12, day: 28), 420, period: "vacation_session",
+                next: CommuterBusLogic.day(year: 2027, month: 3, day: 2)
             ),
             selection: .auto
         )
         XCTAssertEqual(vacation.offNotice?.reason, .vacationSession)
+        XCTAssertNil(vacation.hero)
         XCTAssertEqual(vacation.subtitle, .weekdaysOnly)
     }
 
@@ -175,16 +128,16 @@ final class CommuterBusLogicTests: XCTestCase {
             context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 7), 620),
             selection: .auto
         )
-        XCTAssertEqual(weekend.offNotice?.nextRunDay, CommuterBusLogic.day(year: 2026, month: 11, day: 9))
+        XCTAssertEqual(weekend.offNotice?.nextRunDay, monday)
     }
 
     func testSelectionReset() {
-        let serviceContext = context(CommuterBusLogic.day(year: 2026, month: 11, day: 9), 398)
-        XCTAssertTrue(CommuterBusLogic.makeModel(
-            routes: routes,
-            context: serviceContext,
-            selection: CommuterSelection(direction: .fromCampus, routeName: "D", expanded: false)
-        ).showsResetToNearest)
+        let serviceContext = context(monday, 398)
+        let picked = CommuterBusLogic.makeModel(
+            routes: routes, context: serviceContext, selection: CommuterSelection(routeName: "D", expanded: false)
+        )
+        XCTAssertTrue(picked.showsResetToNearest)
+        XCTAssertEqual(picked.selectedRouteName, "D")
         XCTAssertFalse(CommuterBusLogic.makeModel(routes: routes, context: serviceContext, selection: .auto).showsResetToNearest)
     }
 
@@ -224,13 +177,9 @@ final class CommuterBusLogicTests: XCTestCase {
             selection: .auto
         )
         XCTAssertEqual(sunday.offNotice?.reason, .weekend)
-        XCTAssertEqual(sunday.summary?.phase, .off)
-        let monday = CommuterBusLogic.makeModel(
-            routes: routes,
-            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 9), 420),
-            selection: .auto
-        )
-        XCTAssertNil(monday.offNotice)
-        XCTAssertEqual(monday.summary?.phase, .running)
+        XCTAssertNil(sunday.hero)
+        let weekday = CommuterBusLogic.makeModel(routes: routes, context: context(monday, 420), selection: .auto)
+        XCTAssertNil(weekday.offNotice)
+        XCTAssertEqual(weekday.hero?.phase, .running)
     }
 }

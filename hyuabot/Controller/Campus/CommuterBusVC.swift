@@ -4,6 +4,9 @@
 //
 //  Created by Codex on 11/8/26.
 //
+//  Commuter bus screen, aligned with the Android CommuterScreen: hero, location note, route segments and a
+//  full-width stop list. iOS keeps the off-day notice, the partial-timetable notice and the period footer.
+//
 
 import Api
 import CoreLocation
@@ -15,36 +18,40 @@ enum CommuterLoad: Equatable { case idle, first, refresh }
 @MainActor
 final class CommuterBusVC: UIViewController, SettingsStyledScreen {
     private let autoLoad: Bool
-    private let locationManager = CLLocationManager()
+    let locationManager = CLLocationManager()
     private let scrollView = UIScrollView()
     private var scrollLeadingConstraint = NSLayoutConstraint()
     private var scrollTrailingConstraint = NSLayoutConstraint()
     private let content = UIStackView()
+    private let heroSkeleton = CommuterSkeletonView(.hero)
+    private let rowsSkeleton = CommuterSkeletonView(.rows)
+    private let hero = CommuterHeroView()
+    private let offNotice = CommuterNoticeView()
+    private let locationNote = CommuterLocationNoteView()
+    private let segments = CommuterRouteSegmentView()
+    private let partialNotice = CommuterNoticeView(topInset: 0)
+    private let stopList = CommuterStopListView()
+    private let footer = UIStackView()
     private let subtitleLabel = UILabel()
-    private let directionView = CommuterDirectionSegmentView()
-    private let routeHeader = CommuterRouteSectionHeaderView()
-    private let routeGrid = CommuterRouteGridView()
-    private let skeleton = CommuterSkeletonCardView()
-    private let timeline = CommuterTimelineCardView()
-    private let errorCard = UIView()
-    private let errorLabel = UILabel()
-    private let disclaimerContainer = UIView()
     private let disclaimerLabel = UILabel()
     private let refreshControl = UIRefreshControl()
+    private let resetButton = UIButton(type: .system)
+    private lazy var resetItem = UIBarButtonItem(customView: resetButton)
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .commuterBus)
 
-    private var routes: [CommuterRoute] = []
-    private var context: CommuterServiceContext?
+    var routes: [CommuterRoute] = []
+    var context: CommuterServiceContext?
     private var selection = CommuterSelection.auto
-    private var load = CommuterLoad.idle
-    private var loadFailed = false
-    private var usesFixture = false
+    var load = CommuterLoad.idle
+    var loadFailed = false
+    var usesFixture = false
     private var clockTimer: Timer?
-    private var loadTask: Task<Void, Never>?
-    private var locationTask: Task<Void, Never>?
-    private var nextRunTask: Task<Void, Never>?
+    var loadTask: Task<Void, Never>?
+    var locationTask: Task<Void, Never>?
+    var nextRunTask: Task<Void, Never>?
     /// Last location fix; also applied to contexts built by later loads.
-    private var lastLocation: ShuttleGeoCoordinate?
-    private var locationGranted = false
+    var lastLocation: ShuttleGeoCoordinate?
+    var locationGranted = false
 
     init(autoLoad: Bool = true) {
         self.autoLoad = autoLoad
@@ -56,6 +63,8 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    var isAutoLoading: Bool { autoLoad && !usesFixture }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = String(localized: "campus.commuter.title")
@@ -63,16 +72,14 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         view.backgroundColor = SettingsStyle.Color.background
         SettingsNavigationStyle.apply(to: self, largeTitle: true)
         configureScrollLayout()
-        configureContentLayout()
-        configureCards()
-        configureDisclaimer()
+        configureContent()
+        configureResetButton()
         bindActions()
 
 #if DEBUG
         if let mode = CommuterDebugFixture.activeMode {
             usesFixture = true
-            let scenario = CommuterDebugFixture.scenario(mode)
-            apply(routes: scenario.routes, context: scenario.context, isLoading: scenario.isLoading)
+            apply(CommuterDebugFixture.scenario(mode))
             return
         }
 #endif
@@ -109,7 +116,7 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         SettingsNavigationStyle.screenWillAppear(self)
         navigationController?.setNavigationBarHidden(false, animated: animated)
         refreshClock()
-        guard autoLoad, !usesFixture else { return }
+        guard isAutoLoading else { return }
         clockTimer?.invalidate()
         clockTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshClock() }
@@ -128,16 +135,26 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         clockTimer = nil
     }
 
-    func apply(routes: [CommuterRoute], context: CommuterServiceContext, isLoading: Bool) {
+    /// Drives the screen without network, location or clock (tests and debug fixtures).
+    func apply(
+        routes: [CommuterRoute],
+        context: CommuterServiceContext?,
+        load: CommuterLoad = .idle,
+        failed: Bool = false,
+        locationGranted: Bool = true,
+        selection: CommuterSelection = .auto
+    ) {
         self.routes = routes
         self.context = context
-        load = isLoading ? .first : .idle
-        loadFailed = false
+        self.load = load
+        loadFailed = failed
+        self.locationGranted = locationGranted
+        self.selection = selection
         render()
     }
 
     func refreshClock(now: Foundation.Date = Foundation.Date()) {
-        guard autoLoad, !usesFixture, load == .idle, !routes.isEmpty, var context else { return }
+        guard isAutoLoading, load == .idle, !routes.isEmpty, var context else { return }
         switch CommuterBusLogic.clockAction(contextDate: context.date, now: now) {
         case .tick(let minutes):
             context.date = now
@@ -166,153 +183,151 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
             scrollLeadingConstraint,
             scrollTrailingConstraint,
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            content.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 2),
-            content.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16),
-            content.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16),
-            content.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -40),
-            content.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -32)
+            content.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            content.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -40)
         ])
-
     }
 
-    private func configureContentLayout() {
+    /// Hero or off notice, location note, segments, partial notice, stops, footer.
+    private func configureContent() {
+        [heroSkeleton, hero, offNotice, locationNote, segments, rowsSkeleton, partialNotice, stopList, footer]
+            .forEach(content.addArrangedSubview)
+        content.setCustomSpacing(12, after: partialNotice)
+        partialNotice.configurePartial()
         subtitleLabel.numberOfLines = 0
         subtitleLabel.accessibilityIdentifier = "commuter.subtitle"
-        content.addArrangedSubview(subtitleLabel)
-        content.setCustomSpacing(HYUMetrics.Layout.cardGap, after: subtitleLabel)
-        content.addArrangedSubview(directionView)
-        content.setCustomSpacing(HYUMetrics.Layout.cardGap, after: directionView)
-        content.addArrangedSubview(routeHeader)
-        content.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: routeHeader)
-        content.addArrangedSubview(routeGrid)
-        content.setCustomSpacing(HYUMetrics.Layout.cardGap, after: routeGrid)
-        content.addArrangedSubview(skeleton)
-        content.setCustomSpacing(HYUMetrics.Layout.cardGap, after: skeleton)
-        content.addArrangedSubview(timeline)
-        content.setCustomSpacing(HYUMetrics.Layout.cardGap, after: timeline)
-        content.addArrangedSubview(errorCard)
-        content.setCustomSpacing(HYUMetrics.Layout.cardGap, after: errorCard)
-        content.addArrangedSubview(disclaimerContainer)
-    }
-
-    private func configureCards() {
-        errorCard.backgroundColor = SettingsStyle.Color.card
-        errorCard.layer.cornerRadius = 16
-        errorCard.accessibilityIdentifier = "commuter.error"
-        let errorTap = UITapGestureRecognizer(target: self, action: #selector(retryLoad))
-        errorCard.addGestureRecognizer(errorTap)
-        errorLabel.numberOfLines = 0
-        errorLabel.textAlignment = .center
-        errorCard.addSubview(errorLabel)
-        errorLabel.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            errorLabel.topAnchor.constraint(equalTo: errorCard.topAnchor, constant: 24),
-            errorLabel.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor, constant: 24),
-            errorLabel.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor, constant: -24),
-            errorLabel.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor, constant: -24)
-        ])
-    }
-
-    private func configureDisclaimer() {
-        disclaimerContainer.addSubview(disclaimerLabel)
-        disclaimerLabel.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            disclaimerLabel.topAnchor.constraint(equalTo: disclaimerContainer.topAnchor),
-            disclaimerLabel.leadingAnchor.constraint(equalTo: disclaimerContainer.leadingAnchor, constant: 4),
-            disclaimerLabel.trailingAnchor.constraint(equalTo: disclaimerContainer.trailingAnchor, constant: -4),
-            disclaimerLabel.bottomAnchor.constraint(equalTo: disclaimerContainer.bottomAnchor)
-        ])
-        disclaimerLabel.numberOfLines = 1
-        disclaimerLabel.lineBreakMode = .byTruncatingTail
+        disclaimerLabel.numberOfLines = 0
         disclaimerLabel.accessibilityIdentifier = "commuter.disclaimer"
-    }
-
-    private func bindActions() {
-        directionView.onSelect = { [weak self] direction in
-            guard let self, let context = self.context else { return }
-            let model = CommuterBusLogic.makeModel(routes: self.routes, context: context, selection: self.selection)
-            let routeName = direction == model.autoDirection
-                ? model.autoRouteName
-                : self.routes.first(where: { $0.direction == direction })?.name
-            self.selection = CommuterSelection(direction: direction, routeName: routeName, expanded: false)
-            self.render()
-        }
-        routeGrid.onSelect = { [weak self] name in
-            guard let self, let context = self.context else { return }
-            let model = CommuterBusLogic.makeModel(routes: self.routes, context: context, selection: self.selection)
-            AnalyticsManager.logSelect(.commuterSelectRoute, name: name)
-            self.selection = CommuterSelection(direction: model.selectedDirection, routeName: name, expanded: false)
-            self.render()
-        }
-        routeHeader.onResetToNearest = { [weak self] in
-            AnalyticsManager.logSelect(.commuterResetNearest)
-            self?.selection = .auto
-            self?.render()
-        }
-        timeline.onExpand = { [weak self] in
-            guard let self else { return }
-            AnalyticsManager.logSelect(.commuterExpandStops)
-            self.selection.expanded = true
-            self.render()
-        }
-        timeline.onOpenMap = { [weak self] stop in self?.openMap(for: stop) }
-    }
-
-    private func render() {
-        let model = context.map { CommuterBusLogic.makeModel(routes: routes, context: $0, selection: selection) }
-        directionView.configure(items: model?.directions ?? [])
-        routeHeader.configure(showsReset: model?.showsResetToNearest ?? false)
-        routeGrid.configure(items: model?.routes ?? [])
-        updateLabel(subtitleLabel, text: model.map { subtitle(for: $0.subtitle) } ?? "",
-                    font: SettingsStyle.font(14), color: SettingsStyle.Color.secondaryText, lineHeight: 20)
-        updateLabel(errorLabel, text: String(localized: "commuter.error"),
-                    font: SettingsStyle.font(15), color: SettingsStyle.Color.secondaryText, lineHeight: 20)
-        updateLabel(disclaimerLabel, text: String(localized: "commuter.disclaimer"),
-                    font: SettingsStyle.font(12), color: SettingsStyle.Color.commuterFaint, lineHeight: 16,
-                    lineBreakMode: .byTruncatingTail)
-
-        let showLoading = load == .first
-        let showError = load == .idle && LoadFailurePolicy.showsError(requestFailed: loadFailed, hasData: model != nil)
-        let showTimeline = !showLoading && !showError && model?.summary != nil
-        skeleton.isHidden = !showLoading
-        timeline.isHidden = !showTimeline
-        errorCard.isHidden = !showError
-        disclaimerContainer.isHidden = !showTimeline
-        directionView.isHidden = false
-        routeHeader.isHidden = false
-        routeGrid.isHidden = false
-        if showLoading { skeleton.startPulse() } else { skeleton.stopPulse() }
-        if let model, let summary = model.summary {
-            timeline.configure(summary: summary, offNotice: model.offNotice, rows: model.rows)
-        }
-    }
-
-}
-
-extension CommuterBusVC {
-    private func updateLabel(
-        _ label: UILabel,
-        text: String,
-        font: UIFont,
-        color: UIColor,
-        lineHeight: CGFloat,
-        lineBreakMode: NSLineBreakMode = .byWordWrapping
-    ) {
-        label.attributedText = SettingsStyle.attributedText(
-            text, font: font, color: color, lineHeight: lineHeight, alignment: label.textAlignment,
-            lineBreakMode: lineBreakMode
+        footer.axis = .vertical
+        footer.spacing = 4
+        footer.addArrangedSubview(subtitleLabel)
+        footer.addArrangedSubview(disclaimerLabel)
+        footer.isLayoutMarginsRelativeArrangement = true
+        footer.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 24, leading: CommuterBoard.screenPadding, bottom: 0, trailing: CommuterBoard.screenPadding
         )
     }
 
-    private func subtitle(for subtitle: CommuterPeriodSubtitle) -> String {
-        switch subtitle {
-        case .semester(let endDay):
-            return String(localized: "commuter.period.semester_until.\(CommuterBusLogic.dayText(endDay))")
-        case .weekdaysOnly:
-            return String(localized: "commuter.period.weekdays_only")
+    private func configureResetButton() {
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(systemName: "location", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .regular))
+        config.imagePadding = 6
+        config.attributedTitle = AttributedString(
+            String(localized: "commuter.route.reset_nearest"),
+            attributes: AttributeContainer([.font: SettingsStyle.font(15)])
+        )
+        config.baseForegroundColor = SettingsStyle.Color.link
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+        resetButton.configuration = config
+        resetButton.accessibilityIdentifier = "commuter.reset_nearest"
+        resetItem.accessibilityIdentifier = "commuter.reset_nearest"
+        resetButton.addAction(UIAction { [weak self] _ in self?.resetToNearest() }, for: .touchUpInside)
+    }
+
+    private func bindActions() {
+        segments.onSelect = { [weak self] name in
+            guard let self else { return }
+            AnalyticsManager.logSelect(.commuterSelectRoute, name: name)
+            selection = CommuterSelection(routeName: name, expanded: false)
+            render()
+        }
+        stopList.onExpand = { [weak self] in
+            guard let self else { return }
+            AnalyticsManager.logSelect(.commuterExpandStops)
+            selection.expanded = true
+            render()
+        }
+        stopList.onOpenMap = { [weak self] stop in self?.openMap(for: stop) }
+        locationNote.onOpenSettings = {
+            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+            UIApplication.shared.open(url)
         }
     }
 
+    private func resetToNearest() {
+        AnalyticsManager.logSelect(.commuterResetNearest)
+        selection = .auto
+        render()
+    }
+
+    func render() {
+        let model = context.flatMap { routes.isEmpty ? nil : CommuterBusLogic.makeModel(routes: routes, context: $0, selection: selection) }
+        let loading = load == .first
+        let showError = !loading && LoadFailurePolicy.showsError(requestFailed: loadFailed, hasData: model != nil)
+        let showContent = !loading && !showError && model != nil
+
+        heroSkeleton.isHidden = !loading
+        rowsSkeleton.isHidden = !loading
+        if loading {
+            heroSkeleton.startPulse()
+            rowsSkeleton.startPulse()
+        } else {
+            heroSkeleton.stopPulse()
+            rowsSkeleton.stopPulse()
+        }
+        segments.isHidden = !(loading || showContent)
+        segments.configure(items: showContent ? model?.routes ?? [] : [])
+
+        let heroModel = showContent ? model?.hero : nil
+        hero.isHidden = heroModel == nil
+        if let heroModel { hero.configure(heroModel) }
+        let notice = showContent && model?.running == false ? model?.offNotice : nil
+        offNotice.isHidden = notice == nil
+        if let notice { offNotice.configureOff(notice) }
+        locationNote.isHidden = !(showContent && model?.running == true && !locationGranted)
+        partialNotice.isHidden = !(showContent && model?.isPartial == true)
+        stopList.isHidden = !showContent
+        stopList.configure(rows: showContent ? model?.rows ?? [] : [])
+        footer.isHidden = !showContent
+        if let model, showContent { configureFooter(model.subtitle) }
+
+        let showsReset = showContent && load == .idle && model?.showsResetToNearest == true
+        navigationItem.rightBarButtonItem = showsReset ? resetItem : nil
+        loadFailureOverlay.update(visible: showError, in: view, onRetry: { [weak self] in self?.reload() })
+    }
+
+    private func configureFooter(_ subtitle: CommuterPeriodSubtitle) {
+        let text = switch subtitle {
+        case .semester(let endDay): String(localized: "commuter.period.semester_until.\(CommuterBusLogic.dayText(endDay))")
+        case .weekdaysOnly: String(localized: "commuter.period.weekdays_only")
+        }
+        subtitleLabel.attributedText = CommuterText.attributed(
+            text, size: 13, line: 18, color: SettingsStyle.Color.secondaryText, lineBreakMode: .byWordWrapping
+        )
+        disclaimerLabel.attributedText = CommuterText.attributed(
+            String(localized: "commuter.disclaimer"), size: 12, line: 16, color: SettingsStyle.Color.commuterFaint,
+            lineBreakMode: .byWordWrapping
+        )
+    }
+
+    func openMap(for stop: CommuterStop) {
+        guard stop.hasCoordinate else { return }
+        let coordinate = CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude)
+        let choices = MapAppChoices.choices(name: stop.name, coordinate: coordinate) { app in
+            AnalyticsManager.logSelect(.commuterSelectMapApp, name: app.rawValue)
+        }
+        present(CommuterMapChooserVC(stopName: stop.name, choices: choices), animated: true)
+    }
+
+    func endRefreshing() {
+        refreshControl.endRefreshing()
+    }
+}
+
+#if DEBUG
+extension CommuterBusVC {
+    func apply(_ scenario: CommuterDebugFixture.Scenario) {
+        apply(
+            routes: scenario.routes, context: scenario.context, load: scenario.load, failed: scenario.failed,
+            locationGranted: scenario.locationGranted, selection: scenario.selection
+        )
+    }
+}
+#endif
+
+extension CommuterBusVC {
     @objc
     private func appWillEnterForeground() {
         updateLocationGranted()
@@ -321,21 +336,18 @@ extension CommuterBusVC {
 
     @objc
     private func refreshPulled() {
-        guard !usesFixture else { refreshControl.endRefreshing(); return }
+        guard isAutoLoading else { endRefreshing(); return }
         reload(refresh: true)
     }
 
-    @objc
-    private func retryLoad() { reload() }
-
-    private static func isGranted(_ status: CLAuthorizationStatus) -> Bool {
+    static func isGranted(_ status: CLAuthorizationStatus) -> Bool {
         status == .authorizedWhenInUse || status == .authorizedAlways
     }
 
     /// Reads the cache first (draws at once when the campus tab already fetched today), then always fetches from the
     /// network. Location is requested in parallel and never blocks the first draw.
-    private func reload(refresh: Bool = false) {
-        guard loadTask == nil else { return }
+    func reload(refresh: Bool = false) {
+        guard isAutoLoading, loadTask == nil else { return }
         load = refresh && context != nil ? .refresh : .first
         loadFailed = false
         render()
@@ -344,7 +356,7 @@ extension CommuterBusVC {
             guard let self else { return }
             defer {
                 loadTask = nil
-                refreshControl.endRefreshing()
+                endRefreshing()
             }
             let now = Foundation.Date()
             let query = CommuterBusPageQuery(date: CommuterBusLogic.queryDateString(now))
@@ -428,7 +440,7 @@ extension CommuterBusVC {
     }
 
     private func updateLocationGranted() {
-        guard autoLoad, !usesFixture else { return }
+        guard isAutoLoading else { return }
         let granted = Self.isGranted(locationManager.authorizationStatus)
         guard granted != locationGranted else { return }
         locationGranted = granted
@@ -439,15 +451,6 @@ extension CommuterBusVC {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         updateLocationGranted()
-    }
-
-    private func openMap(for stop: CommuterStop) {
-        guard stop.hasCoordinate else { return }
-        let coordinate = CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude)
-        let choices = MapAppChoices.choices(name: stop.name, coordinate: coordinate) { app in
-            AnalyticsManager.logSelect(.commuterSelectMapApp, name: app.rawValue)
-        }
-        present(CommuterMapChooserVC(stopName: stop.name, choices: choices), animated: true)
     }
 }
 
