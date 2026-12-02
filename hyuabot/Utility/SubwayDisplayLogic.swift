@@ -190,7 +190,9 @@ enum SubwayDisplayLogic {
         let isSoon = info.isRealtime && (info.status == 3 || info.minutes <= 1)
         let minutesText = isSoon ? String(localized: "subway.realtime.soon") :
             String(format: String(localized: "subway.realtime.minutes.%lld"), info.minutes)
-        let subtitle = info.isRealtime ? positionText(location: info.location, status: info.status) : nil
+        let subtitle = info.isRealtime
+            ? positionText(location: info.location, status: info.status)
+            : String(localized: "subway.realtime.a11y.timetable")
         let suffix = subtitle.map { ", \($0)" } ?? (info.isRealtime ? "" : ", " + String(localized: "subway.realtime.a11y.timetable"))
         let last = info.isLast ? ", " + String(localized: "subway.chip.last") : ""
         return SubwayArrivalRowModel(
@@ -405,7 +407,7 @@ enum SubwayDisplayLogic {
             title: title,
             timetable: target,
             rows: .arrivals(arrivals.map(arrivalRow)),
-            emptyMessage: String(localized: "subway.realtime.empty.message")
+            emptyMessage: String(localized: "subway.realtime.empty.title")
         )
     }
 

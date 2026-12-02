@@ -17,19 +17,21 @@ final class SubwayArrivalRowView: UIView {
         buildView()
     }
 
-    func configure(_ model: SubwayArrivalRowModel, showsSeparator: Bool) {
+    /// Android SubwayTrainRow: destination (+ last-train badge) on the left, minutes over a subtitle on the right.
+    func configure(_ model: SubwayArrivalRowModel) {
         isAccessibilityElement = true
         accessibilityLabel = model.accessibilityLabel
 
-        destinationLabel.font = SettingsStyle.font(17, bold: true)
+        destinationLabel.font = SettingsStyle.font(16, bold: true)
         destinationLabel.textColor = SettingsStyle.Color.text
+        destinationLabel.numberOfLines = 2
         destinationLabel.setKoreanTranslatedText(model.destination)
         destinationLabel.lineBreakMode = .byTruncatingTail
         destinationLabel.attributedText = SettingsStyle.attributedText(
             destinationLabel.text ?? model.destination,
-            font: SettingsStyle.font(17, bold: true),
+            font: SettingsStyle.font(16, bold: true),
             color: SettingsStyle.Color.text,
-            lineHeight: 22,
+            lineHeight: 20,
             lineBreakMode: .byTruncatingTail
         )
         destinationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -56,31 +58,33 @@ final class SubwayArrivalRowView: UIView {
 
         minutesLabel.text = model.minutesText
         minutesLabel.textAlignment = .right
-        minutesLabel.font = SettingsStyle.monospacedDigitFont(20, bold: model.isRealtime)
+        let minutesFont = model.isSoon
+            ? SettingsStyle.font(17, bold: true)
+            : SettingsStyle.monospacedDigitFont(20, bold: model.isRealtime)
+        minutesLabel.font = minutesFont
         minutesLabel.textColor = model.isSoon
-            ? SettingsStyle.Color.subwaySoon
-            : (model.isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.commuterFaint)
+            ? SettingsStyle.Color.accentText
+            : (model.isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText)
         minutesLabel.attributedText = SettingsStyle.attributedText(
             model.minutesText,
-            font: SettingsStyle.monospacedDigitFont(20, bold: model.isRealtime),
+            font: minutesFont,
             color: minutesLabel.textColor,
             lineHeight: 24,
             alignment: .right
         )
         minutesLabel.setContentHuggingPriority(.required, for: .horizontal)
         minutesLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        separator.isHidden = !showsSeparator
     }
 
     private func buildView() {
-        lastTrainLabel.padding = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+        lastTrainLabel.padding = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         lastTrainLabel.font = SettingsStyle.font(12, bold: true)
-        lastTrainLabel.textColor = SettingsStyle.Color.subwayLastText
-        lastTrainLabel.backgroundColor = SettingsStyle.Color.subwayLastFill
-        lastTrainLabel.layer.cornerRadius = 6
+        lastTrainLabel.textColor = SettingsStyle.Color.error
+        lastTrainLabel.backgroundColor = SettingsStyle.Color.background
+        lastTrainLabel.layer.cornerRadius = 11
         lastTrainLabel.clipsToBounds = true
-        lastTrainLabel.snp.makeConstraints { $0.height.equalTo(20) }
+        lastTrainLabel.accessibilityIdentifier = "subway.row.last"
+        lastTrainLabel.snp.makeConstraints { $0.height.greaterThanOrEqualTo(22) }
         lastTrainLabel.setContentHuggingPriority(.required, for: .horizontal)
         lastTrainLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -109,8 +113,8 @@ final class SubwayArrivalRowView: UIView {
         addSubview(separator)
         content.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(16)
-            make.top.greaterThanOrEqualToSuperview().inset(12)
-            make.bottom.lessThanOrEqualToSuperview().inset(12)
+            make.top.greaterThanOrEqualToSuperview().inset(10)
+            make.bottom.lessThanOrEqualToSuperview().inset(10)
             make.centerY.equalToSuperview()
         }
         minutesLabel.snp.makeConstraints { make in
@@ -120,10 +124,10 @@ final class SubwayArrivalRowView: UIView {
             make.top.equalToSuperview()
             make.leading.equalToSuperview().inset(16)
             make.trailing.equalToSuperview()
-            make.height.equalTo(1)
+            make.height.equalTo(1 / UIScreen.main.scale)
         }
         snp.makeConstraints { make in
-            make.height.greaterThanOrEqualTo(64)
+            make.height.greaterThanOrEqualTo(60)
         }
     }
 

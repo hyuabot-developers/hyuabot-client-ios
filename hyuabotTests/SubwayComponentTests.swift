@@ -10,16 +10,18 @@ final class SubwayComponentTests: XCTestCase {
     func testBadgeSizesAndLongLabel() {
         let regular = SubwayLineBadgeView(size: .regular)
         regular.configure(.line(.line4))
-        XCTAssertEqual(fit(regular).height, 24, accuracy: 1)
-        XCTAssertEqual(fit(regular).width, 24, accuracy: 1)
+        XCTAssertEqual(fit(regular).height, 22, accuracy: 1)
+        XCTAssertEqual(fit(regular).width, 22, accuracy: 1)
+        XCTAssertEqual(regular.backgroundColor, SettingsStyle.Color.subwayLine4Surface)
         let large = SubwayLineBadgeView(size: .large)
         large.configure(.line(.line4))
         XCTAssertEqual(fit(large).height, 28, accuracy: 1)
         XCTAssertEqual(fit(large).width, 28, accuracy: 1)
         let suin = SubwayLineBadgeView(size: .regular)
         suin.configure(.line(.suin))
-        XCTAssertEqual(fit(suin).height, 24, accuracy: 1)
-        XCTAssertGreaterThan(fit(suin).width, 24)
+        XCTAssertEqual(fit(suin).height, 22, accuracy: 1)
+        XCTAssertGreaterThan(fit(suin).width, 22)
+        XCTAssertEqual(suin.backgroundColor, SettingsStyle.Color.subwaySuinBadge)
     }
 
     func testSegmentHeightAndAccessibilityIdentifier() throws {
@@ -59,14 +61,14 @@ final class SubwayComponentTests: XCTestCase {
 
     func testArrivalSubtitleHeight() {
         let row = SubwayArrivalRowView()
-        row.configure(arrival(subtitle: "곧 도착"), showsSeparator: false)
-        XCTAssertEqual(fit(row).height, 68, accuracy: 1)
+        row.configure(arrival(subtitle: "곧 도착"))
+        XCTAssertEqual(fit(row).height, 64, accuracy: 1)
     }
 
     func testArrivalSubtitleSitsUnderMinutes() throws {
         let row = SubwayArrivalRowView()
-        row.configure(arrival(subtitle: "곧 도착"), showsSeparator: false)
-        row.frame = CGRect(x: 0, y: 0, width: 375, height: 68)
+        row.configure(arrival(subtitle: "곧 도착"))
+        row.frame = CGRect(x: 0, y: 0, width: 375, height: 64)
         row.layoutIfNeeded()
 
         func findSubtitle(in view: UIView) -> UILabel? {
@@ -89,10 +91,26 @@ final class SubwayComponentTests: XCTestCase {
     func testSectionCardEmptyAndFourArrivalHeights() {
         let empty = SubwaySectionCardView()
         empty.configure(section(rows: []))
-        XCTAssertGreaterThan(fit(empty).height, 48)
+        XCTAssertEqual(fit(empty).height, 48 + 60, accuracy: 1)
         let four = SubwaySectionCardView()
         four.configure(section(rows: Array(repeating: arrival(subtitle: "곧 도착"), count: 4)))
-        XCTAssertEqual(fit(four).height, 48 + 1 + 4 * 68, accuracy: 1)
+        XCTAssertEqual(fit(four).height, 48 + 4 * 64, accuracy: 1)
+    }
+
+    func testLastTrainBadgeUsesPageSurfaceAndErrorText() throws {
+        let row = SubwayArrivalRowView()
+        row.configure(.init(
+            destination: "인천", minutesText: "3분", subtitle: nil, isRealtime: true,
+            isSoon: false, isLast: true, accessibilityLabel: "인천 3분"
+        ))
+        let badge = try XCTUnwrap(descendants(of: row).first { $0.accessibilityIdentifier == "subway.row.last" } as? UILabel)
+        XCTAssertEqual(badge.layer.cornerRadius, 11)
+        XCTAssertEqual(badge.backgroundColor, SettingsStyle.Color.background)
+        XCTAssertEqual(badge.textColor, SettingsStyle.Color.error)
+    }
+
+    private func descendants(of view: UIView) -> [UIView] {
+        view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 
     func testCompactBarRevealAndAccessibility() {

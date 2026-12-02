@@ -23,6 +23,7 @@ final class SubwayDisplayLogicTests: XCTestCase {
         let scheduled = SubwayDisplayLogic.arrivalRow(info(minutes: 1, realtime: false))
         XCTAssertEqual(scheduled.minutesText, String(format: String(localized: "subway.realtime.minutes.%lld"), 1))
         XCTAssertFalse(scheduled.isSoon)
+        XCTAssertEqual(scheduled.subtitle, String(localized: "subway.realtime.a11y.timetable"))
         let statusSoon = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, status: 3))
         XCTAssertTrue(statusSoon.isSoon)
         XCTAssertEqual(statusSoon.subtitle, String(format: String(localized: "subway.realtime.status.departed.%@"), "Station"))

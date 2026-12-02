@@ -24,10 +24,10 @@ final class SubwayLineBadgeView: UIView {
             make.center.equalToSuperview()
         }
         snp.makeConstraints { make in
-            heightConstraint = make.height.equalTo(size == .regular ? 24 : 28).constraint
-            widthConstraint = make.width.equalTo(size == .regular ? 24 : 28).constraint
+            heightConstraint = make.height.equalTo(size == .regular ? 22 : 28).constraint
+            widthConstraint = make.width.equalTo(size == .regular ? 22 : 28).constraint
         }
-        layer.cornerRadius = size == .regular ? 12 : 14
+        layer.cornerRadius = size == .regular ? 11 : 14
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
     }
@@ -42,11 +42,19 @@ final class SubwayLineBadgeView: UIView {
         case let .line(route):
             let text = route.badgeText
             label.attributedText = NSAttributedString(string: text, attributes: [.kern: 0])
-            label.font = SettingsStyle.font(text.count > 1 ? (size == .regular ? 12 : 13) : (size == .regular ? 14 : 16), bold: true)
-            label.textColor = .white
-            backgroundColor = route.color
+            if size == .regular {
+                // Direction-card badge (Android SubwayBadge): 22pt pill, 12pt bold, line 4 white on #0078A8, Suin dark on yellow.
+                label.font = SettingsStyle.font(12, bold: true)
+                label.textColor = route == .line4 ? .white : SettingsStyle.Color.subwaySuinSurface
+                backgroundColor = route == .line4 ? SettingsStyle.Color.subwayLine4Surface : SettingsStyle.Color.subwaySuinBadge
+            } else {
+                label.font = SettingsStyle.font(text.count > 1 ? 13 : 16, bold: true)
+                label.textColor = .white
+                backgroundColor = route.color
+            }
             let inset: CGFloat = text.count > 1 ? (size == .regular ? 6 : 8) : 0
-            let badgeWidth: CGFloat = text.count > 1 ? label.intrinsicContentSize.width + inset * 2 : (size == .regular ? 24 : 28)
+            let side: CGFloat = size == .regular ? 22 : 28
+            let badgeWidth: CGFloat = text.count > 1 ? max(side, label.intrinsicContentSize.width + inset * 2) : side
             widthConstraint.update(offset: badgeWidth)
             label.snp.remakeConstraints { make in
                 make.center.equalToSuperview()
@@ -58,8 +66,8 @@ final class SubwayLineBadgeView: UIView {
             label.textColor = SettingsStyle.Color.link
             backgroundColor = SettingsStyle.Color.accentFill
             label.snp.remakeConstraints { $0.center.equalToSuperview() }
-            widthConstraint.update(offset: 24)
-            heightConstraint.update(offset: 24)
+            widthConstraint.update(offset: 22)
+            heightConstraint.update(offset: 22)
         }
     }
 }
