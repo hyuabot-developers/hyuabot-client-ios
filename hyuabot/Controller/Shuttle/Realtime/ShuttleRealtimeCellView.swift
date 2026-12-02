@@ -7,10 +7,10 @@ import Api
 import RxSwift
 import UIKit
 
+/// One departure row (Android ShuttleDepartureLine): chip and flags on the left, the time values on the right, then the expand indicator.
 class ShuttleRealtimeCellView: UITableViewCell {
     static let reuseIdentifier = "ShuttleRealtimeCellView"
-    static let informationRowHeight: CGFloat = 56
-    static let expandedRowHeight: CGFloat = 48
+    static let informationRowHeight: CGFloat = 64
     private let cardBackground = UIView().then { $0.backgroundColor = SettingsStyle.Color.card }
     private let routeChipLabel = UILabel().then {
         $0.font = SettingsStyle.monospacedDigitFont(16, bold: true)
@@ -20,28 +20,45 @@ class ShuttleRealtimeCellView: UITableViewCell {
         $0.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 
-    private var chipText: String?
-    private let primaryLabel = UILabel().then {
-        $0.font = SettingsStyle.monospacedDigitFont(17, bold: true)
-        $0.textColor = SettingsStyle.Color.text
-        $0.numberOfLines = 1
-        $0.lineBreakMode = .byTruncatingTail
+    private let alarmFlag = ShuttleRowFlagView(
+        text: String(localized: "shuttle.row.flag.alarm_on"),
+        symbolName: nil,
+        fill: SettingsStyle.Color.brandTint,
+        textColor: SettingsStyle.Color.link
+    )
+    private let lastRunFlag = ShuttleRowFlagView(
+        text: String(localized: "shuttle.last_run"),
+        symbolName: "exclamationmark.circle",
+        fill: SettingsStyle.Color.shuttleLastFill,
+        textColor: SettingsStyle.Color.shuttleLastText
+    )
+    private let boardingCheckButton = UIButton(type: .system).then {
+        $0.setImage(
+            UIImage(systemName: "exclamationmark.triangle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)),
+            for: .normal
+        )
+        $0.tintColor = SettingsStyle.Color.shuttleWarnInk
+        $0.accessibilityLabel = String(localized: "shuttle.location.alert")
+        $0.accessibilityIdentifier = "shuttle.row.boarding_check"
+        $0.isHidden = true
     }
 
     private let trailingLabel = UILabel().then {
         $0.font = SettingsStyle.monospacedDigitFont(20, bold: true)
         $0.textColor = SettingsStyle.Color.text
         $0.textAlignment = .right
-    }
-
-    private let subLabel = UILabel().then {
-        $0.textColor = SettingsStyle.Color.secondaryText
         $0.numberOfLines = 1
-        $0.lineBreakMode = .byTruncatingTail
     }
 
-    private var arrivalText: String?
-    private var titleText: String?
+    private let subtitleLabel = UILabel().then {
+        $0.font = SettingsStyle.monospacedDigitFont(13)
+        $0.textColor = SettingsStyle.Color.secondaryText
+        $0.textAlignment = .right
+        $0.numberOfLines = 1
+    }
+
+    private var chipText: String?
+    private var rowTimes: ShuttleDisplayLogic.RowTimes?
     private let disposeBag = DisposeBag()
     private var showsRemainingTime = UserDefaults.standard.bool(forKey: "showRemainingTime")
     private var departureDate: Foundation.Date?
@@ -69,65 +86,42 @@ class ShuttleRealtimeCellView: UITableViewCell {
         $0.isHidden = true
     }
 
-    private lazy var primaryStack = UIStackView(arrangedSubviews: [routeChipLabel, primaryLabel, lastRunView, shuttleAlertView]).then {
+    private lazy var leftStack = UIStackView(arrangedSubviews: [routeChipLabel, alarmFlag, lastRunFlag, boardingCheckButton]).then {
         $0.axis = .horizontal
         $0.alignment = .center
         $0.spacing = 6
     }
 
-    private lazy var leftStack = UIStackView(arrangedSubviews: [primaryStack, subLabel]).then {
+    private lazy var timeStack = UIStackView(arrangedSubviews: [trailingLabel, subtitleLabel]).then {
         $0.axis = .vertical
-        $0.alignment = .leading
-        $0.spacing = 4
+        $0.alignment = .trailing
+        $0.spacing = 2
+    }
+
+    /// The row's single VoiceOver element; the boarding-check button stays separately reachable.
+    private let accessibilityRow = UIView().then {
         $0.isAccessibilityElement = true
-    }
-
-    private let shuttleAlertLabel = UILabel().then {
-        $0.font = SettingsStyle.font(12, bold: true)
-        $0.textColor = SettingsStyle.Color.warnText
-        $0.text = String(localized: "shuttle.location.alert")
-        $0.textAlignment = .center
-    }
-
-    private lazy var shuttleAlertView = UIView().then {
-        $0.backgroundColor = SettingsStyle.Color.warnFill
-        $0.layer.cornerRadius = 6
-        $0.layer.masksToBounds = true
-        $0.isHidden = true
-        $0.isAccessibilityElement = true
-        $0.accessibilityLabel = self.shuttleAlertLabel.text
-        $0.addSubview(self.shuttleAlertLabel)
-    }
-
-    private let lastRunLabel = UILabel().then {
-        $0.font = SettingsStyle.font(12, bold: true)
-        $0.textColor = SettingsStyle.Color.subwayLastText
-        $0.text = String(localized: "shuttle.last_run")
-        $0.textAlignment = .center
-    }
-
-    private lazy var lastRunView = UIView().then {
-        $0.backgroundColor = SettingsStyle.Color.subwayLastFill
-        $0.layer.cornerRadius = 6
-        $0.layer.masksToBounds = true
-        $0.isHidden = true
-        $0.isAccessibilityElement = true
-        $0.accessibilityLabel = self.lastRunLabel.text
-        $0.addSubview(self.lastRunLabel)
-    }
-
-    private let chevronView = UIImageView().then {
-        $0.tintColor = SettingsStyle.Color.chevron
-        $0.contentMode = .scaleAspectFit
         $0.isUserInteractionEnabled = false
-        $0.setContentHuggingPriority(.required, for: .horizontal)
-        $0.setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    private let expandIndicator = UIView().then {
+        $0.layer.cornerRadius = 14
+        $0.isUserInteractionEnabled = false
+    }
+
+    private let chevronView = UIImageView(
+        image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+    ).then {
+        $0.contentMode = .center
     }
 
     var itemByOrder: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order?
     var itemByDestination: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry?
     private var isBoardingAlarmActive = false {
-        didSet { renderSubtitle() }
+        didSet {
+            alarmFlag.isHidden = !isBoardingAlarmActive
+            updateAccessibilityLabel()
+        }
     }
 
     private(set) var isRowExpanded = false
@@ -153,55 +147,59 @@ class ShuttleRealtimeCellView: UITableViewCell {
         clipsToBounds = false
         contentView.clipsToBounds = false
         contentView.addSubview(cardBackground)
+        cardBackground.addSubview(accessibilityRow)
         cardBackground.addSubview(leftStack)
-        cardBackground.addSubview(trailingLabel)
-        cardBackground.addSubview(chevronView)
+        cardBackground.addSubview(timeStack)
+        cardBackground.addSubview(expandIndicator)
+        expandIndicator.addSubview(chevronView)
         cardBackground.addSubview(topSeparator)
         cardBackground.isAccessibilityElement = false
-        cardBackground.accessibilityElements = [leftStack]
+        cardBackground.accessibilityElements = [accessibilityRow, boardingCheckButton]
         selectionStyle = .none
-        primaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        lastRunView.setContentCompressionResistancePriority(.required, for: .horizontal)
-        shuttleAlertView.setContentCompressionResistancePriority(.required, for: .horizontal)
+        alarmFlag.isHidden = true
+        lastRunFlag.isHidden = true
+        trailingLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        subtitleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        boardingCheckButton.addTarget(self, action: #selector(showBoardingCheck), for: .touchUpInside)
         setupConstraints()
         observeSubjects()
         setExpanded(false)
     }
 
     private func setupConstraints() {
-        shuttleAlertLabel.snp.makeConstraints { make in
-            make.horizontalEdges.equalToSuperview().inset(6)
-            make.centerY.equalToSuperview()
-        }
-        shuttleAlertView.snp.makeConstraints { make in
-            make.height.equalTo(20)
-        }
-        lastRunLabel.snp.makeConstraints { make in
-            make.horizontalEdges.equalToSuperview().inset(6)
-            make.centerY.equalToSuperview()
-        }
-        lastRunView.snp.makeConstraints { make in
-            make.height.equalTo(20)
-        }
         cardBackground.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
             make.leading.trailing.equalToSuperview().inset(16)
         }
+        accessibilityRow.snp.makeConstraints { make in
+            make.edges.equalToSuperview()
+        }
         leftStack.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(16)
             make.centerY.equalToSuperview()
-            make.top.greaterThanOrEqualToSuperview().inset(12)
-            make.bottom.lessThanOrEqualToSuperview().inset(12)
-            make.trailing.lessThanOrEqualTo(trailingLabel.snp.leading).offset(-12)
+            make.top.greaterThanOrEqualToSuperview().inset(10)
+            make.bottom.lessThanOrEqualToSuperview().inset(10)
+            make.trailing.lessThanOrEqualTo(timeStack.snp.leading).offset(-10)
+        }
+        boardingCheckButton.snp.makeConstraints { make in
+            make.size.equalTo(24)
+        }
+        timeStack.snp.makeConstraints { make in
+            make.trailing.equalTo(expandIndicator.snp.leading).offset(-10)
+            make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview().inset(10)
+            make.bottom.lessThanOrEqualToSuperview().inset(10)
         }
         trailingLabel.snp.makeConstraints { make in
-            make.trailing.equalTo(chevronView.snp.leading).offset(-10)
-            make.centerY.equalToSuperview()
             make.width.greaterThanOrEqualTo(52)
         }
-        chevronView.snp.makeConstraints { make in
-            make.trailing.equalToSuperview().inset(16)
+        expandIndicator.snp.makeConstraints { make in
+            make.trailing.equalToSuperview().inset(12)
             make.centerY.equalToSuperview()
+            make.size.equalTo(28)
+        }
+        chevronView.snp.makeConstraints { make in
+            make.center.equalToSuperview()
             make.size.equalTo(16)
         }
         topSeparator.snp.makeConstraints { make in
@@ -212,13 +210,20 @@ class ShuttleRealtimeCellView: UITableViewCell {
     }
 
     func setExpanded(_ expanded: Bool) {
+        let changed = isRowExpanded != expanded
         isRowExpanded = expanded
-        chevronView.image = UIImage(
-            systemName: expanded ? "chevron.up" : "chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-        )
-        leftStack.accessibilityTraits = .button
-        leftStack.accessibilityHint = String(localized: expanded ? "shuttle.row.collapse.hint" : "shuttle.row.expand.hint")
+        let apply = {
+            self.expandIndicator.backgroundColor = expanded ? SettingsStyle.Color.brandTint : SettingsStyle.Color.background
+            self.chevronView.tintColor = expanded ? SettingsStyle.Color.link : SettingsStyle.Color.secondaryText
+            self.chevronView.transform = expanded ? CGAffineTransform(rotationAngle: .pi) : .identity
+        }
+        if changed, window != nil, !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.2, animations: apply)
+        } else {
+            apply()
+        }
+        accessibilityRow.accessibilityTraits = .button
+        accessibilityRow.accessibilityHint = String(localized: expanded ? "shuttle.row.collapse.hint" : "shuttle.row.expand.hint")
     }
 
     func setupUI(
@@ -227,22 +232,17 @@ class ShuttleRealtimeCellView: UITableViewCell {
         item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order,
         isBoardingAlarmActive: Bool = false
     ) {
-        shuttleAlertView.isHidden = stopID != .shuttlecockOut || item.route.tag != "DY"
-        lastRunView.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
+        boardingCheckButton.isHidden = stopID != .shuttlecockOut || item.route.tag != "DY"
+        lastRunFlag.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
         itemByDestination = nil
         self.isBoardingAlarmActive = isBoardingAlarmActive
         itemByOrder = item
-        let stopKey = ShuttleDisplayLogic.stopKey(stopID)
         applyRouteChip(ShuttleDisplayLogic.realtimeChip(
-            stopID: stopKey,
+            stopID: ShuttleDisplayLogic.stopKey(stopID),
             destinationKey: nil,
             routeTag: item.route.tag,
             routeName: item.route.name
         ))
-        let stops = item.stops.map { ShuttleDisplayLogic.StopTime(stop: $0.stop, time: $0.time) }
-        titleText = ShuttleDisplayLogic.orderRowText(boardingStopID: stopKey, boardingTime: item.time, stops: stops)
-        arrivalText = nil
-        renderSubtitle()
         setUITimeLabel(time: item.time)
     }
 
@@ -252,33 +252,30 @@ class ShuttleRealtimeCellView: UITableViewCell {
         item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry,
         isBoardingAlarmActive: Bool = false
     ) {
-        shuttleAlertView.isHidden = stopID != .shuttlecockOut || item.route.tag != "DY"
-        lastRunView.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
+        boardingCheckButton.isHidden = stopID != .shuttlecockOut || item.route.tag != "DY"
+        lastRunFlag.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
         itemByOrder = nil
         self.isBoardingAlarmActive = isBoardingAlarmActive
         itemByDestination = item
         let stopKey = ShuttleDisplayLogic.stopKey(stopID)
-        let destinationKey = ShuttleDisplayLogic.destinationKey(stopID: stopKey, section: indexPath.section)
         applyRouteChip(ShuttleDisplayLogic.realtimeChip(
             stopID: stopKey,
-            destinationKey: destinationKey,
+            destinationKey: ShuttleDisplayLogic.destinationKey(stopID: stopKey, section: indexPath.section),
             routeTag: item.route.tag,
             routeName: item.route.name
         ))
-        let stops = item.stops.map { ShuttleDisplayLogic.StopTime(stop: $0.stop, time: $0.time) }
-        titleText = destinationKey.flatMap {
-            ShuttleDisplayLogic.destinationRowText(destinationKey: $0, boardingTime: item.time, stops: stops)
-        }
-        arrivalText = nil
-        renderSubtitle()
         setUITimeLabel(time: item.time)
     }
 
     func setUITimeLabel(time: LocalTime) {
         guard let date = ShuttleDisplayLogic.departureDate(time: time, now: .now) else {
             departureDate = nil
-            primaryLabel.text = nil
+            rowTimes = nil
             trailingLabel.text = String(localized: "shuttle.time.remaining.0")
+            trailingLabel.textColor = SettingsStyle.Color.text
+            subtitleLabel.text = nil
+            subtitleLabel.isHidden = true
+            updateAccessibilityLabel()
             return
         }
         departureDate = date
@@ -288,10 +285,11 @@ class ShuttleRealtimeCellView: UITableViewCell {
     private func renderTimes() {
         guard let departureDate else { return }
         let times = ShuttleDisplayLogic.rowTimes(departure: departureDate, now: .now, showsRemainingTime: showsRemainingTime)
-        primaryLabel.text = nil
-        primaryLabel.isHidden = true
+        rowTimes = times
         trailingLabel.text = times.trailing
-        trailingLabel.textColor = times.isSoon ? SettingsStyle.Color.subwaySoon : SettingsStyle.Color.text
+        trailingLabel.textColor = times.isSoon ? SettingsStyle.Color.accentText : SettingsStyle.Color.text
+        subtitleLabel.text = times.subtitle
+        subtitleLabel.isHidden = false
         updateAccessibilityLabel()
     }
 
@@ -301,30 +299,25 @@ class ShuttleRealtimeCellView: UITableViewCell {
         routeChipLabel.textColor = chip.kind.inkColor
     }
 
-    private func renderSubtitle() {
-        let parts = [arrivalText, isBoardingAlarmActive ? String(localized: "shuttle.row.alarm.on") : nil].compactMap { $0 }
-        subLabel.isHidden = parts.isEmpty
-        subLabel.attributedText = SettingsStyle.attributedText(
-            parts.joined(separator: " · "),
-            font: SettingsStyle.font(15, bold: false),
-            color: isBoardingAlarmActive ? SettingsStyle.Color.link : SettingsStyle.Color.secondaryText,
-            lineHeight: 18
-        )
-        updateAccessibilityLabel()
-    }
-
+    /// "직행 08:30 출발, 5분 후" plus the visible flags (Android shuttle_c_item_a11y).
     private func updateAccessibilityLabel() {
-        var parts = [chipText, titleText, trailingLabel.text].compactMap { $0 }.filter { !$0.isEmpty }
-        if !subLabel.isHidden, let subtitle = subLabel.attributedText?.string {
-            parts.append(subtitle)
+        var parts: [String] = []
+        if let rowTimes {
+            let departs = String(format: String(localized: "shuttle.row.departs_at.%@"), rowTimes.clock)
+            parts.append([chipText, departs].compactMap { $0 }.joined(separator: " ") + ", " + rowTimes.afterText)
+        } else {
+            parts.append([chipText, trailingLabel.text].compactMap { $0 }.joined(separator: " "))
         }
-        if !lastRunView.isHidden, let text = lastRunLabel.text {
+        if !alarmFlag.isHidden {
+            parts.append(alarmFlag.text)
+        }
+        if !lastRunFlag.isHidden {
+            parts.append(lastRunFlag.text)
+        }
+        if !boardingCheckButton.isHidden, let text = boardingCheckButton.accessibilityLabel {
             parts.append(text)
         }
-        if !shuttleAlertView.isHidden, let text = shuttleAlertLabel.text {
-            parts.append(text)
-        }
-        leftStack.accessibilityLabel = parts.joined(separator: " ")
+        accessibilityRow.accessibilityLabel = parts.joined(separator: ", ")
     }
 
     func observeSubjects() {
@@ -335,7 +328,78 @@ class ShuttleRealtimeCellView: UITableViewCell {
     }
 }
 
+/// A small rounded flag on a departure row ("알림 켜짐", "막차"): 22pt tall, 11pt radius, 12pt bold.
+final class ShuttleRowFlagView: UIView {
+    let text: String
+    private let label = UILabel()
+
+    init(text: String, symbolName: String?, fill: UIColor, textColor: UIColor) {
+        self.text = text
+        super.init(frame: .zero)
+        backgroundColor = fill
+        layer.cornerRadius = 11
+        layer.cornerCurve = .continuous
+        label.text = text
+        label.font = SettingsStyle.font(12, bold: true)
+        label.textColor = textColor
+        label.numberOfLines = 1
+        let stack = UIStackView(arrangedSubviews: [label])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 4
+        if let symbolName {
+            let icon = UIImageView(image: UIImage(
+                systemName: symbolName,
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+            ))
+            icon.tintColor = textColor
+            icon.setContentHuggingPriority(.required, for: .horizontal)
+            stack.insertArrangedSubview(icon, at: 0)
+        }
+        addSubview(stack)
+        stack.snp.makeConstraints { make in
+            make.leading.trailing.equalToSuperview().inset(8)
+            make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview()
+            make.bottom.lessThanOrEqualToSuperview()
+        }
+        snp.makeConstraints { make in
+            make.height.greaterThanOrEqualTo(22)
+        }
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
 extension ShuttleRealtimeCellView {
+    @objc
+    fileprivate func showBoardingCheck() {
+        let alert = UIAlertController(
+            title: String(localized: "shuttle.location.alert"),
+            message: String(localized: "shuttle.row.boarding_check.body"),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "shuttle.row.boarding_check.ok"), style: .default))
+        presentingController?.present(alert, animated: true)
+    }
+
+    private var presentingController: UIViewController? {
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let controller = current as? UIViewController {
+                return controller
+            }
+            responder = current.next
+        }
+        return nil
+    }
+
     private func isLastRun(
         stopID: ShuttleStopEnum,
         indexPath _: IndexPath,

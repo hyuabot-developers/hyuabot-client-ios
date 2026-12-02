@@ -130,9 +130,6 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
         if hasNoEntries {
             return UITableView.automaticDimension
         }
-        if indexPath.row == expandedRow {
-            return ShuttleRealtimeCellView.expandedRowHeight
-        }
         return ShuttleRealtimeCellView.informationRowHeight
     }
 

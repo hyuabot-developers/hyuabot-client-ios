@@ -1402,7 +1402,7 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
             0
         }
         return ShuttleRealtimeFooterView.cardGap + ShuttleRealtimeFooterView.timetableButtonHeight
-            + ShuttleRealtimeCellView.informationRowHeight * CGFloat(effectiveAlternativesCount)
+            + ShuttleRealtimeFooterView.alternativeRowHeight * CGFloat(effectiveAlternativesCount)
     }
 
     static func emptyRowHeight(

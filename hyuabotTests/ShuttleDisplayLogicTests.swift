@@ -59,15 +59,24 @@ final class ShuttleDisplayLogicTests: XCTestCase {
         let now = try date(hour: 8, minute: 30)
         let departure = now.addingTimeInterval(5 * 60)
         let remaining = ShuttleDisplayLogic.rowTimes(departure: departure, now: now, showsRemainingTime: true, calendar: calendar)
-        XCTAssertEqual(remaining.trailing, String(format: String(localized: "shuttle.realtime.duration.format.%lld"), 5))
+        XCTAssertEqual(remaining.trailing, String(format: String(localized: "shuttle.row.minutes.%lld"), 5))
+        XCTAssertEqual(remaining.subtitle, String(format: String(localized: "shuttle.row.departs_at.%@"), "08:35"))
+        XCTAssertEqual(remaining.afterText, String(format: String(localized: "shuttle.row.after_minutes.%lld"), 5))
         XCTAssertFalse(remaining.isSoon)
         let clock = ShuttleDisplayLogic.rowTimes(departure: departure, now: now, showsRemainingTime: false, calendar: calendar)
         XCTAssertEqual(clock.trailing, "08:35")
+        XCTAssertEqual(clock.subtitle, String(format: String(localized: "shuttle.row.after_minutes.%lld"), 5))
         let soon = ShuttleDisplayLogic.rowTimes(
             departure: now.addingTimeInterval(60), now: now, showsRemainingTime: true, calendar: calendar
         )
         XCTAssertTrue(soon.isSoon)
-        XCTAssertEqual(soon.trailing, String(format: String(localized: "shuttle.realtime.duration.format.%lld"), 1))
+        XCTAssertEqual(soon.trailing, String(localized: "shuttle.row.soon"))
+        XCTAssertEqual(soon.subtitle, String(format: String(localized: "shuttle.row.departs_at.%@"), "08:31"))
+        let soonClock = ShuttleDisplayLogic.rowTimes(
+            departure: now.addingTimeInterval(60), now: now, showsRemainingTime: false, calendar: calendar
+        )
+        XCTAssertEqual(soonClock.trailing, "08:31")
+        XCTAssertEqual(soonClock.subtitle, String(localized: "shuttle.row.soon"))
     }
 
     func testMinutesUntilTruncatesAndClamps() throws {

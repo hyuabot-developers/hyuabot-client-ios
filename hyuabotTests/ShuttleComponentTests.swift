@@ -47,6 +47,32 @@ final class ShuttleComponentTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(badge.intrinsicContentSize.width, 44)
     }
 
+    func testRealtimeRowFlagsAreRoundedPills() {
+        let flag = ShuttleRowFlagView(
+            text: "Last",
+            symbolName: "exclamationmark.circle",
+            fill: SettingsStyle.Color.shuttleLastFill,
+            textColor: SettingsStyle.Color.shuttleLastText
+        )
+        flag.layoutIfNeeded()
+        XCTAssertEqual(flag.layer.cornerRadius, 11)
+        XCTAssertGreaterThanOrEqual(flag.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, 22)
+        XCTAssertTrue(descendants(of: flag).contains { $0 is UIImageView })
+    }
+
+    func testRealtimeRowDrawsChipAsPlainTextWithExpandIndicator() throws {
+        let cell = ShuttleRealtimeCellView(style: .default, reuseIdentifier: nil)
+        XCTAssertEqual(ShuttleRealtimeCellView.informationRowHeight, 64)
+        let chip = try XCTUnwrap(descendants(of: cell).first { $0.accessibilityIdentifier == "shuttle.row.chip" } as? UILabel)
+        XCTAssertEqual(chip.backgroundColor ?? .clear, .clear)
+        let boarding = try XCTUnwrap(
+            descendants(of: cell).first { $0.accessibilityIdentifier == "shuttle.row.boarding_check" } as? UIButton
+        )
+        XCTAssertTrue(boarding.isHidden)
+        XCTAssertEqual(boarding.accessibilityLabel, String(localized: "shuttle.location.alert"))
+        XCTAssertFalse(descendants(of: cell).contains { $0 is BusRouteBadgeView })
+    }
+
     func testCompactBusTransferRowShowsRealtimeThenLog() throws {
         let realtime = transferEntry(minutes: 3, stops: 2, source: .realtime, clockTime: nil)
         let log = transferEntry(
