@@ -16,6 +16,7 @@ final class InquiryComposerView: UIView, UITextFieldDelegate {
     private var chipButtons: [InquiryQuickReply: UIButton] = [:]
     private let inputField = InquiryComposerTextField()
     private let sendButton = UIButton(type: .custom)
+    private var isSending = false
 
     init() {
         super.init(frame: .zero)
@@ -119,6 +120,18 @@ final class InquiryComposerView: UIView, UITextFieldDelegate {
         updateSendButton()
     }
 
+    /// Clears the draft after a successful send unless the user already typed something else.
+    func clearDraft(ifMatching sentText: String) {
+        guard (inputField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == sentText else { return }
+        clearDraft()
+    }
+
+    /// Disables sending while a message is in flight so a double tap cannot post it twice.
+    func setSending(_ sending: Bool) {
+        isSending = sending
+        updateSendButton()
+    }
+
     func textFieldDidBeginEditing(_ textField: UITextField) { onBeginEditing?() }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -137,7 +150,7 @@ final class InquiryComposerView: UIView, UITextFieldDelegate {
     }
 
     private func updateSendButton() {
-        let hasText = !(inputField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasText = !isSending && !(inputField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         sendButton.isEnabled = hasText
         sendButton.backgroundColor = hasText ? SettingsStyle.Color.accent : SettingsStyle.Color.switchOff
         sendButton.tintColor = hasText ? SettingsStyle.Color.onAccent : SettingsStyle.Color.card

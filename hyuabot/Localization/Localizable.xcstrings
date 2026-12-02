@@ -9435,6 +9435,36 @@
         }
       }
     },
+    "inquiry.send.failed" : {
+      "comment" : "Toast shown when sending an inquiry message fails; the draft is kept.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't send your message. Please try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを送信できませんでした。もう一度送信してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지를 보내지 못했습니다. 다시 보내 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息发送失败，请重试。"
+          }
+        }
+      }
+    },
     "inquiry.shuttleLost.call" : {
       "localizations" : {
         "en" : {

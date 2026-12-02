@@ -60,6 +60,12 @@ struct InquiryConversationContent: Equatable {
 }
 
 enum InquiryChatModel {
+    /// The service returns an empty list when a fetch fails, so an empty result never replaces
+    /// a conversation that is already shown.
+    static func shouldReplace(current: [InquiryMessageDTO], with fetched: [InquiryMessageDTO]) -> Bool {
+        !(fetched.isEmpty && !current.isEmpty)
+    }
+
     static func messageDate(from raw: String) -> Date? {
         ISO8601DateFormatter().date(from: String(raw.split(separator: "[", maxSplits: 1).first ?? ""))
     }
