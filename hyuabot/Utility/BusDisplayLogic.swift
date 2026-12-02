@@ -116,13 +116,13 @@ enum BusLogMerging {
 }
 
 struct BusArrivalRowModel: Equatable {
-    enum Primary: Equatable { case stopsBefore(Int), waitingAtOrigin }
     enum Remaining: Equatable { case soon, minutes(Int) }
     enum Seats: Equatable { case unknown, available(Int), full }
 
     let route: String
     let isRealtime: Bool
-    let primary: Primary
+    /// Stops away for a realtime arrival; nil on a row estimated from the timetable.
+    let stopsBefore: Int?
     let remaining: Remaining
     let seats: Seats
     let isLowFloor: Bool
@@ -212,26 +212,62 @@ enum BusDisplayLogic {
         return intercityRoutes.contains(route) ? .busRed : .busGreen
     }
 
+    /// Route number colour on arrival rows (Android BusRouteNumber): red for the intercity routes, green otherwise.
+    static func routeTextColor(_ route: String) -> UIColor {
+        routeColor(route) == .busRed ? SettingsStyle.Color.busRouteTextRed : SettingsStyle.Color.busRouteTextGreen
+    }
+
+    /// "3101번 10분, 7정류장 전, 잔여 41석, 강남역 15:11 도착", plus "시간표 기준" on timetable rows (Android busRowA11y).
+    static func arrivalAccessibilityLabel(_ model: BusArrivalRowModel) -> String {
+        var parts: [String] = []
+        switch model.remaining {
+        case .soon:
+            parts.append(String(format: String(localized: "bus.realtime.a11y.soon.%@"), model.route))
+        case let .minutes(minutes):
+            parts.append(String(format: String(localized: "bus.realtime.a11y.minutes.%@.%lld"), model.route, minutes))
+        }
+        if let stops = model.stopsBefore {
+            parts.append(String(format: String(localized: "bus.realtime.stops_before.%lld"), stops))
+        }
+        switch model.seats {
+        case let .available(count):
+            parts.append(String(format: String(localized: "bus.realtime.seats_left.%lld"), count))
+        case .full:
+            parts.append(String(format: String(localized: "bus.realtime.seats_left.%lld"), 0))
+        case .unknown:
+            break
+        }
+        if let eta = destinationETA(model) {
+            parts.append(eta)
+        } else if let arrival = model.destinationArrival {
+            parts.append(String(format: String(localized: "bus.realtime.arrive_time.%@"), arrival))
+        }
+        if model.stopsBefore == nil {
+            parts.append(String(localized: "bus.realtime.a11y.timetable"))
+        }
+        return parts.joined(separator: ", ")
+    }
+
     static func arrivalRow(_ input: BusArrivalRowInput) -> BusArrivalRowModel? {
-        let primary: BusArrivalRowModel.Primary
+        let stopsBefore: Int?
         let remaining: BusArrivalRowModel.Remaining
         let seats: BusArrivalRowModel.Seats
         let isRealtime: Bool
         if let scheduled = input.scheduledMinutes {
-            primary = .waitingAtOrigin
+            stopsBefore = nil
             remaining = .minutes(max(0, scheduled))
             seats = .unknown
             isRealtime = false
         } else if input.isRealtime, let stops = input.stops, let seatCount = input.seats,
                   let minutes = input.realtimeMinutes {
-            primary = .stopsBefore(stops)
+            stopsBefore = stops
             remaining = (stops <= 1 || minutes <= 1) ? .soon : .minutes(minutes)
             seats = seatCount < 0 ? .unknown : seatCount == 0 ? .full : .available(seatCount)
             isRealtime = input.isRealtime
         } else {
             return nil
         }
-        return BusArrivalRowModel(route: input.route, isRealtime: isRealtime, primary: primary,
+        return BusArrivalRowModel(route: input.route, isRealtime: isRealtime, stopsBefore: stopsBefore,
                                   remaining: remaining, seats: seats, isLowFloor: input.isLowFloor,
                                   destinationArrival: input.destinationArrival, destinationName: input.destinationName)
     }

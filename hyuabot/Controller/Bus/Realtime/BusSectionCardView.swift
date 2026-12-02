@@ -81,25 +81,22 @@ final class BusSectionCardView: UIView {
             $0.trailing.equalTo(stopInfoButton.snp.leading).offset(-4)
         }
         stopInfoButton.snp.makeConstraints { $0.trailing.equalToSuperview().inset(4); $0.centerY.equalToSuperview(); $0.size.equalTo(44) }
-        let line = UIView().then { $0.backgroundColor = SettingsStyle.Color.separator }
-        header.addSubview(line)
-        line.snp.makeConstraints { $0.leading.trailing.bottom.equalToSuperview(); $0.height.equalTo(1) }
     }
 
     private func rebuildBody(_ content: BusSectionContent) {
         bodyStack.arrangedSubviews.forEach { view in bodyStack.removeArrangedSubview(view); view.removeFromSuperview() }
         if content.isLoading { addSkeleton(); return }
         if content.rows.isEmpty { bodyStack.addArrangedSubview(emptyState()); return }
-        for (index, model) in content.rows.enumerated() {
+        for model in content.rows {
             let row = BusArrivalRowView()
-            row.configure(model, showsRouteBadge: true, showsSeparator: index > 0)
+            row.configure(model)
             bodyStack.addArrangedSubview(row)
         }
     }
 
     private func addSkeleton() {
         let widths: [(CGFloat, CGFloat)] = [(0.42, 0.56), (0.36, 0.44), (0.48, 0.30)]
-        for (index, width) in widths.enumerated() {
+        for width in widths {
             let row = UIView()
             let first = skeletonBar(height: 16, radius: 8)
             let second = skeletonBar(height: 12, radius: 6)
@@ -120,7 +117,7 @@ final class BusSectionCardView: UIView {
             first.snp.makeConstraints { $0.height.equalTo(16); $0.width.equalTo(left.snp.width) }
             second.snp.makeConstraints { $0.height.equalTo(12); $0.width.equalTo(left.snp.width).multipliedBy(width.1) }
             row.snp.makeConstraints { $0.height.equalTo(64) }
-            if index > 0 { addSeparator(to: row) }
+            addSeparator(to: row)
             bodyStack.addArrangedSubview(row)
         }
     }

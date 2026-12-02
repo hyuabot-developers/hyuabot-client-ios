@@ -183,7 +183,7 @@ final class BusDisplayLogicTests: XCTestCase {
             scheduledMinutes: -2, isLowFloor: true, destinationArrival: "08:30"
         )
         let scheduled = BusDisplayLogic.arrivalRow(scheduledInput)
-        XCTAssertEqual(scheduled?.primary, .waitingAtOrigin)
+        XCTAssertNil(scheduled?.stopsBefore)
         XCTAssertEqual(scheduled?.remaining, .minutes(0))
         XCTAssertEqual(scheduled?.seats, .unknown)
         XCTAssertEqual(
@@ -191,7 +191,7 @@ final class BusDisplayLogicTests: XCTestCase {
                 route: "3102", isRealtime: true, stops: 2, seats: 5, realtimeMinutes: 7,
                 scheduledMinutes: 5, isLowFloor: false, destinationArrival: nil
             )),
-            BusArrivalRowModel(route: "3102", isRealtime: false, primary: .waitingAtOrigin,
+            BusArrivalRowModel(route: "3102", isRealtime: false, stopsBefore: nil,
                                remaining: .minutes(5), seats: .unknown, isLowFloor: false,
                                destinationArrival: nil)
         )
@@ -213,6 +213,7 @@ final class BusDisplayLogicTests: XCTestCase {
         ))
         XCTAssertEqual(minutes?.remaining, .minutes(7))
         XCTAssertEqual(minutes?.seats, .available(3))
+        XCTAssertEqual(minutes?.stopsBefore, 3)
         let incomplete = BusArrivalRowInput(
             route: "A", isRealtime: true, stops: nil, seats: 3, realtimeMinutes: 7,
             scheduledMinutes: nil, isLowFloor: false, destinationArrival: nil
@@ -344,5 +345,13 @@ extension BusDisplayLogicTests {
         // 01:00 on the holiday still belongs to the previous weekday.
         XCTAssertEqual(BusDisplayLogic.today(date: try date(11, 1, 0), tabs: splitTabs, holidays: holidays), .weekdays)
         XCTAssertEqual(BusDisplayLogic.today(date: try date(11, 9, 0), tabs: splitTabs), .weekdays)
+    }
+}
+
+extension BusDisplayLogicTests {
+    func testRouteTextColors() {
+        XCTAssertEqual(BusDisplayLogic.routeTextColor("3101"), SettingsStyle.Color.busRouteTextRed)
+        XCTAssertEqual(BusDisplayLogic.routeTextColor("3100N"), SettingsStyle.Color.busRouteTextRed)
+        XCTAssertEqual(BusDisplayLogic.routeTextColor("10-1"), SettingsStyle.Color.busRouteTextGreen)
     }
 }
