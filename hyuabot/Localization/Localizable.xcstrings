@@ -22844,25 +22844,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "₩%@"
+            "value" : "₩ %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ウォン"
+            "value" : "%@ ウォン"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@원"
+            "value" : "%@ 원"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@韩元"
+            "value" : "%@ 韩元"
           }
         }
       }

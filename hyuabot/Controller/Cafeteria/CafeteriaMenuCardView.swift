@@ -16,7 +16,6 @@ final class CafeteriaMenuCardView: UIView {
     private let statusChip = UIStackView()
     private let statusDot = UIView()
     private let statusLabel = UILabel()
-    private let separator = UIView()
     private let rowsStack = UIStackView()
     private var model: CafeteriaCardModel?
     private var configurationID = UUID()
@@ -29,58 +28,67 @@ final class CafeteriaMenuCardView: UIView {
         layer.cornerRadius = SettingsStyle.Metric.cardRadius
         backgroundColor = SettingsStyle.Color.card
         addSubview(header)
-        addSubview(separator)
         addSubview(rowsStack)
+        let largeText = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         nameLabel.font = SettingsStyle.font(17, bold: true)
         nameLabel.textColor = SettingsStyle.Color.text
-        nameLabel.numberOfLines = 1
+        nameLabel.numberOfLines = largeText ? 2 : 1
         nameLabel.lineBreakMode = .byTruncatingTail
-        let left = UIStackView(arrangedSubviews: [nameLabel, timeLabel])
+        // Android TimeLine: the status pill sits right after the hours and wraps under them when space runs out.
+        let timeLine = UIStackView(arrangedSubviews: [timeLabel, statusChip, UIView()])
+        timeLine.axis = largeText ? .vertical : .horizontal
+        timeLine.alignment = largeText ? .leading : .center
+        timeLine.spacing = largeText ? 4 : 8
+        let left = UIStackView(arrangedSubviews: [nameLabel, timeLine])
         left.axis = .vertical
-        left.alignment = .leading
-        left.spacing = 4
+        left.alignment = .fill
+        left.spacing = 2
         header.addSubview(left)
-        header.addSubview(statusChip)
         header.addSubview(infoButton)
         timeLabel.font = SettingsStyle.monospacedDigitFont(13)
         timeLabel.textColor = SettingsStyle.Color.secondaryText
         timeLabel.numberOfLines = 1
         infoButton.setImage(
-            UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)),
+            UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)),
             for: .normal
         )
-        infoButton.tintColor = SettingsStyle.Color.commuterFaint
+        infoButton.tintColor = SettingsStyle.Color.secondaryText
         infoButton.addTarget(self, action: #selector(infoTapped), for: .touchUpInside)
+        setupStatusChip()
+        timeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview() }
+        left.snp.makeConstraints { make in
+            make.leading.equalToSuperview().offset(16)
+            make.top.equalToSuperview().offset(13)
+            make.bottom.equalToSuperview().inset(10)
+            make.trailing.equalTo(infoButton.snp.leading).offset(-8)
+        }
+        infoButton.snp.makeConstraints { $0.size.equalTo(44); $0.trailing.equalToSuperview().inset(4); $0.centerY.equalTo(left) }
+        rowsStack.axis = .vertical
+        rowsStack.alignment = .fill
+        rowsStack.spacing = 0
+        rowsStack.snp.makeConstraints { $0.top.equalTo(header.snp.bottom); $0.leading.trailing.bottom.equalToSuperview() }
+    }
+
+    private func setupStatusChip() {
         statusChip.axis = .horizontal
         statusChip.alignment = .center
         statusChip.spacing = 5
         statusChip.isLayoutMarginsRelativeArrangement = true
-        statusChip.layoutMargins = UIEdgeInsets(top: 0, left: 7, bottom: 0, right: 7)
+        statusChip.layoutMargins = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        statusChip.backgroundColor = SettingsStyle.Color.background
+        statusChip.layer.cornerRadius = 11
+        statusChip.accessibilityIdentifier = "cafeteria.card.status"
         statusDot.layer.cornerRadius = 3
         statusDot.snp.makeConstraints { $0.size.equalTo(6) }
         statusLabel.font = SettingsStyle.font(12, bold: true)
         statusChip.addArrangedSubview(statusDot)
         statusChip.addArrangedSubview(statusLabel)
-        statusChip.snp.makeConstraints { $0.height.equalTo(SettingsStyle.Metric.chipHeight) }
+        statusChip.snp.makeConstraints { $0.height.greaterThanOrEqualTo(22) }
         statusChip.setContentHuggingPriority(.required, for: .horizontal)
         statusChip.setContentCompressionResistancePriority(.required, for: .horizontal)
         statusLabel.setContentHuggingPriority(.required, for: .horizontal)
         statusLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        timeLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview() }
-        left.snp
-            .makeConstraints {
-                $0.leading.equalToSuperview().offset(16); $0.top.equalToSuperview().offset(14); $0.bottom.equalToSuperview().inset(8); $0
-                    .trailing.lessThanOrEqualTo(statusChip.snp.leading).offset(-8)
-            }
-        infoButton.snp.makeConstraints { $0.size.equalTo(44); $0.trailing.equalToSuperview().inset(4); $0.centerY.equalTo(left) }
-        statusChip.snp.makeConstraints { $0.trailing.equalTo(infoButton.snp.leading).offset(2); $0.centerY.equalTo(left) }
-        separator.backgroundColor = SettingsStyle.Color.separator
-        separator.snp.makeConstraints { $0.top.equalTo(header.snp.bottom); $0.leading.trailing.equalToSuperview(); $0.height.equalTo(1) }
-        rowsStack.axis = .vertical
-        rowsStack.alignment = .fill
-        rowsStack.spacing = 0
-        rowsStack.snp.makeConstraints { $0.top.equalTo(separator.snp.bottom); $0.leading.trailing.bottom.equalToSuperview() }
     }
 
     @available(*, unavailable)
@@ -135,50 +143,63 @@ final class CafeteriaMenuCardView: UIView {
         }
     }
 
+    /// Android StatusBadge: a 22pt pill on the page surface. Open has an accent dot, closing soon is red,
+    /// and before-open / closed show grey text without a dot.
     private func configureStatus(_ status: CafeteriaCardStatus?) {
         statusChip.isHidden = status == nil
         guard let status else { return }
         statusLabel.text = status.title
         switch status {
         case .beforeOpen, .closed:
-            statusChip.backgroundColor = SettingsStyle.Color.segmentBackground
             statusLabel.textColor = SettingsStyle.Color.secondaryText
-            statusDot.backgroundColor = SettingsStyle.Color.commuterFaint
+            statusDot.isHidden = true
         case .closingSoon:
-            statusChip.backgroundColor = SettingsStyle.Color.levelMidFill
-            statusLabel.textColor = SettingsStyle.Color.levelMidText
-            statusDot.backgroundColor = SettingsStyle.Color.levelMidText
+            statusLabel.textColor = SettingsStyle.Color.error
+            statusDot.backgroundColor = SettingsStyle.Color.error
+            statusDot.isHidden = false
         case .open:
-            statusChip.backgroundColor = SettingsStyle.Color.accentFill
-            statusLabel.textColor = SettingsStyle.Color.link
-            statusDot.backgroundColor = SettingsStyle.Color.accent
+            statusLabel.textColor = SettingsStyle.Color.accentText
+            statusDot.backgroundColor = SettingsStyle.Color.accentStrong
+            statusDot.isHidden = false
         }
-        statusChip.layer.cornerRadius = SettingsStyle.Metric.chipRadius
     }
 
-    private func makeRow(_ row: CafeteriaMenuRowModel, translated: [String?]?, index: Int, total: Int) -> UIView {
+    /// Android MenuRow: an inset divider, then the tag and main dish with the price beside the main dish,
+    /// and the sides across the full width below.
+    private func makeRow(_ row: CafeteriaMenuRowModel, translated: [String?]?, index: Int, total _: Int) -> UIView {
         let tag = translated?[0] ?? row.tag
         let main = translated?[1] ?? row.main
         let sides = translated?[2] ?? row.sides
-        let container = UIView()
-        let column = UIStackView()
-        column.axis = .vertical
-        column.alignment = .leading
-        column.spacing = 4
+        let titleColumn = UIStackView()
+        titleColumn.axis = .vertical
+        titleColumn.alignment = .leading
+        titleColumn.spacing = 4
         if let tag {
-            column.addArrangedSubview(makeTagChip(tag))
+            titleColumn.addArrangedSubview(makeTagChip(tag))
         }
-        column.addArrangedSubview(makeMainLabel(main))
+        titleColumn.addArrangedSubview(makeMainLabel(main))
+        let titleLine = UIView()
+        titleLine.addSubview(titleColumn)
+        titleColumn.snp.makeConstraints { $0.leading.top.bottom.equalToSuperview() }
+        if let priceText = row.price {
+            let price = makePriceLabel(priceText)
+            titleLine.addSubview(price)
+            price.snp.makeConstraints { make in
+                make.trailing.equalToSuperview()
+                // Align with the main dish line when a tag sits above it (tag 22 + gap 4).
+                make.top.equalToSuperview().offset(tag == nil ? 0 : 26)
+                make.width.greaterThanOrEqualTo(56)
+                make.leading.greaterThanOrEqualTo(titleColumn.snp.trailing).offset(12)
+                make.bottom.lessThanOrEqualToSuperview()
+            }
+        } else {
+            titleColumn.snp.makeConstraints { $0.trailing.lessThanOrEqualToSuperview() }
+        }
+        let container = UIStackView(arrangedSubviews: [titleLine])
+        container.axis = .vertical
+        container.spacing = 4
         if let sides {
-            column.addArrangedSubview(makeSideLabel(sides))
-        }
-        container.addSubview(column)
-        let price = makePriceLabel(row.price)
-        container.addSubview(price)
-        column.snp.makeConstraints { $0.leading.equalToSuperview(); $0.top.equalToSuperview(); $0.bottom.equalToSuperview() }
-        price.snp.makeConstraints { make in
-            make.trailing.equalToSuperview(); make.centerY.equalToSuperview(); make.width
-                .greaterThanOrEqualTo(64); make.leading.greaterThanOrEqualTo(column.snp.trailing).offset(12)
+            container.addArrangedSubview(makeSideLabel(sides))
         }
         let accessibility = [tag, main, sides, row.price].compactMap { $0 }.joined(separator: ", ")
         container.isAccessibilityElement = true
@@ -188,14 +209,15 @@ final class CafeteriaMenuCardView: UIView {
         wrapper.addSubview(container)
         container.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(16)
-            make.top.equalToSuperview().offset(index == 0 ? 8 : 10)
-            make.bottom.equalToSuperview().inset(index == total - 1 ? 12 : 10)
+            make.top.bottom.equalToSuperview().inset(12)
         }
-        if index > 0 {
-            let line = UIView()
-            line.backgroundColor = SettingsStyle.Color.separator
-            wrapper.addSubview(line)
-            line.snp.makeConstraints { $0.top.equalToSuperview(); $0.leading.trailing.equalToSuperview().inset(16); $0.height.equalTo(1) }
+        let line = UIView()
+        line.backgroundColor = SettingsStyle.Color.separator
+        wrapper.addSubview(line)
+        line.snp.makeConstraints { make in
+            make.top.trailing.equalToSuperview()
+            make.leading.equalToSuperview().inset(16)
+            make.height.equalTo(1 / UIScreen.main.scale)
         }
         return wrapper
     }
@@ -204,12 +226,12 @@ final class CafeteriaMenuCardView: UIView {
         let chip = HYUPaddedLabel()
         chip.text = tag
         chip.font = SettingsStyle.font(12, bold: true)
-        chip.textColor = SettingsStyle.Color.levelMidText
-        chip.backgroundColor = SettingsStyle.Color.levelMidFill
-        chip.layer.cornerRadius = SettingsStyle.Metric.chipRadius
+        chip.textColor = SettingsStyle.Color.link
+        chip.backgroundColor = SettingsStyle.Color.brandTint
+        chip.layer.cornerRadius = 11
         chip.clipsToBounds = true
-        chip.padding = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
-        chip.snp.makeConstraints { $0.height.equalTo(SettingsStyle.Metric.chipHeight) }
+        chip.padding = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        chip.snp.makeConstraints { $0.height.greaterThanOrEqualTo(22) }
         chip.setContentHuggingPriority(.required, for: .horizontal)
         chip.setContentCompressionResistancePriority(.required, for: .horizontal)
         return chip
@@ -218,11 +240,11 @@ final class CafeteriaMenuCardView: UIView {
     private func makeMainLabel(_ main: String) -> UILabel {
         let label = UILabel()
         label.numberOfLines = 0
-        label.font = SettingsStyle.font(15, bold: true)
+        label.font = SettingsStyle.font(16, bold: true)
         label.textColor = SettingsStyle.Color.text
         label.attributedText = SettingsStyle.attributedText(
             main,
-            font: SettingsStyle.font(15, bold: true),
+            font: SettingsStyle.font(16, bold: true),
             color: SettingsStyle.Color.text,
             lineHeight: 20
         )
@@ -244,12 +266,15 @@ final class CafeteriaMenuCardView: UIView {
         return label
     }
 
-    private func makePriceLabel(_ text: String?) -> UILabel {
+    private func makePriceLabel(_ text: String) -> UILabel {
         let label = UILabel()
         label.font = SettingsStyle.monospacedDigitFont(15, bold: true)
-        label.textColor = SettingsStyle.Color.link
+        label.textColor = SettingsStyle.Color.text
         label.textAlignment = .right
+        label.numberOfLines = 1
         label.text = text
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
         return label
     }
 
