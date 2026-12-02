@@ -122,6 +122,23 @@ final class CommuterBusComponentTests: XCTestCase {
         XCTAssertNil(view("commuter.notice.off", in: vc))
     }
 
+    func testMapButtonPresentsStopSheet() throws {
+        let vc = makeScreen(.standard)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = vc
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let button = try XCTUnwrap(view("commuter.map.3", in: vc) as? UIControl)
+        button.sendActions(for: .touchUpInside)
+        let sheet = try XCTUnwrap(vc.presentedViewController as? CommuterStopMapSheetVC)
+        sheet.loadViewIfNeeded()
+        XCTAssertEqual(sheet.sheetPresentationController?.detents.map(\.identifier), [.large])
+        XCTAssertFalse(sheet.mapView.isScrollEnabled)
+        XCTAssertFalse(sheet.mapView.isZoomEnabled)
+        XCTAssertEqual(sheet.mapView.annotations.count, 1)
+        XCTAssertNotNil(find("commuter.map_sheet.open", in: sheet.view))
+    }
+
     private func makeScreen(_ mode: CommuterDebugFixture.Mode) -> CommuterBusVC {
         let vc = CommuterBusVC(autoLoad: false)
         vc.loadViewIfNeeded()

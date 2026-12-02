@@ -308,7 +308,7 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         let choices = MapAppChoices.choices(name: stop.name, coordinate: coordinate) { app in
             AnalyticsManager.logSelect(.commuterSelectMapApp, name: app.rawValue)
         }
-        present(CommuterMapChooserVC(stopName: stop.name, choices: choices), animated: true)
+        present(CommuterStopMapSheetVC(stop: stop, choices: choices), animated: true)
     }
 
     func endRefreshing() {
