@@ -35,6 +35,8 @@ struct TimetableGridTile: Equatable {
     var accessibilityHint: String?
     var dot: Dot?
     var horizontalPadding: CGFloat = 10
+    /// Runs the caption through KoreanTextTranslator (station names that arrive in Korean).
+    var translatesCaption = false
 }
 
 /// One hour row of the timetable grid: the hour column and the departures of that hour.
@@ -128,19 +130,30 @@ final class TimetableGridTileView: UIControl {
             lineHeight: 22
         )
         minuteLabel.textColor = tile.minuteColor
+        applyCaption(tile.caption, tile: tile)
+        if tile.translatesCaption {
+            Task { [weak self] in
+                let translated = await KoreanTextTranslator.shared.translate(tile.caption)
+                guard let self, self.tile == tile, translated != tile.caption else { return }
+                applyCaption(translated, tile: tile)
+            }
+        }
+        dotView.isHidden = tile.dot == nil
+        dotView.backgroundColor = tile.dot?.color
+        accessibilityLabel = tile.accessibilityLabel
+        accessibilityHint = tile.accessibilityHint
+        applySurface()
+    }
+
+    private func applyCaption(_ text: String, tile: TimetableGridTile) {
         captionLabel.attributedText = SettingsStyle.attributedText(
-            tile.caption,
+            text,
             font: SettingsStyle.font(12, bold: tile.captionBold),
             color: tile.captionColor,
             lineHeight: 16,
             lineBreakMode: .byTruncatingTail
         )
         captionLabel.textColor = tile.captionColor
-        dotView.isHidden = tile.dot == nil
-        dotView.backgroundColor = tile.dot?.color
-        accessibilityLabel = tile.accessibilityLabel
-        accessibilityHint = tile.accessibilityHint
-        applySurface()
     }
 
     private func applySurface() {
@@ -238,9 +251,17 @@ final class TimetableHourBlockCell: UITableViewCell {
         onSelectTile = nil
     }
 
-    func configure(_ block: TimetableHourBlock, columns: Int, isFirst: Bool, belowFold: Bool, tappable: Bool) {
+    /// `topInset` overrides the gap above the block (the subway grid pads every block by 12).
+    func configure(
+        _ block: TimetableHourBlock,
+        columns: Int,
+        isFirst: Bool,
+        belowFold: Bool,
+        tappable: Bool,
+        topInset: CGFloat? = nil
+    ) {
         divider.isHidden = isFirst
-        topInset?.update(inset: TimetableHourGrid.topInset(isFirst: isFirst, belowFold: belowFold))
+        self.topInset?.update(inset: topInset ?? TimetableHourGrid.topInset(isFirst: isFirst, belowFold: belowFold))
         hourLabel.attributedText = SettingsStyle.attributedText(
             block.hourText,
             font: SettingsStyle.monospacedDigitFont(15, bold: true),

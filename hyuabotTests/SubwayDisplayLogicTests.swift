@@ -188,9 +188,11 @@ final class SubwayDisplayLogicTests: XCTestCase {
         let collapsed = SubwayDisplayLogic.timetableLayout(departures, nowMinutes: 14 * 60 + 5, expanded: false, merged: false)
         XCTAssertEqual(collapsed.hiddenPastCount, 1)
         XCTAssertTrue(collapsed.groups.first?.rows.first?.isNext == true)
+        XCTAssertEqual(collapsed.groups.first?.rows.first?.terminalName, "B")
         XCTAssertEqual(
-            collapsed.groups.first?.rows.first?.nextText,
-            String(format: String(localized: "subway.minutes.after.%lld"), 5)
+            collapsed.groups.first?.rows.first?.accessibilityLabel,
+            "14:10 " + String(format: String(localized: "subway.transfer.destination.%@"), "B") + ", "
+                + String(format: String(localized: "subway.timetable.a11y.next.%lld"), 5)
         )
         let expanded = SubwayDisplayLogic.timetableLayout(departures, nowMinutes: 14 * 60 + 5, expanded: true, merged: false)
         XCTAssertEqual(expanded.hiddenPastCount, 0)
@@ -200,11 +202,20 @@ final class SubwayDisplayLogicTests: XCTestCase {
         XCTAssertFalse(unknown.groups.flatMap(\.rows).contains(where: \.isNext))
         let allPast = SubwayDisplayLogic.timetableLayout(departures, nowMinutes: 15 * 60, expanded: false, merged: false)
         XCTAssertEqual(allPast.hiddenPastCount, 2)
-        let overnight = SubwayDisplayLogic.departures([("00:30", "A")], line: .suin)
+        XCTAssertEqual(expanded.groups.first?.title, String(format: String(localized: "subway.timetable.hour.%@"), "14"))
         XCTAssertEqual(
-            SubwayDisplayLogic.timetableLayout(overnight, nowMinutes: nil, expanded: false, merged: false)
-                .groups.first?.title,
-            String(format: String(localized: "subway.timetable.hour.after.midnight.%@"), "00")
+            expanded.groups.first?.accessibilityLabel,
+            String(format: String(localized: "subway.timetable.hour.a11y.%lld"), 14)
+        )
+        XCTAssertTrue(expanded.groups.first?.rows.first?.accessibilityLabel.hasSuffix(String(localized: "subway.chip.first")) == true)
+        // After midnight the hour still reads "00"; only VoiceOver says it is after midnight.
+        let overnight = SubwayDisplayLogic.timetableLayout(
+            SubwayDisplayLogic.departures([("00:30", "A")], line: .suin), nowMinutes: nil, expanded: false, merged: false
+        ).groups.first
+        XCTAssertEqual(overnight?.title, String(format: String(localized: "subway.timetable.hour.%@"), "00"))
+        XCTAssertEqual(
+            overnight?.accessibilityLabel,
+            String(format: String(localized: "subway.timetable.hour.midnight.a11y.%lld"), 0)
         )
     }
 
