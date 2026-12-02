@@ -163,6 +163,21 @@ final class CommuterBusLogicTests: XCTestCase {
         XCTAssertEqual(vacation.subtitle, .weekdaysOnly)
     }
 
+    func testVacationNoticeWaitsForTheResolvedNextSemesterDay() {
+        let pending = CommuterBusLogic.makeModel(
+            routes: routes,
+            context: context(CommuterBusLogic.day(year: 2026, month: 12, day: 28), 420, period: "vacation"),
+            selection: .auto
+        )
+        XCTAssertEqual(pending.offNotice, CommuterOffNotice(reason: .vacation, nextRunDay: nil))
+        let weekend = CommuterBusLogic.makeModel(
+            routes: routes,
+            context: context(CommuterBusLogic.day(year: 2026, month: 11, day: 7), 620),
+            selection: .auto
+        )
+        XCTAssertEqual(weekend.offNotice?.nextRunDay, CommuterBusLogic.day(year: 2026, month: 11, day: 9))
+    }
+
     func testSelectionReset() {
         let serviceContext = context(CommuterBusLogic.day(year: 2026, month: 11, day: 9), 398)
         XCTAssertTrue(CommuterBusLogic.makeModel(

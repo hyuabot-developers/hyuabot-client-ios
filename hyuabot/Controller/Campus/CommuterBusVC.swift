@@ -9,6 +9,9 @@ import Api
 import CoreLocation
 import UIKit
 
+/// `first`: nothing drawn yet (skeleton). `refresh`: pull to refresh with the content kept on screen.
+enum CommuterLoad: Equatable { case idle, first, refresh }
+
 @MainActor
 final class CommuterBusVC: UIViewController, SettingsStyledScreen {
     private let autoLoad: Bool
@@ -32,12 +35,16 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
     private var routes: [CommuterRoute] = []
     private var context: CommuterServiceContext?
     private var selection = CommuterSelection.auto
-    private var isLoading = false
+    private var load = CommuterLoad.idle
     private var loadFailed = false
     private var usesFixture = false
     private var clockTimer: Timer?
-
-    private var isReadyToLoad: Bool { !isLoading }
+    private var loadTask: Task<Void, Never>?
+    private var locationTask: Task<Void, Never>?
+    private var nextRunTask: Task<Void, Never>?
+    /// Last location fix; also applied to contexts built by later loads.
+    private var lastLocation: ShuttleGeoCoordinate?
+    private var locationGranted = false
 
     init(autoLoad: Bool = true) {
         self.autoLoad = autoLoad
@@ -70,14 +77,18 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         }
 #endif
         if autoLoad {
-            requestLocationAuthorizationIfNeeded()
+            locationGranted = Self.isGranted(locationManager.authorizationStatus)
+            locationManager.delegate = self
+            if locationManager.authorizationStatus == .notDetermined {
+                locationManager.requestWhenInUseAuthorization()
+            }
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(appWillEnterForeground),
                 name: UIApplication.willEnterForegroundNotification,
                 object: nil
             )
-            load()
+            reload()
         } else {
             render()
         }
@@ -120,13 +131,13 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
     func apply(routes: [CommuterRoute], context: CommuterServiceContext, isLoading: Bool) {
         self.routes = routes
         self.context = context
-        self.isLoading = isLoading
+        load = isLoading ? .first : .idle
         loadFailed = false
         render()
     }
 
     func refreshClock(now: Foundation.Date = Foundation.Date()) {
-        guard autoLoad, !usesFixture, !isLoading, !loadFailed, !routes.isEmpty, var context else { return }
+        guard autoLoad, !usesFixture, load == .idle, !routes.isEmpty, var context else { return }
         switch CommuterBusLogic.clockAction(contextDate: context.date, now: now) {
         case .tick(let minutes):
             context.date = now
@@ -134,7 +145,7 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
             self.context = context
             render()
         case .reloadContext:
-            load()
+            reload()
         }
     }
 
@@ -260,9 +271,9 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
                     font: SettingsStyle.font(12), color: SettingsStyle.Color.commuterFaint, lineHeight: 16,
                     lineBreakMode: .byTruncatingTail)
 
-        let showLoading = isLoading
-        let showError = !isLoading && loadFailed
-        let showTimeline = !isLoading && !loadFailed && model?.summary != nil
+        let showLoading = load == .first
+        let showError = load == .idle && LoadFailurePolicy.showsError(requestFailed: loadFailed, hasData: model != nil)
+        let showTimeline = !showLoading && !showError && model?.summary != nil
         skeleton.isHidden = !showLoading
         timeline.isHidden = !showTimeline
         errorCard.isHidden = !showError
@@ -303,72 +314,89 @@ extension CommuterBusVC {
     }
 
     @objc
-    private func appWillEnterForeground() { refreshClock() }
+    private func appWillEnterForeground() {
+        updateLocationGranted()
+        refreshClock()
+    }
 
     @objc
     private func refreshPulled() {
         guard !usesFixture else { refreshControl.endRefreshing(); return }
-        load()
+        reload(refresh: true)
     }
 
     @objc
-    private func retryLoad() { load() }
+    private func retryLoad() { reload() }
 
-    private func requestLocationAuthorizationIfNeeded() {
-        guard locationManager.authorizationStatus == .notDetermined else { return }
-        locationManager.delegate = self
-        locationManager.requestWhenInUseAuthorization()
+    private static func isGranted(_ status: CLAuthorizationStatus) -> Bool {
+        status == .authorizedWhenInUse || status == .authorizedAlways
     }
 
-    private func load() {
-        guard !isLoading else { return }
-        isLoading = true
+    /// Reads the cache first (draws at once when the campus tab already fetched today), then always fetches from the
+    /// network. Location is requested in parallel and never blocks the first draw.
+    private func reload(refresh: Bool = false) {
+        guard loadTask == nil else { return }
+        load = refresh && context != nil ? .refresh : .first
         loadFailed = false
         render()
-        Task { @MainActor in
-            let now = Foundation.Date()
-            async
-            let page = try? Network.shared.client.fetch(
-                query: CommuterBusPageQuery(date: CommuterBusLogic.queryDateString(now)),
-                cachePolicy: .networkOnly
-            )
-            async
-            let location = IntentLocationProvider.currentLocation(timeout: 4)
-            guard let data = await page?.data else {
-                loadFailed = true
-                isLoading = false
-                render()
+        requestLocation()
+        loadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                loadTask = nil
                 refreshControl.endRefreshing()
-                return
             }
-            routes = CommuterBusLogic.routes(
-                from: data.commute,
-                korean: Bundle.main.preferredLocalizations.first == "ko"
-            )
-            let period = data.shuttle.period
-            let periodType = period?.type
-            let periodEndDay = period.flatMap { CommuterBusLogic.periodBoundaryDay($0.end) }
-            let holidayType = data.shuttle.holiday?.type
-            let nextRunDay = periodType == "semester" ? nil : await resolveNextSemesterDay(after: periodEndDay)
-            let userLocation: ShuttleGeoCoordinate?
-            if case .coordinate(let coordinate) = await location { userLocation = coordinate } else { userLocation = nil }
-            context = CommuterServiceContext(
-                date: now,
-                nowMinutes: CommuterBusLogic.minutesOfDay(now),
-                periodType: periodType,
-                periodEndDay: periodEndDay,
-                holidayType: holidayType,
-                nextRunDay: nextRunDay,
-                userLocation: userLocation
-            )
-            isLoading = false
-            loadFailed = false
-            render()
-            refreshControl.endRefreshing()
+            let now = Foundation.Date()
+            let query = CommuterBusPageQuery(date: CommuterBusLogic.queryDateString(now))
+            if context == nil, let cached = try? await Network.shared.client.fetch(query: query, cachePolicy: .cacheOnly)?.data {
+                show(cached, now: now)
+            }
+            if let data = try? await Network.shared.client.fetch(query: query, cachePolicy: .networkOnly).data {
+                show(data, now: now)
+            } else {
+                // A failed refresh keeps what is already drawn; the error shows only when nothing was drawn.
+                load = .idle
+                loadFailed = true
+                render()
+            }
         }
     }
 
-    private func resolveNextSemesterDay(after periodEndDay: Foundation.Date?) async -> Foundation.Date? {
+    private func show(_ data: CommuterBusPageQuery.Data, now: Foundation.Date) {
+        routes = CommuterBusLogic.routes(from: data.commute, korean: Bundle.main.preferredLocalizations.first == "ko")
+        let period = data.shuttle.period
+        let periodEndDay = period.flatMap { CommuterBusLogic.periodBoundaryDay($0.end) }
+        let sameDay = context.map { CommuterBusLogic.queryDateString($0.date) == CommuterBusLogic.queryDateString(now) } ?? false
+        context = CommuterServiceContext(
+            date: now,
+            nowMinutes: CommuterBusLogic.minutesOfDay(now),
+            periodType: period?.type,
+            periodEndDay: periodEndDay,
+            holidayType: data.shuttle.holiday?.type,
+            nextRunDay: sameDay ? context?.nextRunDay : nil,
+            userLocation: lastLocation
+        )
+        load = .idle
+        loadFailed = false
+        render()
+        if period?.type != "semester", context?.nextRunDay == nil {
+            resolveNextRunDay(after: periodEndDay)
+        }
+    }
+
+    /// Off-season screens look up the next semester after the first draw and then fill in the date.
+    private func resolveNextRunDay(after periodEndDay: Foundation.Date?) {
+        nextRunTask?.cancel()
+        nextRunTask = Task { @MainActor [weak self] in
+            let day = await Self.resolveNextSemesterDay(after: periodEndDay)
+            guard let self, !Task.isCancelled, let day, var context = self.context else { return }
+            context.nextRunDay = day
+            self.context = context
+            render()
+        }
+    }
+
+    private static func resolveNextSemesterDay(after periodEndDay: Foundation.Date?) async -> Foundation.Date? {
         var boundary = periodEndDay
         for _ in 0..<4 {
             guard let currentDay = boundary,
@@ -384,16 +412,33 @@ extension CommuterBusVC {
         return nil
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways,
-              !usesFixture else { return }
-        Task { @MainActor in
-            if case .coordinate(let coordinate) = await IntentLocationProvider.currentLocation(timeout: 4), var context {
-                context.userLocation = coordinate
-                self.context = context
-                render()
-            }
+    /// Remembers the fix for later loads and applies it to whatever is already drawn.
+    private func requestLocation() {
+        guard locationGranted else { return }
+        locationTask?.cancel()
+        locationTask = Task { @MainActor [weak self] in
+            guard case .coordinate(let coordinate) = await IntentLocationProvider.currentLocation(timeout: 4),
+                  let self, !Task.isCancelled else { return }
+            lastLocation = coordinate
+            guard var context else { return }
+            context.userLocation = coordinate
+            self.context = context
+            render()
         }
+    }
+
+    private func updateLocationGranted() {
+        guard autoLoad, !usesFixture else { return }
+        let granted = Self.isGranted(locationManager.authorizationStatus)
+        guard granted != locationGranted else { return }
+        locationGranted = granted
+        // Coming back from Settings with location allowed: fetch a fix for the near-stop highlight.
+        if granted { requestLocation() }
+        render()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        updateLocationGranted()
     }
 
     private func openMap(for stop: CommuterStop) {

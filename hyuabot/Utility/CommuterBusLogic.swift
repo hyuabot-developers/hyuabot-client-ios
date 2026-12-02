@@ -54,7 +54,8 @@ enum CommuterPhase: Equatable { case off, beforeRun, finished, running }
 enum CommuterOffReason: Equatable { case halt, vacationSession, vacation, weekend }
 struct CommuterOffNotice: Equatable {
     let reason: CommuterOffReason
-    let nextRunDay: Foundation.Date
+    /// The next service day. Nil while the next semester is still being looked up.
+    let nextRunDay: Foundation.Date?
 }
 
 enum CommuterPeriodSubtitle: Equatable { case semester(endDay: Foundation.Date), weekdaysOnly }
@@ -247,17 +248,20 @@ enum CommuterBusLogic {
     private static func serviceNotice(
         context: CommuterServiceContext, running: Bool, semester: Bool, weekend: Bool
     ) -> CommuterOffNotice? {
-        var offNotice: CommuterOffNotice?
-        if !running {
-            let next = context.nextRunDay ?? nextWeekday(after: context.date)
-            let reason: CommuterOffReason? = context
-                .holidayType == "halt" ? .halt : !semester ? (context.periodType == "vacation_session" ? .vacationSession : .vacation) :
-                weekend ? .weekend : nil
-            if let reason {
-                offNotice = CommuterOffNotice(reason: reason, nextRunDay: next)
-            }
+        guard !running else { return nil }
+        let reason: CommuterOffReason
+        if context.holidayType == "halt" {
+            reason = .halt
+        } else if !semester {
+            reason = context.periodType == "vacation_session" ? .vacationSession : .vacation
+        } else if weekend {
+            reason = .weekend
+        } else {
+            return nil
         }
-        return offNotice
+        // Vacation needs the next semester's first weekday, which loads after the first draw.
+        let fallback = reason == .halt || reason == .weekend ? nextWeekday(after: context.date) : nil
+        return CommuterOffNotice(reason: reason, nextRunDay: context.nextRunDay ?? fallback)
     }
 
     static func makeModel(routes: [CommuterRoute], context: CommuterServiceContext, selection: CommuterSelection) -> CommuterScreenModel {

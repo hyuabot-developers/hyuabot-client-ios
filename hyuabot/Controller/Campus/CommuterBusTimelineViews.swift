@@ -266,10 +266,11 @@ final class CommuterTimelineCardView: UIView {
     case .vacation: title = "commuter.off.vacation"
     case .weekend: title = "commuter.off.weekend"
     }
-    let subtitle =
+    let subtitle = notice.nextRunDay.map { day in
       (notice.reason == .halt || notice.reason == .weekend)
-      ? String(localized: "commuter.off.next_run.\(CommuterBusLogic.dayText(notice.nextRunDay))")
-      : String(localized: "commuter.off.resume.\(CommuterBusLogic.dayText(notice.nextRunDay))")
+        ? String(localized: "commuter.off.next_run.\(CommuterBusLogic.dayText(day))")
+        : String(localized: "commuter.off.resume.\(CommuterBusLogic.dayText(day))")
+    }
     return noticeBox(
       icon: "calendar", title: title, subtitle: subtitle, color: SettingsStyle.Color.text,
       background: SettingsStyle.Color.segmentBackground, id: "commuter.notice.off")
