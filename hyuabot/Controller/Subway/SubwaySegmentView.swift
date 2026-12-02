@@ -98,6 +98,16 @@ final class SubwaySegmentView: UIView {
         applyShadow()
     }
 
+    /// Deselects every segment, for when a choice outside this control is active. A tap on any segment,
+    /// including the one selected before, then reports a selection again.
+    func clearSelection() {
+        selectedIndex = -1
+        for (index, button) in buttons.enumerated() {
+            style(button, item: items[index], selected: false)
+        }
+        applyShadow()
+    }
+
     private func clearStacks() {
         if columns == nil {
             stack.arrangedSubviews.forEach { view in stack.removeArrangedSubview(view); view.removeFromSuperview() }

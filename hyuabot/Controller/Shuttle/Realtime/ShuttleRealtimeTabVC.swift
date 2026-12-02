@@ -20,6 +20,8 @@ class ShuttleRealtimeTabVC: UIViewController {
     private let timetableRefreshControl = UIRefreshControl()
     /// The direction cards this tab shows, in table-section order.
     private(set) var sections: [ShuttleRealtimeSectionRef]
+    /// The favorites tab: cards from several stops, titled "stop → direction", always by destination.
+    let isFavorites: Bool
     private let refreshMethod: @MainActor () -> Void
     private let showEntireTimetable: @MainActor (ShuttleStopEnum, Int) -> Void
     private let showViaVCByOrder: @MainActor (ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) -> Void
@@ -117,11 +119,13 @@ class ShuttleRealtimeTabVC: UIViewController {
         showStopVC: @escaping @MainActor (ShuttleStopEnum) -> Void,
         showBusAlternativeStop: @escaping @MainActor (ShuttleStopEnum, ShuttleBusAlternativeDisplayData) -> Void,
         showAlarmVC: @escaping @MainActor (ShuttleStopEnum, ShuttleAlarmContext) -> Void,
+        favorites: [ShuttleFavorite]? = nil,
         favoritesStore: ShuttleFavoritesStore = .shared
     ) {
         self.stopID = stopID
         self.favoritesStore = favoritesStore
-        sections = ShuttleRealtimeSectionRef.sections(of: stopID)
+        isFavorites = favorites != nil
+        sections = favorites.map(Self.sections(for:)) ?? ShuttleRealtimeSectionRef.sections(of: stopID)
         self.refreshMethod = refreshMethod
         self.showEntireTimetable = showEntireTimetable
         self.showViaVCByOrder = showViaVCByOrder
@@ -168,6 +172,24 @@ class ShuttleRealtimeTabVC: UIViewController {
         NotificationCenter.default.removeObserver(self)
     }
 
+    private static func sections(for favorites: [ShuttleFavorite]) -> [ShuttleRealtimeSectionRef] {
+        favorites.map { ShuttleRealtimeSectionRef(stop: $0.stop, section: $0.section) }
+    }
+
+    /// Replaces the favorites cards. Expanded rows and route maps start closed again.
+    func updateSections(_ favorites: [ShuttleFavorite]) {
+        sections = Self.sections(for: favorites)
+        headerExpandedStates = [:]
+        routeHeights = [:]
+        expandedShuttleIndexPath = nil
+        transferInfoViewsByIndexPath = [:]
+        transferInfoView = nil
+        guard isViewLoaded else { return }
+        UIView.performWithoutAnimation {
+            shuttleRealtimeTableView.reloadData()
+        }
+    }
+
     private func setupUI() {
         view.addSubview(shuttleRealtimeTableView)
         view.addSubview(shuttleRealtimeTableTimeView)
@@ -177,14 +199,19 @@ class ShuttleRealtimeTabVC: UIViewController {
         shuttleRealtimeTableTimeView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
+        if isFavorites {
+            // The favorites tab always lists departures by destination, even in order mode.
+            shuttleRealtimeTableTimeView.isHidden = true
+        }
     }
 
     private func observeSubjects() {
         ShuttleRealtimeData.shared.showArrivalByTime.subscribe(onNext: { [weak self] showArrivalByTime in
-            self?.shuttleRealtimeTableView.isHidden = showArrivalByTime
-            self?.shuttleRealtimeTableTimeView.isHidden = !showArrivalByTime
-            self?.applyHeader()
-            self?.onActiveTableChanged?()
+            guard let self, !isFavorites else { return }
+            shuttleRealtimeTableView.isHidden = showArrivalByTime
+            shuttleRealtimeTableTimeView.isHidden = !showArrivalByTime
+            applyHeader()
+            onActiveTableChanged?()
         }).disposed(by: disposeBag)
 
         ShuttleRealtimeData.shared.isLoading
@@ -235,6 +262,16 @@ class ShuttleRealtimeTabVC: UIViewController {
             }).disposed(by: disposeBag)
     }
 
+    /// The favorites tab can show the same direction from several stops, so its cards read out the stop too.
+    private func spokenName(_ favorite: ShuttleFavorite) -> String {
+        guard isFavorites else { return favorite.directionName }
+        return String(
+            format: String(localized: "shuttle.realtime.favorite.a11y_name.%@.%@"),
+            favorite.stopName,
+            favorite.directionName
+        )
+    }
+
     private func favorite(section: Int) -> ShuttleFavorite? {
         guard sections.indices.contains(section), let destination = sections[section].destinationKey else { return nil }
         return ShuttleFavorite(stop: sections[section].stop, destination: destination)
@@ -246,7 +283,7 @@ class ShuttleRealtimeTabVC: UIViewController {
             guard let header = shuttleRealtimeTableView.headerView(forSection: section) as? ShuttleRealtimeHeaderView,
                   let favorite = favorite(section: section)
             else { continue }
-            header.setFavorite(isOn: favoritesStore.contains(favorite), spokenName: favorite.directionName)
+            header.setFavorite(isOn: favoritesStore.contains(favorite), spokenName: spokenName(favorite))
         }
     }
 
@@ -896,12 +933,22 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         let ref = sections[section]
         let isExpanded = headerExpandedStates[section] ?? false
         let favorite = favorite(section: section)
+        let title = if isFavorites, let favorite {
+            String(
+                format: String(localized: "shuttle.realtime.favorite.header.%@.%@"),
+                favorite.stopName,
+                favorite.directionName
+            )
+        } else {
+            String(localized: ref.titleKey)
+        }
         headerView.setupUI(
-            title: String(localized: ref.titleKey),
+            title: title,
             stop: ref.stop,
             section: ref.section,
             isExpanded: isExpanded,
-            favorite: favorite.map { (isOn: favoritesStore.contains($0), spokenName: $0.directionName) },
+            favorite: favorite.map { (isOn: favoritesStore.contains($0), spokenName: spokenName($0)) },
+            titleAccessibilityLabel: isFavorites ? favorite.map(spokenName) : nil,
             onToggleFavorite: { [weak self] in
                 guard let self, let favorite else { return }
                 favoritesStore.toggle(favorite)

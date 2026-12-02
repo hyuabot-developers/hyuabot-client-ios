@@ -8,12 +8,22 @@ import UIKit
 
 @MainActor
 final class ShuttleRealtimeListHeaderView: UIView {
+    /// What the location row says: the nearest stop, a stop the user chose, or the favorites tab.
+    enum LocationSource {
+        case nearest
+        case manual
+        case favorites
+    }
+
     let noticeBar = BusNoticeBarView()
+    /// The full-width favorites tab above the stop segments; only shown while favorites exist.
+    let favoritesButton = UIButton(type: .custom)
     let segmentView = SubwaySegmentView(buttonIdentifierPrefix: "viewpager.tab", columns: 3)
     let stopInfoButton: UIButton = HeaderHitAreaButton(type: .custom)
     var onSelectStop: ((Int) -> Void)?
     var onStopInfoTap: (() -> Void)?
     var onReturnToNearestTap: (() -> Void)?
+    var onSelectFavorites: (() -> Void)?
 
     private let locationLabel = UILabel()
     private let locationIcon = UIImageView()
@@ -21,25 +31,17 @@ final class ShuttleRealtimeListHeaderView: UIView {
     private let presencePill = UIView()
     private let presenceDot = UIView()
     private let presenceLabel = UILabel()
+    private let favoritesTrack = UIView()
+    private let favoritesIcon = UIImageView()
+    private let favoritesLabel = UILabel()
+    private(set) var isFavoritesSelected = false
+    private var locationSource = LocationSource.nearest
 
     init(stopTitles: [String]) {
         super.init(frame: .zero)
         backgroundColor = SettingsStyle.Color.background
 
-        locationIcon.image = UIImage(
-            systemName: "location.fill",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .regular)
-        )
-        locationIcon.tintColor = SettingsStyle.Color.commuterFaint
-        locationIcon.contentMode = .scaleAspectFit
-        locationIcon.setContentHuggingPriority(.required, for: .horizontal)
-        locationIcon.setContentCompressionResistancePriority(.required, for: .horizontal)
-        locationLabel.font = SettingsStyle.font(12)
-        locationLabel.textColor = SettingsStyle.Color.commuterFaint
-        locationLabel.numberOfLines = 1
-        locationLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        locationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        locationLabel.adjustsFontForContentSizeCategory = true
+        configureLocationLabel()
         let locationStack = UIStackView(arrangedSubviews: [locationIcon, locationLabel])
         locationStack.axis = .horizontal
         locationStack.alignment = .center
@@ -52,10 +54,11 @@ final class ShuttleRealtimeListHeaderView: UIView {
 
         configurePresencePill()
         configureStopInfoButton()
-        presencePill.setContentHuggingPriority(.required, for: .horizontal)
-        presencePill.setContentCompressionResistancePriority(.required, for: .horizontal)
-        stopInfoButton.setContentHuggingPriority(.required, for: .horizontal)
-        stopInfoButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        configureFavoritesButton()
+        for view in [presencePill, stopInfoButton] {
+            view.setContentHuggingPriority(.required, for: .horizontal)
+            view.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
         let locationContainer = UIView()
         locationContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         locationContainer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -69,11 +72,12 @@ final class ShuttleRealtimeListHeaderView: UIView {
         locationRow.spacing = 8
         locationRow.snp.makeConstraints { $0.height.equalTo(36) }
 
-        let stack = UIStackView(arrangedSubviews: [noticeBar, segmentView, locationRow])
+        let stack = UIStackView(arrangedSubviews: [noticeBar, favoritesTrack, segmentView, locationRow])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = 12
         stack.setCustomSpacing(12, after: noticeBar)
+        stack.setCustomSpacing(8, after: favoritesTrack)
         stack.setCustomSpacing(6, after: segmentView)
         stack.isLayoutMarginsRelativeArrangement = true
         stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16)
@@ -103,20 +107,43 @@ final class ShuttleRealtimeListHeaderView: UIView {
         segmentView.setSelected(index)
     }
 
-    func setLocationSource(isManual: Bool) {
+    func setLocationSource(_ source: LocationSource) {
+        locationSource = source
+        let isManual = source == .manual
+        // Favorites keep the nearest-stop text in gray; tapping it goes back to the nearest stop.
+        let isTappable = source != .nearest
         locationLabel.text = String(localized: isManual ? "shuttle.realtime.location.manual" : "shuttle.realtime.location.nearest")
-        // The automatic nearest-stop state is tinted blue; a manual choice keeps the quiet gray.
-        let tint = isManual ? SettingsStyle.Color.commuterFaint : SettingsStyle.Color.link
+        // The automatic nearest-stop state is tinted blue; a manual choice and favorites keep the quiet gray.
+        let tint = source == .nearest ? SettingsStyle.Color.link : SettingsStyle.Color.commuterFaint
         locationLabel.textColor = tint
         locationIcon.tintColor = tint
-        locationButton.isEnabled = isManual
-        locationButton.accessibilityLabel = isManual ? locationLabel.text : nil
-        locationButton.accessibilityTraits = isManual ? .button : []
-        locationButton.isAccessibilityElement = isManual
+        locationButton.isEnabled = isTappable
+        locationButton.accessibilityLabel = switch source {
+        case .nearest: nil
+        case .manual: locationLabel.text
+        case .favorites: String(localized: "shuttle.realtime.location.favorites.a11y")
+        }
+        locationButton.accessibilityTraits = isTappable ? .button : []
+        locationButton.isAccessibilityElement = isTappable
+        // A favorites list mixes stops, so the stop sheet and the viewer count do not apply.
+        stopInfoButton.isHidden = source == .favorites
+        if source == .favorites {
+            presencePill.isHidden = true
+        }
+    }
+
+    /// Shows the favorites tab when there are favorites, and selects it (clearing the stop segments) while it is open.
+    func setFavorites(visible: Bool, selected: Bool) {
+        favoritesTrack.isHidden = !visible
+        isFavoritesSelected = visible && selected
+        if isFavoritesSelected {
+            segmentView.clearSelection()
+        }
+        styleFavoritesButton()
     }
 
     func setPresence(text: String?, accessibilityLabel: String?, dotColor: UIColor?) {
-        guard let text else {
+        guard let text, locationSource != .favorites else {
             presencePill.isHidden = true
             return
         }
@@ -187,6 +214,83 @@ final class ShuttleRealtimeListHeaderView: UIView {
         title.setContentCompressionResistancePriority(.required, for: .horizontal)
         content.snp.makeConstraints { $0.center.equalToSuperview(); $0.leading.trailing.equalToSuperview().inset(10) }
         chevron.snp.makeConstraints { $0.size.equalTo(12) }
+    }
+
+    private func configureLocationLabel() {
+        locationIcon.image = UIImage(
+            systemName: "location.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+        )
+        locationIcon.tintColor = SettingsStyle.Color.commuterFaint
+        locationIcon.contentMode = .scaleAspectFit
+        locationIcon.setContentHuggingPriority(.required, for: .horizontal)
+        locationIcon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        locationLabel.font = SettingsStyle.font(12)
+        locationLabel.textColor = SettingsStyle.Color.commuterFaint
+        locationLabel.numberOfLines = 1
+        locationLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        locationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        locationLabel.adjustsFontForContentSizeCategory = true
+    }
+
+    private func configureFavoritesButton() {
+        let inset = SettingsStyle.Metric.segmentInset
+        favoritesTrack.backgroundColor = SettingsStyle.Color.segmentBackground
+        favoritesTrack.layer.cornerRadius = SettingsStyle.Metric.segmentRadius
+        favoritesTrack.isHidden = true
+        favoritesTrack.addSubview(favoritesButton)
+        favoritesButton.snp.makeConstraints {
+            $0.edges.equalToSuperview().inset(inset)
+            $0.height.equalTo(SettingsStyle.Metric.segmentButtonHeight)
+        }
+        favoritesButton.layer.cornerRadius = SettingsStyle.Metric.segmentRadius - inset + 1
+        favoritesButton.accessibilityIdentifier = "shuttle.favorites.tab"
+        favoritesButton.accessibilityLabel = String(localized: "shuttle.realtime.favorites")
+        favoritesButton.addTarget(self, action: #selector(favoritesTapped), for: .touchUpInside)
+
+        favoritesIcon.contentMode = .scaleAspectFit
+        favoritesLabel.text = String(localized: "shuttle.realtime.favorites")
+        favoritesLabel.lineBreakMode = .byTruncatingTail
+        let content = UIStackView(arrangedSubviews: [favoritesIcon, favoritesLabel])
+        content.axis = .horizontal
+        content.alignment = .center
+        content.spacing = 6
+        content.isUserInteractionEnabled = false
+        favoritesButton.addSubview(content)
+        content.snp.makeConstraints {
+            $0.center.equalToSuperview()
+            $0.leading.greaterThanOrEqualToSuperview().offset(4)
+            $0.trailing.lessThanOrEqualToSuperview().offset(-4)
+        }
+        favoritesIcon.snp.makeConstraints { $0.size.equalTo(16) }
+        styleFavoritesButton()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _: UITraitCollection) in
+            view.styleFavoritesButton()
+        }
+    }
+
+    /// The same selected and unselected look as the stop segments.
+    private func styleFavoritesButton() {
+        let selected = isFavoritesSelected
+        let ink = selected ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText
+        favoritesIcon.image = UIImage(
+            systemName: selected ? "star.fill" : "star",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        )
+        favoritesIcon.tintColor = ink
+        favoritesLabel.font = SettingsStyle.font(15, bold: selected)
+        favoritesLabel.textColor = ink
+        favoritesButton.backgroundColor = selected ? SettingsStyle.Color.segmentSelected : .clear
+        favoritesButton.accessibilityTraits = selected ? [.button, .selected] : .button
+        favoritesButton.layer.shadowColor = SettingsStyle.Color.segmentShadow.resolvedColor(with: traitCollection).cgColor
+        favoritesButton.layer.shadowOffset = CGSize(width: 0, height: 1)
+        favoritesButton.layer.shadowRadius = 1.5
+        favoritesButton.layer.shadowOpacity = selected && traitCollection.userInterfaceStyle != .dark ? 0.12 : 0
+    }
+
+    @objc
+    private func favoritesTapped() {
+        onSelectFavorites?()
     }
 
     @objc
