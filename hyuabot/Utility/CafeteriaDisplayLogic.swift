@@ -101,6 +101,9 @@ enum CafeteriaEmptyState: Equatable {
 }
 
 enum CafeteriaDisplayLogic {
+    /// Menus, opening hours and dates are in Seoul time regardless of the device time zone.
+    static var seoulCalendar: Calendar { BusDisplayLogic.serviceCalendar }
+
     static let isKoreanApp = (Locale.current.language.languageCode?.identifier ?? "ko").hasPrefix("ko")
     private static let hangulRegex = try? NSRegularExpression(pattern: "\\p{Hangul}")
 
@@ -183,7 +186,7 @@ enum CafeteriaDisplayLogic {
         return "\(formatTime(range.start))–\(formatTime(range.end))"
     }
 
-    static func cardStatus(runningTime: String?, now: Foundation.Date, calendar: Calendar = .current) -> CafeteriaCardStatus? {
+    static func cardStatus(runningTime: String?, now: Foundation.Date, calendar: Calendar = seoulCalendar) -> CafeteriaCardStatus? {
         guard let range = minutesRange(runningTime) else { return nil }
         let current = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
         if current < range.start {
@@ -195,7 +198,7 @@ enum CafeteriaDisplayLogic {
         return range.end - current <= 30 ? .closingSoon : .open
     }
 
-    static func isOpen(runningTime: String?, now: Foundation.Date, calendar: Calendar = .current) -> Bool {
+    static func isOpen(runningTime: String?, now: Foundation.Date, calendar: Calendar = seoulCalendar) -> Bool {
         guard let range = minutesRange(runningTime) else { return false }
         let current = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
         return current >= range.start && current <= range.end
@@ -214,7 +217,7 @@ enum CafeteriaDisplayLogic {
         meal: CafeteriaMeal,
         showsStatus: Bool,
         now: Foundation.Date,
-        calendar: Calendar = .current,
+        calendar: Calendar = seoulCalendar,
         korean: Bool = isKoreanApp
     ) -> [CafeteriaCardModel] {
         self.sources(sources, for: meal).map { source in
@@ -242,7 +245,7 @@ enum CafeteriaDisplayLogic {
         return .noMenusForDay
     }
 
-    static func weekDays(selected: Foundation.Date, today: Foundation.Date, calendar: Calendar = .current) -> [CafeteriaWeekDay] {
+    static func weekDays(selected: Foundation.Date, today: Foundation.Date, calendar: Calendar = seoulCalendar) -> [CafeteriaWeekDay] {
         let selectedDay = calendar.startOfDay(for: selected)
         let todayDay = calendar.startOfDay(for: today)
         let weekday = calendar.component(.weekday, from: selectedDay)

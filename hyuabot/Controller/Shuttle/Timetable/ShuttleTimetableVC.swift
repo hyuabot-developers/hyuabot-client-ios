@@ -16,6 +16,7 @@ class ShuttleTimetableVC: UIViewController {
     private lazy var weekendsVC = ShuttleTimetableTabVC(isWeekdays: false, showViaVC: { [weak self] item in self?.openShuttleViaVC(item) })
     private let header = ShuttleTimetableHeaderView()
     private let pager = ContentView()
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .shuttleTimetable)
     private var defaultTabState = ShuttleTimetableDefaultTabState()
 
     init(stopID: String.LocalizationValue, destination: String.LocalizationValue) {
@@ -194,18 +195,17 @@ class ShuttleTimetableVC: UIViewController {
                    ) {
                     selectDayTab(index)
                 }
-                guard let period = periodResponse?.data?.shuttle.period?.type else {
+                guard !Task.isCancelled else { return }
+                guard let periodData = periodResponse?.data else {
+                    // The request failed; this is not the same as a day without a service period.
+                    publishFailure(options: options, stopID: stopID, destinations: destinations)
+                    return
+                }
+                guard let period = periodData.shuttle.period?.type else {
                     publishTimetable([])
                     return
                 }
-                let timetableResponse = try? await Network.shared.client.fetch(query: ShuttleTimetablePageQuery(
-                    date: .none,
-                    period: [period],
-                    weekdays: [true, false],
-                    stopID: stopID,
-                    destination: destinations
-                ))
-                publishTimetable(timetableResponse?.data?.shuttle.stops.first?.timetable.order ?? [])
+                await fetchTimetablePage(options: options, period: period, stopID: stopID, destinations: destinations)
             }
         } else {
             guard let period = resolvedPeriod(options.period) else {
@@ -214,15 +214,47 @@ class ShuttleTimetableVC: UIViewController {
             }
             ShuttleTimetableData.shared.isLoading.accept(true)
             Task {
-                let timetableResponse = try? await Network.shared.client.fetch(query: ShuttleTimetablePageQuery(
-                    date: .none,
-                    period: [period],
-                    weekdays: [true, false],
-                    stopID: stopID,
-                    destination: destinations
-                ))
-                publishTimetable(timetableResponse?.data?.shuttle.stops.first?.timetable.order ?? [])
+                await fetchTimetablePage(options: options, period: period, stopID: stopID, destinations: destinations)
             }
+        }
+    }
+
+    private func fetchTimetablePage(
+        options: ShuttleTimetableOptions,
+        period: String,
+        stopID: String,
+        destinations: [String]
+    ) async {
+        let timetableResponse = try? await Network.shared.client.fetch(query: ShuttleTimetablePageQuery(
+            date: .none,
+            period: [period],
+            weekdays: [true, false],
+            stopID: stopID,
+            destination: destinations
+        ))
+        guard let data = timetableResponse?.data else {
+            publishFailure(options: options, stopID: stopID, destinations: destinations)
+            return
+        }
+        publishTimetable(data.shuttle.stops.first?.timetable.order ?? [])
+    }
+
+    /// Every request is for a new stop or period, so a failure clears the list and shows the error state
+    /// instead of the "no service" message.
+    private func publishFailure(options: ShuttleTimetableOptions, stopID: String, destinations: [String]) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            ShuttleTimetableData.shared.timetable.accept([])
+            loadFailureOverlay.update(
+                visible: true,
+                in: view,
+                below: header,
+                onRetry: { [weak self] in
+                    guard let self else { return }
+                    loadFailureOverlay.update(visible: false, in: view, onRetry: {})
+                    fetchTimetable(options: options, stopID: stopID, destinations: destinations)
+                }
+            )
         }
     }
 
@@ -243,8 +275,12 @@ class ShuttleTimetableVC: UIViewController {
     }
 
     private func publishTimetable(_ timetable: [ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order]) {
-        DispatchQueue.main.async {
-            ShuttleTimetableData.shared.timetable.accept(timetable)
+        let unique = ShuttleDisplayLogic.dedupedTimetable(timetable, isWeekday: \.weekday, time: \.time)
+        DispatchQueue.main.async { [weak self] in
+            if let self {
+                loadFailureOverlay.update(visible: false, in: view, onRetry: {})
+            }
+            ShuttleTimetableData.shared.timetable.accept(unique)
         }
     }
 

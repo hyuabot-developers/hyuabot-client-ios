@@ -329,3 +329,20 @@ final class BusDisplayLogicTests: XCTestCase {
         XCTAssertEqual(next.groups.flatMap(\.rows).first?.state, .next(minutesUntil: 30))
     }
 }
+
+extension BusDisplayLogicTests {
+    func testTimetableTodayOpensSundayTabOnPublicHolidays() throws {
+        let splitTabs: [BusTimetableDay] = [.weekdays, .saturday, .sunday]
+        let mergedTabs: [BusTimetableDay] = [.weekdays, .weekends]
+        let holidays: Set<String> = ["2026-11-11"]
+        // Wednesday 2026-11-11 is a holiday, so its service day uses the Sunday timetable.
+        XCTAssertEqual(BusDisplayLogic.today(date: try date(11, 9, 0), tabs: splitTabs, holidays: holidays), .sunday)
+        XCTAssertEqual(BusDisplayLogic.today(date: try date(11, 9, 0), tabs: mergedTabs, holidays: holidays), .weekends)
+        // 01:00 the next day still belongs to the holiday service day.
+        XCTAssertEqual(BusDisplayLogic.today(date: try date(12, 1, 0), tabs: splitTabs, holidays: holidays), .sunday)
+        XCTAssertEqual(BusDisplayLogic.today(date: try date(12, 4, 0), tabs: splitTabs, holidays: holidays), .weekdays)
+        // 01:00 on the holiday still belongs to the previous weekday.
+        XCTAssertEqual(BusDisplayLogic.today(date: try date(11, 1, 0), tabs: splitTabs, holidays: holidays), .weekdays)
+        XCTAssertEqual(BusDisplayLogic.today(date: try date(11, 9, 0), tabs: splitTabs), .weekdays)
+    }
+}

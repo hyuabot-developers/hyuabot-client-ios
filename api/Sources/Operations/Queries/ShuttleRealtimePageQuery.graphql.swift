@@ -8,12 +8,13 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
   public static let operationName: String = "ShuttleRealtimePageQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
     definition: .init(
-      #"query ShuttleRealtimePageQuery($language: String!, $subwayLanguage: String!, $after: LocalTime, $shuttleStops: [ShuttleStopInput!]!, $subwayKeys: [SubwayStationInput!]!, $subwayTimetableKeys: [SubwayStationInput!]!, $transferBusInput: [BusRouteStopInput!]!, $alternativeInput: [BusRouteStopInput!]!) { notices(input: { language: $language, category: "셔틀,날씨" }) { __typename notices { __typename title url expiredAt } } shuttle(input: { stops: $shuttleStops, after: $after }) { __typename initialStopRules { __typename seq stopName priority polygon { __typename latitude longitude } } stops { __typename latitude longitude name timetable { __typename order { __typename seq route { __typename tag name } time stops { __typename stop time } } destination { __typename destination entries { __typename seq route { __typename tag name } time stops { __typename stop time } } } } } } subway(input: { language: $subwayLanguage, keys: $subwayKeys }) { __typename stationID arrival { __typename direction entries { __typename minutes isRealtime location stops terminal { __typename stationID name } } } } subwayTimetable: subway( input: { language: $subwayLanguage, keys: $subwayTimetableKeys } ) { __typename stationID timetable { __typename weekday direction time terminal { __typename stationID name } } } transferBus: bus(input: $transferBusInput) { __typename route { __typename seq name } stop { __typename seq } arrival { __typename minutes stops isRealtime } log { __typename date time } } alternativeBus: bus(input: $alternativeInput) { __typename minutes route { __typename seq } stop { __typename seq name latitude longitude } arrival { __typename stops seats minutes lowFloor isRealtime time } } }"#
+      #"query ShuttleRealtimePageQuery($language: String!, $subwayLanguage: String!, $after: LocalTime, $date: Date, $shuttleStops: [ShuttleStopInput!]!, $subwayKeys: [SubwayStationInput!]!, $subwayTimetableKeys: [SubwayStationInput!]!, $transferBusInput: [BusRouteStopInput!]!, $alternativeInput: [BusRouteStopInput!]!) { notices(input: { language: $language, category: "셔틀,날씨" }) { __typename notices { __typename title url expiredAt } } shuttle(input: { stops: $shuttleStops, date: $date, after: $after }) { __typename holiday { __typename type } initialStopRules { __typename seq stopName priority polygon { __typename latitude longitude } } stops { __typename latitude longitude name timetable { __typename order { __typename seq route { __typename tag name } time stops { __typename stop time } } destination { __typename destination entries { __typename seq route { __typename tag name } time stops { __typename stop time } } } } } } subway(input: { language: $subwayLanguage, keys: $subwayKeys }) { __typename stationID arrival { __typename direction entries { __typename minutes isRealtime location stops terminal { __typename stationID name } } } } subwayTimetable: subway( input: { language: $subwayLanguage, keys: $subwayTimetableKeys } ) { __typename stationID timetable { __typename weekday direction time terminal { __typename stationID name } } } transferBus: bus(input: $transferBusInput) { __typename route { __typename seq name } stop { __typename seq } arrival { __typename minutes stops isRealtime } log { __typename date time } } alternativeBus: bus(input: $alternativeInput) { __typename minutes route { __typename seq } stop { __typename seq name latitude longitude } arrival { __typename stops seats minutes lowFloor isRealtime time } } }"#
     ))
 
   public var language: String
   public var subwayLanguage: String
   public var after: GraphQLNullable<LocalTime>
+  public var date: GraphQLNullable<Date>
   public var shuttleStops: [ShuttleStopInput]
   public var subwayKeys: [SubwayStationInput]
   public var subwayTimetableKeys: [SubwayStationInput]
@@ -24,6 +25,7 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
     language: String,
     subwayLanguage: String,
     after: GraphQLNullable<LocalTime>,
+    date: GraphQLNullable<Date>,
     shuttleStops: [ShuttleStopInput],
     subwayKeys: [SubwayStationInput],
     subwayTimetableKeys: [SubwayStationInput],
@@ -33,6 +35,7 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
     self.language = language
     self.subwayLanguage = subwayLanguage
     self.after = after
+    self.date = date
     self.shuttleStops = shuttleStops
     self.subwayKeys = subwayKeys
     self.subwayTimetableKeys = subwayTimetableKeys
@@ -44,6 +47,7 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
     "language": language,
     "subwayLanguage": subwayLanguage,
     "after": after,
+    "date": date,
     "shuttleStops": shuttleStops,
     "subwayKeys": subwayKeys,
     "subwayTimetableKeys": subwayTimetableKeys,
@@ -63,6 +67,7 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
       ]]),
       .field("shuttle", Shuttle.self, arguments: ["input": [
         "stops": .variable("shuttleStops"),
+        "date": .variable("date"),
         "after": .variable("after")
       ]]),
       .field("subway", [Subway].self, arguments: ["input": [
@@ -139,6 +144,7 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
       @_spi(Execution) public static var __parentType: any ApolloAPI.ParentType { Api.Objects.Shuttle }
       @_spi(Execution) public static var __selections: [ApolloAPI.Selection] { [
         .field("__typename", String.self),
+        .field("holiday", Holiday?.self),
         .field("initialStopRules", [InitialStopRule].self),
         .field("stops", [Stop].self),
       ] }
@@ -146,8 +152,28 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
         ShuttleRealtimePageQuery.Data.Shuttle.self
       ] }
 
+      public var holiday: Holiday? { __data["holiday"] }
       public var initialStopRules: [InitialStopRule] { __data["initialStopRules"] }
       public var stops: [Stop] { __data["stops"] }
+
+      /// Shuttle.Holiday
+      ///
+      /// Parent Type: `ShuttleHoliday`
+      nonisolated public struct Holiday: Api.SelectionSet {
+        @_spi(Unsafe) public let __data: DataDict
+        @_spi(Unsafe) public init(_dataDict: DataDict) { __data = _dataDict }
+
+        @_spi(Execution) public static var __parentType: any ApolloAPI.ParentType { Api.Objects.ShuttleHoliday }
+        @_spi(Execution) public static var __selections: [ApolloAPI.Selection] { [
+          .field("__typename", String.self),
+          .field("type", String.self),
+        ] }
+        @_spi(Execution) public static var __fulfilledFragments: [any ApolloAPI.SelectionSet.Type] { [
+          ShuttleRealtimePageQuery.Data.Shuttle.Holiday.self
+        ] }
+
+        public var type: String { __data["type"] }
+      }
 
       /// Shuttle.InitialStopRule
       ///

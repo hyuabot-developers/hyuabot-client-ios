@@ -180,3 +180,18 @@ final class CafeteriaDisplayLogicTests: XCTestCase {
         XCTAssertTrue(unwrapped.contains("6,500원"))
     }
 }
+
+extension CafeteriaDisplayLogicTests {
+    func testDefaultsUseSeoulTimeRegardlessOfDeviceTimeZone() {
+        var seoul = Calendar(identifier: .gregorian)
+        seoul.timeZone = TimeZone(identifier: "Asia/Seoul") ?? .gmt
+        let noon = seoul.date(from: DateComponents(year: 2026, month: 11, day: 11, hour: 12)) ?? .distantPast
+        XCTAssertEqual(CafeteriaDisplayLogic.seoulCalendar.timeZone.identifier, "Asia/Seoul")
+        XCTAssertEqual(CafeteriaDisplayLogic.cardStatus(runningTime: "11:30~13:30", now: noon), .open)
+        XCTAssertTrue(CafeteriaDisplayLogic.isOpen(runningTime: "11:30~13:30", now: noon))
+        XCTAssertEqual(CafeteriaData.automaticMealSelection(at: noon).mealIndex, 1)
+        let lateNight = seoul.date(from: DateComponents(year: 2026, month: 11, day: 11, hour: 21)) ?? .distantPast
+        XCTAssertEqual(CafeteriaData.automaticMealSelection(at: lateNight).date.toLocalDateString(), "2026-11-12")
+        XCTAssertEqual(noon.toLocalDateString(), "2026-11-11")
+    }
+}

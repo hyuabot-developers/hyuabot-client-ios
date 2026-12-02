@@ -55,6 +55,7 @@ final class BusTimetableVC: UIViewController {
         navigationController?.setNavigationBarHidden(false, animated: false)
         configureNavigationBar()
         render()
+        BusHolidayCalendar.shared.refreshIfNeeded { [weak self] in self?.render() }
         refreshSubscription?.dispose()
         refreshSubscription = Observable<Int>.interval(.seconds(60), scheduler: MainScheduler.instance)
             .subscribe(onNext: { [weak self] _ in self?.render() })
@@ -162,7 +163,9 @@ final class BusTimetableVC: UIViewController {
         let tabs = BusDisplayLogic.dayTabs(items: items)
         let now = Foundation.Date()
         let calendar = BusDisplayLogic.serviceCalendar
-        let today = BusDisplayLogic.today(date: now, tabs: tabs, calendar: calendar)
+        let today = BusDisplayLogic.today(
+            date: now, tabs: tabs, holidays: BusHolidayCalendar.shared.holidays, calendar: calendar
+        )
         let selected = day.flatMap { tabs.contains($0) ? $0 : nil } ?? today
         let entries = BusDisplayLogic.entries(items: items, day: selected, routeFilter: filter, calendar: calendar)
         let layout = BusDisplayLogic.layout(

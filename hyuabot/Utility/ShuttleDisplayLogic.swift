@@ -19,7 +19,7 @@ enum ShuttleDisplayLogic {
         return arrival >= now ? arrival : nil
     }
 
-    static func clockText(_ date: Date, calendar: Calendar = .current) -> String {
+    static func clockText(_ date: Date, calendar: Calendar = BusDisplayLogic.serviceCalendar) -> String {
         let components = calendar.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
     }
@@ -29,7 +29,7 @@ enum ShuttleDisplayLogic {
         departure: Date,
         now: Date,
         showsRemainingTime: Bool,
-        calendar: Calendar = .current
+        calendar: Calendar = BusDisplayLogic.serviceCalendar
     ) -> RowTimes {
         let minutes = minutesUntil(departure, now: now)
         let isSoon = minutes <= 1
@@ -44,7 +44,13 @@ enum ShuttleDisplayLogic {
         (hour < 4 ? hour + 24 : hour) * 60 + minute
     }
 
-    private static func timeComponents(_ time: String) -> (hour: Int, minute: Int)? {
+    struct ClockTime: Equatable {
+        let hour: Int
+        let minute: Int
+        let second: Int
+    }
+
+    static func timeComponents(_ time: String) -> ClockTime? {
         let parts = time.split(separator: ":", omittingEmptySubsequences: false)
         let numbers = parts.compactMap { Int($0) }
         guard parts.count == 2 || parts.count == 3,
@@ -53,7 +59,7 @@ enum ShuttleDisplayLogic {
               (0 ... 59).contains(numbers[1]),
               numbers.count == 2 || (0 ... 59).contains(numbers[2])
         else { return nil }
-        return (numbers[0], numbers[1])
+        return ClockTime(hour: numbers[0], minute: numbers[1], second: numbers.count == 3 ? numbers[2] : 0)
     }
 
     static func serviceMinutes(time: String) -> Int? {

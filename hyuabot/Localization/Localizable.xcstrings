@@ -9435,6 +9435,36 @@
         }
       }
     },
+    "inquiry.send.failed" : {
+      "comment" : "Toast shown when sending an inquiry message fails; the draft is kept.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't send your message. Please try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを送信できませんでした。もう一度送信してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지를 보내지 못했습니다. 다시 보내 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息发送失败，请重试。"
+          }
+        }
+      }
+    },
     "inquiry.shuttleLost.call" : {
       "localizations" : {
         "en" : {
@@ -13054,6 +13084,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剩余 %1$d 座 · 共 %2$d 座"
+          }
+        }
+      }
+    },
+    "reading_room.bell.failed" : {
+      "comment" : "Toast shown when subscribing or unsubscribing a reading room seat alert fails.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't update the seat alert. Please try again later."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "座席通知を変更できませんでした。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좌석 알림을 변경하지 못했습니다. 잠시 후 다시 시도해 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更改座位提醒，请稍后重试。"
+          }
+        }
+      }
+    },
+    "reading_room.bell.permission_denied" : {
+      "comment" : "Toast shown when a reading room seat alert is turned on without notification permission.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications are off, so seat alerts cannot be delivered. Allow notifications in Settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知がオフのため座席通知を受け取れません。設定で通知を許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림이 꺼져 있어 좌석 알림을 받을 수 없습니다. 설정에서 알림을 허용해 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知已关闭，无法接收座位提醒。请在设置中允许通知。"
           }
         }
       }

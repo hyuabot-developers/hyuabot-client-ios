@@ -132,6 +132,7 @@ final class CafeteriaWeekStripView: UIView, UIGestureRecognizerDelegate {
     private func dayAccessibilityLabel(_ day: CafeteriaWeekDay) -> String {
         let formatter = DateFormatter()
         formatter.locale = .current
+        formatter.timeZone = CafeteriaDisplayLogic.seoulCalendar.timeZone
         formatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "MMMMdE", options: 0, locale: .current)
         let label = formatter.string(from: day.date)
         return day.isToday ? String(format: String(localized: "cafeteria.day.today.a11y.format"), label) : label

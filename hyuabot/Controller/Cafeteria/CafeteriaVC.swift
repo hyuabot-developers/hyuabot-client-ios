@@ -19,9 +19,10 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     private var didReceiveExternalMealSelection = false
     private var today: Foundation.Date {
         #if DEBUG
-            return Calendar.current.startOfDay(for: CafeteriaDebugFixture.activeMode == nil ? .now : CafeteriaDebugFixture.now)
+            let now = CafeteriaDebugFixture.activeMode == nil ? Foundation.Date.now : CafeteriaDebugFixture.now
+            return CafeteriaDisplayLogic.seoulCalendar.startOfDay(for: now)
         #else
-            return Calendar.current.startOfDay(for: .now)
+            return CafeteriaDisplayLogic.seoulCalendar.startOfDay(for: .now)
         #endif
     }
 
@@ -44,6 +45,9 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     private let duoColumn = DuoSecondaryColumnView(spacing: HYUMetrics.Layout.cardGap)
     private var splitWide = false
     private let emptyCard = CafeteriaEmptyCardView()
+    private let errorStateView = StateView(sourceScreen: .cafeteria)
+    private var loadFailed = false
+    private var loadedDate: String?
     private let footnote = UILabel()
     private let footnoteContainer = UIView()
     private let bottomFade = CafeteriaBottomFadeView()
@@ -121,6 +125,8 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         cardsStack.spacing = HYUMetrics.Layout.cardGap
         skeletonList.isHidden = true
         emptyCard.isHidden = true
+        errorStateView.isHidden = true
+        errorStateView.apply(.error(onRetry: { [weak self] in self?.retryLoad() }))
         footnote.numberOfLines = 0
         footnote.attributedText = SettingsStyle.attributedText(
             String(localized: "cafeteria.footnote"), font: SettingsStyle.font(12),
@@ -128,7 +134,8 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         )
         footnoteContainer.addSubview(footnote)
         footnote.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)) }
-        [headerBar, weekStrip, mealSegment, skeletonList, cardsStack, emptyCard, footnoteContainer].forEach(contentStack.addArrangedSubview)
+        [headerBar, weekStrip, mealSegment, skeletonList, cardsStack, emptyCard, errorStateView, footnoteContainer]
+            .forEach(contentStack.addArrangedSubview)
         contentStack.setCustomSpacing(HYUMetrics.Layout.titleToControl, after: headerBar)
         contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: weekStrip)
         contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: mealSegment)
@@ -177,15 +184,22 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 }
             #endif
             CafeteriaData.shared.isLoading.accept(true)
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            let date = formatter.string(from: feedDate)
+            // Seoul date with a fixed POSIX/ISO calendar so device locale and time zone cannot shift it.
+            let date = feedDate.toLocalDateString()
             fetchTask?.cancel()
             fetchTask = Task {
                 let response = try? await Network.shared.client.fetch(query: CafeteriaPageQuery(date: date, campusID: Int32(campusID)))
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    self.sources = response?.data?.cafeteria.map(CafeteriaSource.init) ?? []
+                    if let data = response?.data {
+                        self.sources = data.cafeteria.map(CafeteriaSource.init)
+                        self.loadedDate = date
+                        self.loadFailed = false
+                    } else if self.loadedDate != date {
+                        // Another day's menus must not stay on screen, so a failed load of a new day shows the error.
+                        self.sources = []
+                        self.loadFailed = true
+                    }
                     CafeteriaData.shared.isLoading.accept(false)
                     self.isLoading = false
                     self.render()
@@ -202,7 +216,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     // swiftlint:disable:next function_body_length
     private func render() {
         let selectedDate = CafeteriaData.shared.feedDate.value
-        let isToday = Calendar.current.isDate(selectedDate, inSameDayAs: today)
+        let isToday = CafeteriaDisplayLogic.seoulCalendar.isDate(selectedDate, inSameDayAs: today)
         let cards = CafeteriaDisplayLogic.cards(from: sources, meal: selectedMeal, showsStatus: isToday, now: now)
         let campusID = UserDefaults.standard.integer(forKey: "campusID") == 0 ? 2 : UserDefaults.standard.integer(forKey: "campusID")
         headerBar.configure(
@@ -240,7 +254,9 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         skeletonList.isHidden = !isLoading
         skeletonList.setAnimating(isLoading)
         cardsStack.isHidden = isLoading || cards.isEmpty
-        emptyCard.isHidden = isLoading || !cards.isEmpty
+        let showsError = !isLoading && loadFailed
+        emptyCard.isHidden = isLoading || showsError || !cards.isEmpty
+        errorStateView.isHidden = !showsError
         footnoteContainer.isHidden = isLoading || cards.isEmpty
         cardsStack.arrangedSubviews.forEach { cardsStack.removeArrangedSubview($0); $0.removeFromSuperview() }
         duoColumn.stack.arrangedSubviews.forEach { duoColumn.stack.removeArrangedSubview($0); $0.removeFromSuperview() }
@@ -264,35 +280,10 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                     leftWeight += weight
                 }
             }
-        } else if !isLoading {
+        } else if !isLoading, !showsError {
             configureEmpty(date: selectedDate, isToday: isToday)
         }
         presentPendingInfoCoachMarkIfPossible()
-    }
-
-    private func configureEmpty(date: Foundation.Date, isToday: Bool) {
-        let counts = CafeteriaDisplayLogic.counts(from: sources)
-        let state = CafeteriaDisplayLogic.emptyState(selected: selectedMeal, counts: counts) ?? .noMenusForDay
-        switch state {
-        case .noMenusForDay:
-            emptyCard.configure(
-                title: String(localized: "cafeteria.empty.day.title"),
-                message: String(format: String(localized: "cafeteria.empty.day.message.format"), formatted(date, template: "MMMMdE")),
-                actionTitle: String(localized: "cafeteria.empty.day.action")
-            )
-            emptyCard.onAction = { [weak self] in
-                guard let next = Calendar.current.date(byAdding: .day, value: 1, to: date) else { return }
-                AnalyticsManager.logSelect(.cafeteriaNextDate, type: .dateControl)
-                CafeteriaData.shared.feedDate.accept(next)
-            }
-        case let .noMenusForMeal(alternative):
-            emptyCard.configure(
-                title: String(format: String(localized: "cafeteria.empty.meal.title.format"), selectedMeal.title),
-                message: String(format: String(localized: "cafeteria.empty.meal.message.format"), selectedMeal.title),
-                actionTitle: String(format: String(localized: "cafeteria.empty.meal.action.format"), alternative.title)
-            )
-            emptyCard.onAction = { [weak self] in self?.selectedMeal = alternative; self?.render() }
-        }
     }
 
     private func openCafeteriaInfoVC(cafeteriaID: Int) {
@@ -328,7 +319,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         let selection = CafeteriaData.automaticMealSelection(at: now)
         selectedMeal = CafeteriaMeal(rawValue: selection.mealIndex) ?? .breakfast
         let current = CafeteriaData.shared.feedDate.value
-        if !Calendar.current.isDate(current, inSameDayAs: selection.date) {
+        if !CafeteriaDisplayLogic.seoulCalendar.isDate(current, inSameDayAs: selection.date) {
             CafeteriaData.shared.feedDate.accept(selection.date)
         } else {
             render()
@@ -346,7 +337,7 @@ extension CafeteriaVC {
     private func shiftWeek(_ direction: Int) {
         AnalyticsManager.logSelect(direction < 0 ? .cafeteriaPreviousDate : .cafeteriaNextDate, type: .dateControl)
         let current = CafeteriaData.shared.feedDate.value
-        guard let date = Calendar.current.date(byAdding: .day, value: direction * 7, to: current) else { return }
+        guard let date = CafeteriaDisplayLogic.seoulCalendar.date(byAdding: .day, value: direction * 7, to: current) else { return }
         lastWeekShift = direction
         selectedMeal = CafeteriaMeal(rawValue: CafeteriaData.automaticMealSelection(at: now).mealIndex) ?? .breakfast
         CafeteriaData.shared.feedDate.accept(date)
@@ -355,7 +346,7 @@ extension CafeteriaVC {
     private func selectToday() {
         AnalyticsManager.logSelect(.cafeteriaDateChanged, type: .dateControl)
         let current = CafeteriaData.shared.feedDate.value
-        if !Calendar.current.isDate(current, equalTo: today, toGranularity: .weekOfYear) {
+        if !CafeteriaDisplayLogic.seoulCalendar.isDate(current, equalTo: today, toGranularity: .weekOfYear) {
             lastWeekShift = current > today ? -1 : 1
         }
         selectedMeal = CafeteriaMeal(rawValue: CafeteriaData.automaticMealSelection(at: now).mealIndex) ?? .breakfast
@@ -389,6 +380,7 @@ extension CafeteriaVC {
     private func formatted(_ date: Foundation.Date, template: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = .current
+        formatter.timeZone = CafeteriaDisplayLogic.seoulCalendar.timeZone
         formatter.dateFormat = DateFormatter.dateFormat(fromTemplate: template, options: 0, locale: .current)
         return formatter.string(from: date)
     }
@@ -432,5 +424,37 @@ extension CafeteriaVC {
                 message: String(localized: "coach.cafeteria.header.info.message")
             )
         ])
+    }
+}
+
+extension CafeteriaVC {
+    private func retryLoad() {
+        loadFailed = false
+        CafeteriaData.shared.feedDate.accept(CafeteriaData.shared.feedDate.value)
+    }
+
+    private func configureEmpty(date: Foundation.Date, isToday: Bool) {
+        let counts = CafeteriaDisplayLogic.counts(from: sources)
+        let state = CafeteriaDisplayLogic.emptyState(selected: selectedMeal, counts: counts) ?? .noMenusForDay
+        switch state {
+        case .noMenusForDay:
+            emptyCard.configure(
+                title: String(localized: "cafeteria.empty.day.title"),
+                message: String(format: String(localized: "cafeteria.empty.day.message.format"), formatted(date, template: "MMMMdE")),
+                actionTitle: String(localized: "cafeteria.empty.day.action")
+            )
+            emptyCard.onAction = { [weak self] in
+                guard let next = CafeteriaDisplayLogic.seoulCalendar.date(byAdding: .day, value: 1, to: date) else { return }
+                AnalyticsManager.logSelect(.cafeteriaNextDate, type: .dateControl)
+                CafeteriaData.shared.feedDate.accept(next)
+            }
+        case let .noMenusForMeal(alternative):
+            emptyCard.configure(
+                title: String(format: String(localized: "cafeteria.empty.meal.title.format"), selectedMeal.title),
+                message: String(format: String(localized: "cafeteria.empty.meal.message.format"), selectedMeal.title),
+                actionTitle: String(format: String(localized: "cafeteria.empty.meal.action.format"), alternative.title)
+            )
+            emptyCard.onAction = { [weak self] in self?.selectedMeal = alternative; self?.render() }
+        }
     }
 }

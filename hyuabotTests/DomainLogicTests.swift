@@ -223,6 +223,14 @@ final class DomainLogicTests: XCTestCase {
         XCTAssertNil(MapSearchLogic.guideURL(forBuildingNamed: "별관", in: [(name: "본관", url: "https://example.com/a")]))
         XCTAssertNil(MapSearchLogic.guideURL(forBuildingNamed: "본관", in: [(name: "본관", url: nil)]))
         XCTAssertNil(MapSearchLogic.guideURL(forBuildingNamed: "본관", in: [(name: "본관", url: "  ")]))
+        XCTAssertEqual(
+            MapSearchLogic.guideURL(forBuildingNamed: "본관", in: [(name: "본관", url: " www.hanyang.ac.kr/a ")])?.absoluteString,
+            "https://www.hanyang.ac.kr/a"
+        )
+        XCTAssertEqual(
+            MapSearchLogic.guideURL(forBuildingNamed: "본관", in: [(name: "본관", url: "http://example.com")])?.absoluteString,
+            "http://example.com"
+        )
         XCTAssertTrue(MapSearchLogic.roomNumberText("304").contains("304"))
     }
 

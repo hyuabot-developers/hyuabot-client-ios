@@ -150,6 +150,9 @@ enum SettingsLogic {
 }
 
 enum MapSearchLogic {
+    /// Pause after the last keystroke before a search request is sent.
+    static let searchDebounceMilliseconds = 300
+
     static let skeletonRowCount = 4
 
     static func isSearchResultVisible(keyword: String) -> Bool {
@@ -186,8 +189,10 @@ enum MapSearchLogic {
 
     static func guideURL(forBuildingNamed name: String, in buildings: [(name: String, url: String?)]) -> URL? {
         for building in buildings where building.name == name {
-            guard let rawURL = building.url?.trimmingCharacters(in: .whitespacesAndNewlines), !rawURL.isEmpty,
-                  let url = URL(string: rawURL) else { continue }
+            guard let rawURL = building.url?.trimmingCharacters(in: .whitespacesAndNewlines), !rawURL.isEmpty else { continue }
+            // Some guide links are stored without a scheme ("www.hanyang.ac.kr"), which UIApplication cannot open.
+            let hasScheme = rawURL.lowercased().hasPrefix("http://") || rawURL.lowercased().hasPrefix("https://")
+            guard let url = URL(string: hasScheme ? rawURL : "https://\(rawURL)") else { continue }
             return url
         }
         return nil

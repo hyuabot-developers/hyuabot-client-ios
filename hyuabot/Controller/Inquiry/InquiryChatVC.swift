@@ -15,6 +15,7 @@ final class InquiryChatVC: UIViewController, SettingsStyledScreen {
     private var hasLoaded = false
     private var loadFailed = false
     private var selectedQuickReply: InquiryQuickReply?
+    private var isSending = false
     private var renderedContent: InquiryConversationContent?
     private var pollingTimer: Timer?
     private var streamTask: Task<Void, Never>?
@@ -155,7 +156,8 @@ final class InquiryChatVC: UIViewController, SettingsStyledScreen {
         loadFailed = false
         thread = resolved
         preparePushNotifications()
-        await refreshMessages(scrollToBottom: true)
+        // Opening the thread reads every operator message already in it.
+        await refreshMessages(scrollToBottom: true, markRead: true)
         guard InquiryStreamPolicy.shouldStartStream(
             isVisible: isScreenVisible,
             hasThread: true,
@@ -171,7 +173,8 @@ final class InquiryChatVC: UIViewController, SettingsStyledScreen {
             isStreamRunning: streamTask != nil
         ), let threadId = thread?.id else { return }
         Task { [weak self] in
-            await self?.refreshMessages(scrollToBottom: false)
+            // Returning to the thread shows the operator messages, so they count as read.
+            await self?.refreshMessages(scrollToBottom: false, markRead: true)
         }
         startStream(threadId: threadId)
     }
@@ -244,20 +247,22 @@ final class InquiryChatVC: UIViewController, SettingsStyledScreen {
     }
 
     @MainActor
-    private func refreshMessages(scrollToBottom: Bool) async {
+    private func refreshMessages(scrollToBottom: Bool, markRead: Bool = false) async {
         guard let thread else { return }
         let fetched = await InquiryService.shared.messages(threadId: thread.id, after: nil)
-        apply(fetched, scrollToBottom: scrollToBottom, threadId: thread.id)
+        apply(fetched, scrollToBottom: scrollToBottom, markRead: markRead, threadId: thread.id)
     }
 
     @MainActor
-    private func apply(_ fetched: [InquiryMessageDTO], scrollToBottom: Bool, threadId: String) {
+    private func apply(_ fetched: [InquiryMessageDTO], scrollToBottom: Bool, markRead: Bool, threadId: String) {
+        // A failed fetch comes back empty, so it must not wipe a conversation already on screen.
+        guard InquiryChatModel.shouldReplace(current: messages, with: fetched) else { return }
         let maxAdminId = fetched.filter { $0.senderType == "ADMIN" }.map(\.id).max() ?? 0
         let hasNewAdmin = maxAdminId > lastAdminMessageId
         lastAdminMessageId = max(lastAdminMessageId, maxAdminId)
         messages = fetched
         render(scrollToBottom: scrollToBottom || hasNewAdmin)
-        if hasNewAdmin {
+        if markRead || hasNewAdmin {
             Task { await InquiryService.shared.markRead(threadId: threadId) }
         }
     }
@@ -294,11 +299,23 @@ final class InquiryChatVC: UIViewController, SettingsStyledScreen {
     }
 
     private func handleSend(_ text: String) {
-        guard !text.isEmpty, let thread else { return }
-        composerView.clearDraft()
+        guard !text.isEmpty, !isSending, let thread else { return }
+        isSending = true
+        composerView.setSending(true)
         Task { [weak self] in
+            let sent = await InquiryService.shared.send(threadId: thread.id, body: text)
             guard let self else { return }
-            _ = await InquiryService.shared.send(threadId: thread.id, body: text)
+            isSending = false
+            composerView.setSending(false)
+            guard sent != nil else {
+                // Keep the draft so the message is not lost; tapping send again resends it.
+                showToastMessage(
+                    image: UIImage(systemName: "exclamationmark.triangle.fill"),
+                    message: String(localized: "inquiry.send.failed")
+                )
+                return
+            }
+            composerView.clearDraft(ifMatching: text)
             await refreshMessages(scrollToBottom: true)
         }
     }
