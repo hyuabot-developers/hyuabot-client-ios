@@ -7,6 +7,7 @@ import Api
 import FirebaseMessaging
 import SnapKit
 import UIKit
+import UserNotifications
 
 class ReadingRoomCellView: UITableViewCell {
     static let reuseIdentifier = "ReadingRoomCellView"
@@ -16,6 +17,8 @@ class ReadingRoomCellView: UITableViewCell {
     private var occupiedRatio: CGFloat = 0
     private var showSubscribeToastMessage: (@MainActor @Sendable (String) -> Void)?
     private var showUnsubscribeToastMessage: (@MainActor @Sendable (String) -> Void)?
+    private var showFailureMessage: (@MainActor @Sendable (String) -> Void)?
+    private var isUpdatingSubscription = false
 
     private let cardView = UIView()
     private let separator = UIView()
@@ -175,11 +178,16 @@ class ReadingRoomCellView: UITableViewCell {
         isFirst: Bool,
         isLast: Bool,
         showSubscribeToastMessage: @escaping @MainActor @Sendable (String) -> Void,
-        showUnsubscribeToastMessage: @escaping @MainActor @Sendable (String) -> Void
+        showUnsubscribeToastMessage: @escaping @MainActor @Sendable (String) -> Void,
+        showFailureMessage: (@MainActor @Sendable (String) -> Void)? = nil
     ) {
+        if self.item?.seq != item.seq {
+            isUpdatingSubscription = false
+        }
         self.item = item
         self.showSubscribeToastMessage = showSubscribeToastMessage
         self.showUnsubscribeToastMessage = showUnsubscribeToastMessage
+        self.showFailureMessage = showFailureMessage
         fullName = String(localized: ReadingRoomDisplayLogic.localizationKey(for: item.seq))
         let displayName = ReadingRoomDisplayLogic.splitDisplayName(fullName)
         let level = ReadingRoomDisplayLogic.occupancyLevel(available: item.seats.available, active: item.seats.active)
@@ -252,30 +260,72 @@ class ReadingRoomCellView: UITableViewCell {
     @objc
     func alarmButtonTapped() {
         AnalyticsManager.logSelect(.readingRoomAlarmToggle, type: .toggle)
-        guard let item,
-              let showSubscribeToastMessage,
-              let showUnsubscribeToastMessage else { return }
-        let roomName = fullName
+        guard let item, !isUpdatingSubscription else { return }
         let itemKey = "reading_room_\(item.seq)"
-        let notifiedRooms = UserDefaults.standard.stringArray(forKey: "readingRoomNotificationArray") ?? []
-        if notifiedRooms.contains(itemKey) {
-            UserDefaults.standard.set(notifiedRooms.filter { $0 != itemKey }, forKey: "readingRoomNotificationArray")
-            Messaging.messaging().unsubscribe(fromTopic: itemKey) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    showUnsubscribeToastMessage(roomName)
-                }
-            }
-            updateBell(isOn: false)
+        let isSubscribed = (UserDefaults.standard.stringArray(forKey: Self.subscriptionsKey) ?? []).contains(itemKey)
+        isUpdatingSubscription = true
+        if isSubscribed {
+            unsubscribe(seq: item.seq, roomName: fullName, itemKey: itemKey)
         } else {
-            UserDefaults.standard.set(notifiedRooms + [itemKey], forKey: "readingRoomNotificationArray")
-            Messaging.messaging().subscribe(toTopic: itemKey) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    showSubscribeToastMessage(roomName)
+            subscribe(seq: item.seq, roomName: fullName, itemKey: itemKey)
+        }
+    }
+
+    private static let subscriptionsKey = "readingRoomNotificationArray"
+
+    /// The bell is saved as on only after notifications are allowed and the FCM topic
+    /// subscription succeeds; otherwise the user sees why it did not turn on.
+    private func subscribe(seq: Int, roomName: String, itemKey: String) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            Task { @MainActor [weak self] in
+                guard granted else {
+                    self?.finishSubscriptionUpdate(seq: seq, failure: String(localized: "reading_room.bell.permission_denied"))
+                    return
+                }
+                UIApplication.shared.registerForRemoteNotifications()
+                Messaging.messaging().subscribe(toTopic: itemKey) { error in
+                    Task { @MainActor [weak self] in
+                        guard error == nil else {
+                            self?.finishSubscriptionUpdate(seq: seq, failure: String(localized: "reading_room.bell.failed"))
+                            return
+                        }
+                        Self.setSubscribed(itemKey, true)
+                        self?.finishSubscriptionUpdate(seq: seq, failure: nil)
+                        self?.showSubscribeToastMessage?(roomName)
+                    }
                 }
             }
-            updateBell(isOn: true)
+        }
+    }
+
+    private func unsubscribe(seq: Int, roomName: String, itemKey: String) {
+        Messaging.messaging().unsubscribe(fromTopic: itemKey) { error in
+            Task { @MainActor [weak self] in
+                guard error == nil else {
+                    self?.finishSubscriptionUpdate(seq: seq, failure: String(localized: "reading_room.bell.failed"))
+                    return
+                }
+                Self.setSubscribed(itemKey, false)
+                self?.finishSubscriptionUpdate(seq: seq, failure: nil)
+                self?.showUnsubscribeToastMessage?(roomName)
+            }
+        }
+    }
+
+    private static func setSubscribed(_ itemKey: String, _ subscribed: Bool) {
+        let rooms = UserDefaults.standard.stringArray(forKey: subscriptionsKey) ?? []
+        let updated = subscribed ? (rooms.contains(itemKey) ? rooms : rooms + [itemKey]) : rooms.filter { $0 != itemKey }
+        UserDefaults.standard.set(updated, forKey: subscriptionsKey)
+    }
+
+    private func finishSubscriptionUpdate(seq: Int, failure: String?) {
+        // The cell may have been reused for another room while the request was in flight.
+        guard item?.seq == seq else { return }
+        isUpdatingSubscription = false
+        let key = "reading_room_\(seq)"
+        updateBell(isOn: (UserDefaults.standard.stringArray(forKey: Self.subscriptionsKey) ?? []).contains(key))
+        if let failure {
+            showFailureMessage?(failure)
         }
     }
 }

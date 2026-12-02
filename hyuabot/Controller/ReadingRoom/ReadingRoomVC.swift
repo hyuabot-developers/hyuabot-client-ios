@@ -286,6 +286,9 @@ extension ReadingRoomVC: UITableViewDelegate, UITableViewDataSource {
                     name
                 )
                 SettingsToastView.show(message: message, in: self.toastContainer, icon: .bell)
+            },
+            showFailureMessage: { [weak self] message in
+                self?.showToastMessage(image: UIImage(systemName: "exclamationmark.triangle.fill"), message: message)
             }
         )
         return cell

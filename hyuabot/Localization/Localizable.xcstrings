@@ -13088,6 +13088,66 @@
         }
       }
     },
+    "reading_room.bell.failed" : {
+      "comment" : "Toast shown when subscribing or unsubscribing a reading room seat alert fails.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't update the seat alert. Please try again later."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "座席通知を変更できませんでした。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좌석 알림을 변경하지 못했습니다. 잠시 후 다시 시도해 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更改座位提醒，请稍后重试。"
+          }
+        }
+      }
+    },
+    "reading_room.bell.permission_denied" : {
+      "comment" : "Toast shown when a reading room seat alert is turned on without notification permission.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications are off, so seat alerts cannot be delivered. Allow notifications in Settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知がオフのため座席通知を受け取れません。設定で通知を許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림이 꺼져 있어 좌석 알림을 받을 수 없습니다. 설정에서 알림을 허용해 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知已关闭，无法接收座位提醒。请在设置中允许通知。"
+          }
+        }
+      }
+    },
     "reading_room.full_seat_format" : {
       "extractionState" : "stale",
       "localizations" : {
