@@ -216,8 +216,13 @@ final class BusComponentTests: XCTestCase {
         card.configure(BusSectionContent(routeNames: [], stopName: "", rows: [], isLoading: true))
         card.setNeedsLayout()
         card.layoutIfNeeded()
-        let size = card.systemLayoutSizeFitting(CGSize(width: 343, height: UIView.layoutFittingCompressedSize.height))
-        XCTAssertEqual(size.height, 48 + 3 * 64 + 44, accuracy: 1)
+        let size = card.systemLayoutSizeFitting(
+            CGSize(width: 343, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        XCTAssertEqual(size.height, BusSectionCardView.headerMinHeight + 3 * 64 + 44, accuracy: 1)
+        XCTAssertEqual(BusSectionCardView.headerMinHeight, 56)
     }
 
     func testRowsShowRouteNumbersAsTextOnEveryTab() {
@@ -383,6 +388,27 @@ extension BusComponentTests {
 }
 
 extension BusComponentTests {
+    @MainActor
+    func testHeaderShowsDirectionAndEmptyRowHasNoIcon() throws {
+        let card = BusSectionCardView()
+        card.configure(BusSectionContent(
+            routeNames: ["62"], stopName: "Stop", rows: [], isLoading: false, direction: "Ansan"
+        ))
+        card.frame = CGRect(x: 0, y: 0, width: 375, height: 300)
+        card.layoutIfNeeded()
+        let direction = try XCTUnwrap(descendants(of: card).first { $0.accessibilityIdentifier == "bus.section.direction" } as? UILabel)
+        XCTAssertFalse(direction.isHidden)
+        XCTAssertEqual(direction.attributedText?.string, String(format: String(localized: "bus.realtime.direction.%@"), "Ansan"))
+        XCTAssertEqual(card.stopInfoButton.tintColor, SettingsStyle.Color.link)
+        let empty = try XCTUnwrap(descendants(of: card).first { $0.accessibilityIdentifier == "bus.section.empty" })
+        XCTAssertFalse(descendants(of: empty).contains { $0 is UIImageView })
+        XCTAssertGreaterThanOrEqual(empty.bounds.height, 88)
+        XCTAssertFalse(descendants(of: card.timetableButton).contains { $0 is UIImageView })
+        XCTAssertEqual(BusRealtimeSections.directionName(for: BusRealtimeSectionSpec(
+            stopID: 216_000_690, routes: [], routeNames: [], stopName: ""
+        )), String(localized: "bus.realtime.direction.ansan"))
+    }
+
     @MainActor
     func testEveryRowHasAnInsetDividerAndRouteText() {
         let card = BusSectionCardView()

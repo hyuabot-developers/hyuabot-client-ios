@@ -860,7 +860,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No buses arriving soon"
+            "value" : "No buses are due"
           }
         },
         "ja" : {
@@ -878,7 +878,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂无公交即将到达"
+            "value" : "暂无即将到达的巴士"
           }
         }
       }
@@ -895,19 +895,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "始発時刻は時刻表をご確認ください"
+            "value" : "始発は時刻表で確認してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "첫차 시간은 시간표에서 확인하세요"
+            "value" : "첫차 시간은 시간표에서 확인해 주세요"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首班车时间请查看时刻表"
+            "value" : "首班车时间请在时刻表中查看"
           }
         }
       }
@@ -1118,13 +1118,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Departure Log"
+            "value" : "Departure log"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "到着記録"
+            "value" : "出発記録"
           }
         },
         "ko" : {
@@ -1136,7 +1136,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "到站记录"
+            "value" : "发车记录"
           }
         }
       }
@@ -1146,7 +1146,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entire Timetable"
+            "value" : "Full timetable"
           }
         },
         "ja" : {
@@ -24830,7 +24830,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@"
+            "value" : "%@:00"
           }
         },
         "ja" : {
@@ -24848,7 +24848,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@点"
+            "value" : "%@时"
           }
         }
       }
@@ -27237,6 +27237,151 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按时刻表"
+          }
+        }
+      }
+    },
+    "bus.realtime.direction.%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@方面"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 방면"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往%@方向"
+          }
+        }
+      }
+    },
+    "bus.realtime.direction.jungang" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jungang Stn."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中央駅"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중앙역"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中央站"
+          }
+        }
+      }
+    },
+    "bus.realtime.direction.hanyangdae_station" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hanyang Univ. Stn."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "漢大前駅"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한대앞역"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "汉大前站"
+          }
+        }
+      }
+    },
+    "bus.realtime.direction.jungang_terminal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jungang Stn. / Intercity Terminal"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中央駅・市外バスターミナル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중앙역·시외버스터미널"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中央站·长途汽车站"
+          }
+        }
+      }
+    },
+    "bus.realtime.direction.ansan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansan"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安山"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "안산"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安山"
           }
         }
       }

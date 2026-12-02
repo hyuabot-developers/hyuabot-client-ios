@@ -182,7 +182,8 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
                 rows: isLoading ? [] : Array((BusRealtimeData.shared.busRealtimeSectionItems.value[spec] ?? [])
                     .compactMap { $0.rowModel(showSecondary: showSecondary) }
                     .prefix(BusRealtimeSections.rowLimit(for: selectedTab))),
-                isLoading: isLoading
+                isLoading: isLoading,
+                direction: BusRealtimeSections.directionName(for: spec)
             )
         }
         contentView.render(tab: selectedTab, specs: specs, contents: contents)
