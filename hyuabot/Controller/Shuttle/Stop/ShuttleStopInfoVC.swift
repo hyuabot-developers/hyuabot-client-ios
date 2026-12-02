@@ -137,16 +137,13 @@ class ShuttleStopInfoVC: UIViewController {
         } else {
             "dormitory_o"
         }
-        let dateFormatter = DateFormatter().then {
-            $0.dateFormat = "yyyy-MM-dd"
-        }
         ShuttleTimetableData.shared.isLoading.accept(true)
         Task {
             var stop: ShuttleStopDialogQuery.Data.Shuttle.Stop?
             var merged: [StopTimetableDestination] = []
             for date in Self.sampleDates() {
                 let response = try? await Network.shared.client.fetch(query: ShuttleStopDialogQuery(
-                    date: dateFormatter.string(from: date),
+                    date: ShuttleDisplayLogic.timetableQueryDateString(date),
                     stopID: stopID
                 ))
                 guard let fetched = response?.data?.shuttle.stops.first else { continue }
@@ -159,7 +156,7 @@ class ShuttleStopInfoVC: UIViewController {
 
     /// The API only returns the schedule of the requested day, so sample one weekday and one weekend day.
     private static func sampleDates() -> [Foundation.Date] {
-        let calendar = Calendar.current
+        let calendar = BusDisplayLogic.serviceCalendar
         let today = Foundation.Date.now
         var weekday: Foundation.Date?
         var weekend: Foundation.Date?
@@ -226,9 +223,8 @@ class ShuttleStopInfoVC: UIViewController {
     }
 
     private func spanText(_ entries: [StopTimetableEntry]) -> String {
-        let times = entries.map(\.time).sorted()
-        guard let first = times.first, let last = times.last else { return "—" }
-        return "\(first.substring(from: 0, to: 4)) – \(last.substring(from: 0, to: 4))"
+        guard let span = ShuttleDisplayLogic.serviceSpan(times: entries.map(\.time)) else { return "—" }
+        return "\(span.first) – \(span.last)"
     }
 
     private func makeRow(title: String, weekday: String, weekend: String) -> UIView {

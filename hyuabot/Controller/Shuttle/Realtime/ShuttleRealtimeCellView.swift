@@ -266,7 +266,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
     }
 
     func setUITimeLabel(time: LocalTime) {
-        guard let date = time.toLocalTimeOrNil() else {
+        guard let date = ShuttleDisplayLogic.departureDate(time: time, now: .now) else {
             departureDate = nil
             primaryLabel.text = nil
             trailingLabel.text = String(localized: "shuttle.time.remaining.0")

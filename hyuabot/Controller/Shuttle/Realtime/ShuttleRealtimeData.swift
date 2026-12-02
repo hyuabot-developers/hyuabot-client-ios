@@ -103,6 +103,8 @@ class ShuttleRealtimeData {
     let isLoading = BehaviorRelay<Bool>(value: true)
     // Realtime Query
     let arrival = BehaviorRelay<[ShuttleRealtimePageQuery.Data.Shuttle.Stop]>(value: [])
+    /// The server marked the service day as a halt (`holiday.type == "halt"`): no stop has service.
+    let isHalted = BehaviorRelay<Bool>(value: false)
     let nextDayTimetable = BehaviorRelay<ShuttleNextDayTimetable?>(value: nil)
     let notices = BehaviorRelay<[ShuttleRealtimePageQuery.Data.Notice.Notice]>(value: [])
     let shuttleDormitoryData = BehaviorRelay<[ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order]>(value: [])

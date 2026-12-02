@@ -1023,7 +1023,7 @@ final class ShuttleTransferInfoView: UIView {
             .filter { $0.direction == direction }
             .filter(isEligible)
             .compactMap {
-                guard let arrivalDate = $0.time.toLocalTimeOrNil() else { return nil }
+                guard let arrivalDate = ShuttleDisplayLogic.upcomingDate(time: $0.time, now: now) else { return nil }
                 return SubwayTransferCandidate(
                     line: line,
                     terminalStationID: $0.terminal.stationID,
@@ -1226,9 +1226,8 @@ extension ShuttleTransferInfoView {
             return nil
         }
         return selectedShuttleStops
-            .first(where: { $0.stop == stopName })?
-            .time
-            .toLocalTimeOrNil()
+            .first(where: { $0.stop == stopName })
+            .flatMap { ShuttleDisplayLogic.upcomingDate(time: $0.time, now: .now) }
     }
 
     private var selectedTransferArrivalDate: Foundation.Date? {

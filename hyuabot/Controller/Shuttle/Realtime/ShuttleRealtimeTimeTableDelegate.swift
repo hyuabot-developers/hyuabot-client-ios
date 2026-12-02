@@ -34,7 +34,10 @@ class ShuttleRealtimeTimeTableDelegate: NSObject {
         let timetable = stops.first { $0.name == boardingStop }?.timetable
         let destinationKey = section.flatMap { ShuttleDisplayLogic.destinationKey(stopID: boardingStop, section: $0) }
         let times: [String]
-        if let destinationKey {
+        if ShuttleRealtimeData.shared.isHalted.value {
+            // A halt day has no service at all, so it reads as "not operating" rather than "ended".
+            times = []
+        } else if let destinationKey {
             times = timetable?.destination.first { $0.destination == destinationKey }?.entries.map(\.time) ?? []
         } else {
             times = timetable?.order.map(\.time) ?? []
@@ -60,7 +63,7 @@ class ShuttleRealtimeTimeTableDelegate: NSObject {
                 ? String(localized: "shuttle.realtime.empty.destination.campus")
                 : ShuttleDisplayLogic.stopShortName(destinationStop) ?? "",
             departureTimes: times,
-            isWeekend: calendar.isDateInWeekend(now),
+            isWeekend: calendar.isDateInWeekend(ShuttleDisplayLogic.serviceDate(now: now, calendar: calendar)),
             nextDayDepartureTimes: nextDay.departureTimes,
             isNextDayWeekend: nextDay.isWeekend
         )
