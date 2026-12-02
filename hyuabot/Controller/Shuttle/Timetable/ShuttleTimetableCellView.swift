@@ -75,15 +75,14 @@ class ShuttleTimetableCellView: UITableViewCell {
         item: ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order
     ) {
         resetChip()
-        switch option.start {
-        case "shuttle.stop.dormitory.out", "shuttle.stop.shuttlecock.out":
-            configureOutbound(option: option, item: item)
-        case "shuttle.stop.station":
-            configureStationDestination(option: option, item: item)
-        case "shuttle.stop.terminal", "shuttle.stop.jungang.station", "shuttle.stop.shuttlecock.in":
-            configureInbound(item: item)
-        default:
-            break
+        let route = ShuttleDisplayLogic.timetableRoute(start: option.start, end: option.end)
+        if let destinationKey = route.destinationKey {
+            setChip(ShuttleDisplayLogic.timetableChip(
+                stopID: route.stopID,
+                destinationKey: destinationKey,
+                routeTag: item.route.tag,
+                routeName: item.route.name
+            ))
         }
         let time = item.time.toLocalTimeOrNil().map {
             let components = Calendar.current.dateComponents([.hour, .minute], from: $0)
@@ -95,7 +94,6 @@ class ShuttleTimetableCellView: UITableViewCell {
             color: SettingsStyle.Color.text,
             lineHeight: 22
         )
-        let route = ShuttleDisplayLogic.timetableRoute(start: option.start, end: option.end)
         let arrivalText = ShuttleDisplayLogic.timetableArrivalText(
             destinationKey: route.destinationKey,
             boardingTime: item.time,
@@ -158,91 +156,21 @@ class ShuttleTimetableCellView: UITableViewCell {
         isAccessibilityElement = true
     }
 
-    private func configureOutbound(
-        option: ShuttleTimetableOptions,
-        item: ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order
-    ) {
-        if option.end == "shuttle.destination.shorten.station" {
-            configureOutboundStationRoute(item.route.tag)
-        } else if option.end == "shuttle.destination.shorten.terminal" {
-            configureTerminalRoute(item.route.tag)
-        } else if option.end == "shuttle.destination.shorten.jungang_station" {
-            setJungangStationType()
-        }
-    }
-
-    private func configureOutboundStationRoute(_ routeTag: String) {
-        if routeTag == "DH" || routeTag == "DJ" {
-            setChip(String(localized: "shuttle.type.direct"), kind: .direct)
-        } else if routeTag == "C" {
-            setCircularType()
-        }
-    }
-
-    private func configureTerminalRoute(_ routeTag: String) {
-        if routeTag == "DY" {
-            setChip(String(localized: "shuttle.type.direct"), kind: .direct)
-        } else if routeTag == "C" {
-            setCircularType()
-        }
-    }
-
-    private func configureStationDestination(
-        option: ShuttleTimetableOptions,
-        item: ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order
-    ) {
-        if option.end == "shuttle.destination.shorten.campus" {
-            configureCampusRoute(item.route.tag)
-        } else if option.end == "shuttle.destination.shorten.terminal" {
-            setCircularType()
-        } else if option.end == "shuttle.destination.shorten.jungang_station" {
-            setJungangStationType()
-        }
-    }
-
-    private func configureCampusRoute(_ routeTag: String) {
-        if routeTag == "DH" {
-            setChip(String(localized: "shuttle.type.direct"), kind: .direct)
-        } else if routeTag == "DJ" {
-            setJungangStationType()
-        } else if routeTag == "C" {
-            setCircularType()
-        }
-    }
-
-    private func configureInbound(
-        item: ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order
-    ) {
-        if item.route.name.hasSuffix("S") {
-            setChip(String(localized: "shuttle.type.shuttlecock"), kind: .terminal)
-        } else if item.route.name.hasSuffix("D") {
-            setChip(String(localized: "shuttle.type.dormitory"), kind: .fallback)
-        }
-    }
-
     private func resetChip() {
         chipText = nil
         chipView.isHidden = true
         setNextBadge(nil)
     }
 
-    private func setChip(_ text: String, kind: ShuttleDisplayLogic.RouteChipKind) {
-        chipText = text
+    private func setChip(_ chip: ShuttleDisplayLogic.RouteChip) {
+        chipText = chip.label.text
         chipView.isHidden = false
-        chipView.configure(text: text, fill: BusRouteBadgeView.shuttleFill(for: kind))
+        chipView.configure(text: chip.label.text, fill: BusRouteBadgeView.shuttleFill(for: chip.kind))
     }
 
     func setNextBadge(_ text: String?) {
         nextBadge.isHidden = text == nil
         nextBadge.text = text
-    }
-
-    private func setJungangStationType() {
-        setChip(String(localized: "shuttle.type.jungang_station"), kind: .jungang)
-    }
-
-    private func setCircularType() {
-        setChip(String(localized: "shuttle.type.circular"), kind: .circular)
     }
 }
 

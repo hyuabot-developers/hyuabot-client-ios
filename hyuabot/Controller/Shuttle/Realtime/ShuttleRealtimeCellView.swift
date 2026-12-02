@@ -7,9 +7,6 @@ import Api
 import RxSwift
 import UIKit
 
-// swiftlint:disable file_length
-
-// swiftlint:disable:next type_body_length
 class ShuttleRealtimeCellView: UITableViewCell {
     static let reuseIdentifier = "ShuttleRealtimeCellView"
     static let informationRowHeight: CGFloat = 56
@@ -17,7 +14,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
     private let cardBackground = UIView().then { $0.backgroundColor = SettingsStyle.Color.card }
     private let routeBadge = BusRouteBadgeView(size: .shuttle)
 
-    private let shuttleTypeLabel = UILabel().then { $0.isHidden = true }
+    private var chipText: String?
     private let primaryLabel = UILabel().then {
         $0.font = SettingsStyle.monospacedDigitFont(17, bold: true)
         $0.textColor = SettingsStyle.Color.text
@@ -224,15 +221,18 @@ class ShuttleRealtimeCellView: UITableViewCell {
         item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order,
         isBoardingAlarmActive: Bool = false
     ) {
-        shuttleTypeLabel.text = nil
-        shuttleAlertView.isHidden = true
+        shuttleAlertView.isHidden = stopID != .shuttlecockOut || item.route.tag != "DY"
         lastRunView.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
         itemByDestination = nil
         self.isBoardingAlarmActive = isBoardingAlarmActive
-        setTypeText(stopID: stopID, item: item)
         itemByOrder = item
         let stopKey = ShuttleDisplayLogic.stopKey(stopID)
-        applyRouteBadge(stopKey: stopKey, destinationKey: nil, routeTag: item.route.tag)
+        applyRouteChip(ShuttleDisplayLogic.realtimeChip(
+            stopID: stopKey,
+            destinationKey: nil,
+            routeTag: item.route.tag,
+            routeName: item.route.name
+        ))
         let stops = item.stops.map { ShuttleDisplayLogic.StopTime(stop: $0.stop, time: $0.time) }
         titleText = ShuttleDisplayLogic.orderRowText(boardingStopID: stopKey, boardingTime: item.time, stops: stops)
         arrivalText = nil
@@ -246,16 +246,19 @@ class ShuttleRealtimeCellView: UITableViewCell {
         item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry,
         isBoardingAlarmActive: Bool = false
     ) {
-        shuttleTypeLabel.text = nil
-        shuttleAlertView.isHidden = true
+        shuttleAlertView.isHidden = stopID != .shuttlecockOut || item.route.tag != "DY"
         lastRunView.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
         itemByOrder = nil
         self.isBoardingAlarmActive = isBoardingAlarmActive
-        setTypeText(stopID: stopID, indexPath: indexPath, item: item)
         itemByDestination = item
         let stopKey = ShuttleDisplayLogic.stopKey(stopID)
         let destinationKey = ShuttleDisplayLogic.destinationKey(stopID: stopKey, section: indexPath.section)
-        applyRouteBadge(stopKey: stopKey, destinationKey: destinationKey, routeTag: item.route.tag)
+        applyRouteChip(ShuttleDisplayLogic.realtimeChip(
+            stopID: stopKey,
+            destinationKey: destinationKey,
+            routeTag: item.route.tag,
+            routeName: item.route.name
+        ))
         let stops = item.stops.map { ShuttleDisplayLogic.StopTime(stop: $0.stop, time: $0.time) }
         titleText = destinationKey.flatMap {
             ShuttleDisplayLogic.destinationRowText(destinationKey: $0, boardingTime: item.time, stops: stops)
@@ -286,17 +289,10 @@ class ShuttleRealtimeCellView: UITableViewCell {
         updateAccessibilityLabel()
     }
 
-    private func applyRouteBadge(stopKey: String, destinationKey: String?, routeTag: String) {
-        let text = shuttleTypeLabel.text ?? ""
-        routeBadge.isHidden = text.isEmpty
-        routeBadge.configure(
-            text: text,
-            fill: BusRouteBadgeView.shuttleFill(for: ShuttleDisplayLogic.routeChipKind(
-                stopID: stopKey,
-                destinationKey: destinationKey,
-                routeTag: routeTag
-            ))
-        )
+    private func applyRouteChip(_ chip: ShuttleDisplayLogic.RouteChip) {
+        chipText = chip.label.text
+        routeBadge.isHidden = false
+        routeBadge.configure(text: chip.label.text, fill: BusRouteBadgeView.shuttleFill(for: chip.kind))
     }
 
     private func renderSubtitle() {
@@ -312,7 +308,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
     }
 
     private func updateAccessibilityLabel() {
-        var parts = [shuttleTypeLabel.text, titleText, trailingLabel.text].compactMap { $0 }.filter { !$0.isEmpty }
+        var parts = [chipText, titleText, trailingLabel.text].compactMap { $0 }.filter { !$0.isEmpty }
         if !subLabel.isHidden, let subtitle = subLabel.attributedText?.string {
             parts.append(subtitle)
         }
@@ -325,93 +321,6 @@ class ShuttleRealtimeCellView: UITableViewCell {
         leftStack.accessibilityLabel = parts.joined(separator: " ")
     }
 
-    private func setTypeText(stopID: ShuttleStopEnum, item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) {
-        switch stopID {
-        case .dormiotryOut, .shuttlecockOut:
-            setCampusDepartureTypeText(stopID: stopID, item: item)
-        case .station:
-            setStationDepartureTypeText(item: item)
-        case .terminal:
-            setTerminalTypeText(item: item)
-        case .jungangStation:
-            shuttleTypeLabel.text = String(localized: "shuttle_type_dormitory")
-        case .shuttlecockIn:
-            setShuttlecockArrivalTypeText(item: item)
-        default:
-            break
-        }
-    }
-
-    private func setCampusDepartureTypeText(
-        stopID: ShuttleStopEnum,
-        item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order
-    ) {
-        switch item.route.tag {
-        case "DH":
-            shuttleTypeLabel.text = String(localized: "shuttle_type_school_station")
-
-        case "DY":
-            shuttleTypeLabel.text = String(localized: "shuttle_type_school_terminal")
-
-            shuttleAlertView.isHidden = stopID != .shuttlecockOut
-
-        case "DJ":
-            shuttleTypeLabel.text = String(localized: "shuttle_type_school_jungang_station")
-
-        case "C":
-            shuttleTypeLabel.text = String(localized: "shuttle_type_school_circular")
-
-        default:
-            break
-        }
-    }
-
-    private func setStationDepartureTypeText(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) {
-        switch item.route.tag {
-        case "DH":
-            setStationDormitoryOrShuttlecockText(routeName: item.route.name)
-        case "DJ":
-            shuttleTypeLabel.text = String(localized: "shuttle_type_jungang_station")
-        case "C":
-            setStationCircularText(routeName: item.route.name)
-        default:
-            break
-        }
-    }
-
-    private func setStationDormitoryOrShuttlecockText(routeName: String) {
-        if routeName.hasSuffix("S") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_shuttlecock")
-
-        } else if routeName.hasSuffix("D") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_dormitory")
-        }
-    }
-
-    private func setStationCircularText(routeName: String) {
-        if routeName.hasSuffix("S") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_station_circular_shuttlecock")
-        } else if routeName.hasSuffix("D") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_station_circular_dormitory")
-        }
-    }
-
-    private func setTerminalTypeText(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) {
-        if item.route.name.hasSuffix("S") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_shuttlecock")
-        } else if item.route.name.hasSuffix("D") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_dormitory")
-        }
-    }
-
-    private func setShuttlecockArrivalTypeText(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) {
-        if item.route.name.hasSuffix("S") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_shuttlecock_finishing")
-        } else if item.route.name.hasSuffix("D") {
-            shuttleTypeLabel.text = String(localized: "shuttle_type_dormitory")
-        }
-    }
-
     func observeSubjects() {
         ShuttleRealtimeData.shared.showRemainingTime.subscribe(onNext: { [weak self] showRemainingTime in
             self?.showsRemainingTime = showRemainingTime
@@ -421,93 +330,6 @@ class ShuttleRealtimeCellView: UITableViewCell {
 }
 
 extension ShuttleRealtimeCellView {
-    private func setTypeText(
-        stopID: ShuttleStopEnum,
-        indexPath: IndexPath,
-        item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
-    ) {
-        if stopID == .dormiotryOut || stopID == .shuttlecockOut {
-            setCampusDepartureTypeText(section: indexPath.section, item: item)
-            shuttleAlertView.isHidden = stopID != .shuttlecockOut || item.route.tag != "DY"
-        } else if stopID == .station {
-            setStationDepartureTypeText(section: indexPath.section, item: item)
-        } else if stopID == .terminal || stopID == .jungangStation || stopID == .shuttlecockIn {
-            setCampusBoundTypeText(item: item)
-        }
-    }
-
-    private func setCampusDepartureTypeText(
-        section: Int,
-        item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
-    ) {
-        if section == 0 {
-            if item.route.tag == "DH" || item.route.tag == "DJ" {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.direct")
-
-            } else if item.route.tag == "C" {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.circular")
-            }
-        } else if section == 1 {
-            if item.route.tag == "DY" {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.direct")
-
-            } else if item.route.tag == "C" {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.circular")
-            }
-        } else if section == 2 {
-            shuttleTypeLabel.text = String(localized: "shuttle.type.jungang_station")
-        }
-    }
-
-    private func setStationDepartureTypeText(
-        section: Int,
-        item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
-    ) {
-        if section == 0 {
-            setStationCampusRouteTypeText(item: item)
-        } else if section == 1 {
-            setStationTerminalRouteTypeText(item: item)
-        } else if section == 2 {
-            shuttleTypeLabel.text = String(localized: "shuttle.type.jungang_station")
-        }
-    }
-
-    private func setStationCampusRouteTypeText(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry) {
-        if item.route.tag == "DH" {
-            if item.route.name.hasSuffix("D") {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.direct.dormitory")
-            } else if item.route.name.hasSuffix("S") {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.direct.shuttlecock")
-            }
-
-        } else if item.route.tag == "DJ" {
-            shuttleTypeLabel.text = String(localized: "shuttle.type.jungang_station")
-
-        } else if item.route.tag == "C" {
-            if item.route.name.hasSuffix("D") {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.circular.dormitory")
-            } else if item.route.name.hasSuffix("S") {
-                shuttleTypeLabel.text = String(localized: "shuttle.type.circular.shuttlecock")
-            }
-        }
-    }
-
-    private func setStationTerminalRouteTypeText(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry) {
-        if item.route.name.hasSuffix("D") {
-            shuttleTypeLabel.text = String(localized: "shuttle.type.circular.dormitory")
-        } else if item.route.name.hasSuffix("S") {
-            shuttleTypeLabel.text = String(localized: "shuttle.type.circular.shuttlecock")
-        }
-    }
-
-    private func setCampusBoundTypeText(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry) {
-        if item.route.name.hasSuffix("S") {
-            shuttleTypeLabel.text = String(localized: "shuttle.type.shuttlecock")
-        } else if item.route.name.hasSuffix("D") {
-            shuttleTypeLabel.text = String(localized: "shuttle.type.dormitory")
-        }
-    }
-
     private func isLastRun(
         stopID: ShuttleStopEnum,
         indexPath _: IndexPath,

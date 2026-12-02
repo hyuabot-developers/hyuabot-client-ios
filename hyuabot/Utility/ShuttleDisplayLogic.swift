@@ -204,37 +204,6 @@ enum ShuttleDisplayLogic {
         return "\(name) \(arrival.clock)"
     }
 
-    enum RouteChipKind: Equatable {
-        case direct, circular, jungang, terminal, fallback
-    }
-
-    static func routeChipKind(stopID: String, destinationKey: String?, routeTag: String) -> RouteChipKind {
-        if routeTag == "C" {
-            return .circular
-        }
-        guard let destinationKey else {
-            switch routeTag {
-            case "DH": return .direct
-            case "DY": return .terminal
-            case "DJ": return .jungang
-            default: return .fallback
-            }
-        }
-        if destinationKey == "JUNGANG" {
-            return .jungang
-        }
-        if destinationKey == "TERMINAL", stopID == "station" {
-            return .circular
-        }
-        if destinationKey == "CAMPUS", routeTag == "DJ" {
-            return .jungang
-        }
-        if ["DH", "DY", "DJ"].contains(routeTag) {
-            return .direct
-        }
-        return .fallback
-    }
-
     enum TimetableRowState: Equatable {
         case past, next, upcoming
     }
