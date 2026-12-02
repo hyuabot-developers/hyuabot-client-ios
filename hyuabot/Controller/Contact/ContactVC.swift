@@ -206,7 +206,7 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     func updateContactVersion() {
         setLoading(true, message: String(localized: "contact.loading.checking"))
         Task {
-            let response = try? await Network.shared.client.fetch(query: ContactPageVersionQuery())
+            let response = try? await Network.shared.client.fetch(query: ContactPageVersionQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let isEmpty = Database.shared.database.objects(Contact.self).isEmpty
                 if isEmpty || data.phonebook.version != UserDefaults.standard.string(forKey: "contactVersion") {
@@ -223,7 +223,7 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     func updateContact(version: String) {
         setLoading(true, message: String(format: String(localized: "contact.loading.downloading.%@"), version))
         Task {
-            let response = try? await Network.shared.client.fetch(query: ContactPageQuery())
+            let response = try? await Network.shared.client.fetch(query: ContactPageQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let contacts = await Contact.transformTranslated(from: data.phonebook.categories)
                 await Contact.replaceAll(with: contacts)

@@ -202,7 +202,7 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
                     self.updateStatusRow()
                 }
             }
-            let response = try? await Network.shared.client.fetch(query: ReadingRoomPageQuery())
+            let response = try? await Network.shared.client.fetch(query: ReadingRoomPageQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 await MainActor.run {
                     let filtered = data.readingRoom.filter { $0.campus == self.campusID }

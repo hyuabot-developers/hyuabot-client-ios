@@ -627,7 +627,7 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
     private func updateEventVersion() {
         isLoading.accept(true)
         Task {
-            let response = try? await Network.shared.client.fetch(query: CalendarPageVersionQuery())
+            let response = try? await Network.shared.client.fetch(query: CalendarPageVersionQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let prev = UserDefaults.standard.string(forKey: "calendarVersion") ?? ""
                 let isEmpty = Database.shared.database.objects(Event.self).isEmpty
@@ -644,7 +644,7 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
 
     private func updateEvent() {
         Task {
-            let response = try? await Network.shared.client.fetch(query: CalendarPageQuery())
+            let response = try? await Network.shared.client.fetch(query: CalendarPageQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let events = await Event.transformTranslated(from: data.calendar.categories)
                 await Event.replaceAll(with: events)
