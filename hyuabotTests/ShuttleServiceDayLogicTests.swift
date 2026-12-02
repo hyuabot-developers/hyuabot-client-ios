@@ -32,3 +32,18 @@ final class ShuttleServiceDayLogicTests: XCTestCase {
         ])
     }
 }
+
+extension ShuttleServiceDayLogicTests {
+    func testRunsEndingAtTheBoardingStopAreNotBoardable() {
+        XCTAssertFalse(ShuttleDisplayLogic.isBoardable(
+            stopID: "shuttlecock_i",
+            routeStops: ["dormitory_o", "shuttlecock_o", "station", "shuttlecock_i"]
+        ))
+        XCTAssertTrue(ShuttleDisplayLogic.isBoardable(
+            stopID: "shuttlecock_i",
+            routeStops: ["station", "shuttlecock_i", "dormitory_i"]
+        ))
+        XCTAssertTrue(ShuttleDisplayLogic.isBoardable(stopID: "station", routeStops: ["station"]))
+        XCTAssertTrue(ShuttleDisplayLogic.isBoardable(stopID: "station", routeStops: []))
+    }
+}

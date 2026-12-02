@@ -24,4 +24,10 @@ extension ShuttleDisplayLogic {
             return lhsMinutes == rhsMinutes ? lhs.offset < rhs.offset : lhsMinutes < rhsMinutes
         }.map(\.element)
     }
+
+    /// A run that ends at the boarding stop cannot be boarded there (for example a
+    /// shuttlecock-bound run seen from the shuttlecock inbound stop), so it is hidden.
+    static func isBoardable(stopID: String, routeStops: [String]) -> Bool {
+        !(routeStops.count > 1 && routeStops.last == stopID)
+    }
 }

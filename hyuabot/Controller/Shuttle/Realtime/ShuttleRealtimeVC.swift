@@ -637,12 +637,17 @@ class ShuttleRealtimeVC: UIViewController {
                 destinations: [(String, BehaviorRelay<[Entry]>)]
             ) {
                 let stop = data.first(where: { $0.name == stopName })
+                func boardable(_ stops: [String]) -> Bool {
+                    ShuttleDisplayLogic.isBoardable(stopID: stopName, routeStops: stops)
+                }
                 // The query fetches the full day; hide departures before the current minute.
-                order.accept(stop?.timetable.order.filter { $0.time >= String(currentTime.prefix(5)) } ?? [])
+                order.accept(stop?.timetable.order.filter {
+                    $0.time >= String(currentTime.prefix(5)) && boardable($0.stops.map(\.stop))
+                } ?? [])
                 for (destination, subject) in destinations {
                     subject.accept(
                         stop?.timetable.destination.first(where: { $0.destination == destination })?.entries
-                            .filter { $0.time > currentTime } ?? []
+                            .filter { $0.time > currentTime && boardable($0.stops.map(\.stop)) } ?? []
                     )
                 }
             }
