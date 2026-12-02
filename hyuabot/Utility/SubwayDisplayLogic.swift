@@ -85,6 +85,7 @@ struct SubwayTransferRouteInfo: Equatable {
 struct SubwayTransferLegModel: Equatable {
     let line: SubwayRouteLine
     let destination: String
+    /// Read by VoiceOver only; the leg's dot colour identifies the line on screen (Android LegText).
     let lineName: String
     let trailingText: String
     let isStrong: Bool
@@ -99,7 +100,7 @@ struct SubwayTransferRouteModel: Equatable {
     let accessibilityLabel: String
 }
 
-enum SubwaySectionBadge: Equatable { case line(SubwayRouteLine); case transfer }
+enum SubwaySectionBadge: Equatable { case line(SubwayRouteLine); case transfer(from: SubwayRouteLine, to: SubwayRouteLine) }
 
 struct SubwayTimetableTarget: Equatable {
     let line: SubwayLine
@@ -234,7 +235,7 @@ enum SubwayDisplayLogic {
             )
         }
         let wait = info.second == nil ? nil : info.waitMinutes.map {
-            String(format: String(localized: "subway.transfer.wait.dot.%lld"), $0)
+            String(format: String(localized: "subway.transfer.wait.minutes.%lld"), $0)
         }
         let firstA11y = position.map { String(format: String(localized: "subway.transfer.a11y.current.%@"), $0) } ?? firstTrailing
         let transferA11y = if let second {
@@ -266,26 +267,25 @@ enum SubwayDisplayLogic {
         now: Date,
         calendar: Calendar = .current
     ) -> [SubwaySectionContent] {
-        let upDestination = String(localized: "subway.transfer.destination.up")
-        let downDestination = String(localized: "subway.transfer.destination.down")
+        let emptyMessage = String(localized: "subway.realtime.empty.transfer.today")
         return [
             SubwaySectionContent(
-                badge: .transfer,
+                badge: .transfer(from: .line4, to: .suin),
                 title: String(localized: "subway.direction.transfer.up"),
                 timetable: nil,
                 rows: .transfers(Array(toIncheon.prefix(maxTransferRoutesPerSection)).map {
                     transferRoute($0, now: now, calendar: calendar)
                 }),
-                emptyMessage: String(format: String(localized: "subway.realtime.empty.transfer.%@"), upDestination)
+                emptyMessage: emptyMessage
             ),
             SubwaySectionContent(
-                badge: .transfer,
+                badge: .transfer(from: .suin, to: .line4),
                 title: String(localized: "subway.direction.transfer.down"),
                 timetable: nil,
                 rows: .transfers(Array(toHanyang.prefix(maxTransferRoutesPerSection)).map {
                     transferRoute($0, now: now, calendar: calendar)
                 }),
-                emptyMessage: String(format: String(localized: "subway.realtime.empty.transfer.%@"), downDestination)
+                emptyMessage: emptyMessage
             )
         ]
     }

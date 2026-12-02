@@ -9,16 +9,16 @@ import XCTest
 final class SubwayComponentTests: XCTestCase {
     func testBadgeSizesAndLongLabel() {
         let regular = SubwayLineBadgeView(size: .regular)
-        regular.configure(.line(.line4))
+        regular.configure(.line4)
         XCTAssertEqual(fit(regular).height, 22, accuracy: 1)
         XCTAssertEqual(fit(regular).width, 22, accuracy: 1)
         XCTAssertEqual(regular.backgroundColor, SettingsStyle.Color.subwayLine4Surface)
         let large = SubwayLineBadgeView(size: .large)
-        large.configure(.line(.line4))
+        large.configure(.line4)
         XCTAssertEqual(fit(large).height, 28, accuracy: 1)
         XCTAssertEqual(fit(large).width, 28, accuracy: 1)
         let suin = SubwayLineBadgeView(size: .regular)
-        suin.configure(.line(.suin))
+        suin.configure(.suin)
         XCTAssertEqual(fit(suin).height, 22, accuracy: 1)
         XCTAssertGreaterThan(fit(suin).width, 22)
         XCTAssertEqual(suin.backgroundColor, SettingsStyle.Color.subwaySuinBadge)
@@ -107,6 +107,32 @@ final class SubwayComponentTests: XCTestCase {
         XCTAssertEqual(badge.layer.cornerRadius, 11)
         XCTAssertEqual(badge.backgroundColor, SettingsStyle.Color.background)
         XCTAssertEqual(badge.textColor, SettingsStyle.Color.error)
+    }
+
+    func testTransferCardDrawsRouteIconAndDropsLineName() throws {
+        let card = SubwaySectionCardView()
+        let leg = SubwayTransferLegModel(
+            line: .line4, destination: "오이도행", lineName: "4호선", trailingText: "5분 후", isStrong: true, isSoon: false
+        )
+        let second = SubwayTransferLegModel(
+            line: .suin, destination: "인천행", lineName: "수인분당선", trailingText: "14:21 출발", isStrong: false, isSoon: false
+        )
+        card.configure(.init(
+            badge: .transfer(from: .line4, to: .suin),
+            title: "한대앞 출발",
+            timetable: nil,
+            rows: .transfers([.init(first: leg, transferStation: "오이도", waitText: "4분 대기", second: second, accessibilityLabel: "a")]),
+            emptyMessage: ""
+        ))
+        card.frame = CGRect(x: 0, y: 0, width: 358, height: 300)
+        card.layoutIfNeeded()
+        let icon = try XCTUnwrap(descendants(of: card).first { $0.accessibilityIdentifier == "subway.transfer.icon" })
+        XCTAssertFalse(icon.isHidden)
+        XCTAssertEqual(icon.bounds.size, SubwayTransferIconView.size)
+        let texts = descendants(of: card).compactMap { ($0 as? UILabel)?.attributedText?.string ?? ($0 as? UILabel)?.text }
+        XCTAssertFalse(texts.contains("4호선"))
+        XCTAssertFalse(texts.contains("오이도"))
+        XCTAssertTrue(texts.contains("4분 대기"))
     }
 
     private func descendants(of view: UIView) -> [UIView] {

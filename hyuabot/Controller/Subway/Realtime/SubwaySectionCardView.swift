@@ -8,6 +8,8 @@ import UIKit
 final class SubwaySectionCardView: UIView {
     var onTimetableTap: ((SubwayTimetableTarget) -> Void)?
     private let badgeView = SubwayLineBadgeView(size: .regular)
+    private let transferIcon = SubwayTransferIconView()
+    private lazy var leadingStack = UIStackView(arrangedSubviews: [badgeView, transferIcon])
     private let titleLabel = UILabel()
     private let header = UIView()
     private let bodyStack = UIStackView()
@@ -28,9 +30,12 @@ final class SubwaySectionCardView: UIView {
         [header, bodyStack].forEach(addSubview)
         header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.greaterThanOrEqualTo(Self.headerMinHeight) }
         bodyStack.snp.makeConstraints { $0.top.equalTo(header.snp.bottom); $0.leading.trailing.bottom.equalToSuperview() }
-        header.addSubview(badgeView)
+        leadingStack.alignment = .center
+        header.addSubview(leadingStack)
         header.addSubview(titleLabel)
-        badgeView.snp.makeConstraints { $0.leading.equalToSuperview().inset(16); $0.centerY.equalToSuperview() }
+        leadingStack.snp.makeConstraints { $0.leading.equalToSuperview().inset(16); $0.centerY.equalToSuperview() }
+        transferIcon.snp.makeConstraints { $0.size.equalTo(SubwayTransferIconView.size) }
+        transferIcon.isHidden = true
         remakeTitleConstraints(trailing: nil)
     }
 
@@ -38,7 +43,7 @@ final class SubwaySectionCardView: UIView {
 
     private func remakeTitleConstraints(trailing button: UIView?) {
         titleLabel.snp.remakeConstraints { make in
-            make.leading.equalTo(badgeView.snp.trailing).offset(10)
+            make.leading.equalTo(leadingStack.snp.trailing).offset(10)
             make.centerY.equalToSuperview()
             make.top.greaterThanOrEqualToSuperview().inset(6)
             make.bottom.lessThanOrEqualToSuperview().inset(6)
@@ -51,7 +56,16 @@ final class SubwaySectionCardView: UIView {
     }
 
     func configure(_ content: SubwaySectionContent) {
-        badgeView.configure(content.badge)
+        switch content.badge {
+        case let .line(route):
+            badgeView.configure(route)
+            badgeView.isHidden = false
+            transferIcon.isHidden = true
+        case let .transfer(from, to):
+            transferIcon.configure(from: from, to: to)
+            badgeView.isHidden = true
+            transferIcon.isHidden = false
+        }
         titleLabel.text = content.title
         titleLabel.attributedText = SettingsStyle.attributedText(
             content.title,
@@ -92,7 +106,7 @@ final class SubwaySectionCardView: UIView {
         case let .transfers(rows):
             for model in rows {
                 let row = SubwayTransferRouteView()
-                row.configure(model, showsSeparator: true)
+                row.configure(model)
                 bodyStack.addArrangedSubview(row)
             }
         }

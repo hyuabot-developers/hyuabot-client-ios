@@ -23366,25 +23366,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To Incheon"
+            "value" : "From Hanyang Univ."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仁川方面"
+            "value" : "漢大前発"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "인천 방면"
+            "value" : "한대앞 출발"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "往仁川方向"
+            "value" : "汉大前出发"
           }
         }
       }
@@ -23395,83 +23395,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To Hanyang Univ. at Ansan"
+            "value" : "From Incheon"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "漢大前方面"
+            "value" : "仁川発"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "한대앞 방면"
+            "value" : "인천 출발"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "往汉大前方向"
-          }
-        }
-      }
-    },
-    "subway.transfer.destination.up" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Incheon"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仁川"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "인천"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仁川"
-          }
-        }
-      }
-    },
-    "subway.transfer.destination.down" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hanyang Univ. at Ansan"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "漢大前"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "한대앞"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "汉大前"
+            "value" : "仁川出发"
           }
         }
       }
@@ -23795,35 +23737,6 @@
         }
       }
     },
-    "subway.realtime.empty.transfer.%@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No more trains toward %@ today."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@方面へ行ける列車はもうありません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 방면으로 갈 수 있는 열차가 더 없어요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天没有更多开往%@方向的列车了。"
-          }
-        }
-      }
-    },
     "subway.realtime.footnote" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23965,35 +23878,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@出发"
-          }
-        }
-      }
-    },
-    "subway.transfer.wait.dot.%lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "· %lld min wait"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "· %lld分待ち"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "· %lld분 대기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "· 等待%lld分钟"
           }
         }
       }
@@ -27353,6 +27237,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "安山"
+          }
+        }
+      }
+    },
+    "subway.realtime.empty.transfer.today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No more trains to transfer to today"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本日乗り換えられる列車はもうありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 갈아탈 열차가 더 없어요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天没有更多可换乘的列车了"
+          }
+        }
+      }
+    },
+    "subway.transfer.wait.minutes.%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min wait"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分待ち"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 대기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待%lld分钟"
           }
         }
       }
