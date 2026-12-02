@@ -127,19 +127,64 @@ final class ShuttleComponentTests: XCTestCase {
         XCTAssertFalse(descendants(of: cell).contains { $0 is BusRouteBadgeView })
     }
 
-    func testTimetableCellUsesTileSurfacesByState() throws {
-        let cell = ShuttleTimetableCellView(style: .default, reuseIdentifier: nil)
-        let tile = try XCTUnwrap(descendants(of: cell).first { $0.accessibilityIdentifier == "shuttle.timetable.tile" })
-        XCTAssertEqual(tile.layer.cornerRadius, 12)
-        XCTAssertGreaterThanOrEqual(ShuttleTimetableCellView.tileHeight, 52)
-        cell.apply(state: .next, roundsBottom: false, minutesUntil: 5)
-        XCTAssertEqual(tile.backgroundColor, SettingsStyle.Color.brandDeep)
-        XCTAssertTrue(try XCTUnwrap(cell.accessibilityLabel).contains(
-            String(format: String(localized: "shuttle.row.after_minutes.%lld"), 5)
-        ))
-        cell.apply(state: .past, roundsBottom: false)
-        XCTAssertEqual(tile.layer.borderWidth, 1)
-        XCTAssertFalse(descendants(of: cell).contains { $0 is BusRouteBadgeView })
+    func testTimetableTilesUseSurfacesByStateAndChipInk() {
+        let chip = ShuttleDisplayLogic.RouteChip(.terminal, .terminal)
+        let departure = ShuttleTimetableGrid.Departure(minutes: 8 * 60 + 5, chip: chip, isFirst: true, isLast: false)
+        let next = ShuttleTimetableGrid.tile(departure, state: .next, nowMinutes: 8 * 60)
+        XCTAssertEqual(next.minute, "05")
+        XCTAssertEqual(next.caption, chip.label.text)
+        XCTAssertEqual(next.surface, .filled(SettingsStyle.Color.brandDeep))
+        XCTAssertEqual(next.minuteColor, .white)
+        XCTAssertEqual(next.captionColor, .white)
+        XCTAssertTrue(next.accessibilityLabel.hasPrefix("08:05 \(chip.label.text)"))
+        XCTAssertTrue(next.accessibilityLabel.contains(String(format: String(localized: "shuttle.timetable.cell.next.%lld"), 5)))
+        XCTAssertTrue(next.accessibilityLabel.hasSuffix(String(localized: "shuttle.timetable.cell.first")))
+        XCTAssertEqual(next.accessibilityHint, String(localized: "shuttle.timetable.cell.hint"))
+        let soon = ShuttleTimetableGrid.tile(departure, state: .next, nowMinutes: 8 * 60 + 4)
+        XCTAssertTrue(soon.accessibilityLabel.contains(String(localized: "shuttle.timetable.cell.soon")))
+
+        let past = ShuttleTimetableGrid.tile(departure, state: .past, nowMinutes: 9 * 60)
+        XCTAssertEqual(past.surface, .outlined)
+        XCTAssertFalse(past.minuteBold)
+        XCTAssertEqual(past.captionColor, SettingsStyle.Color.secondaryText)
+        XCTAssertTrue(past.accessibilityLabel.hasSuffix(String(localized: "shuttle.timetable.cell.past")))
+
+        let upcoming = ShuttleTimetableGrid.tile(departure, state: .upcoming, nowMinutes: nil)
+        XCTAssertEqual(upcoming.surface, .plain)
+        XCTAssertTrue(upcoming.minuteBold)
+        XCTAssertEqual(upcoming.captionColor, ShuttleDisplayLogic.RouteChipKind.terminal.inkColor)
+    }
+
+    func testTimetableBlocksFollowProjectionHoursAndMarkAfterMidnight() {
+        let minutes = [8 * 60 + 5, 8 * 60 + 40, 9 * 60, 24 * 60 + 10]
+        let projection = ShuttleDisplayLogic.timetableProjection(
+            departureMinutes: minutes,
+            nowMinutes: 8 * 60 + 20,
+            scrollNowMinutes: 8 * 60 + 20,
+            showsPastRows: false
+        )
+        let departures = minutes.enumerated().map { index, value in
+            ShuttleTimetableGrid.Departure(
+                minutes: value,
+                chip: ShuttleDisplayLogic.RouteChip(.direct, .direct),
+                isFirst: index == 0,
+                isLast: index == minutes.count - 1
+            )
+        }
+        let blocks = ShuttleTimetableGrid.blocks(projection: projection, departures: departures, nowMinutes: 8 * 60 + 20)
+        XCTAssertEqual(projection.hiddenPastCount, 1)
+        XCTAssertEqual(blocks.map(\.tiles.count), [1, 1, 1])
+        XCTAssertEqual(blocks[0].hourText, String(format: String(localized: "bus.timetable.hour.%@"), "8"))
+        XCTAssertEqual(blocks[0].hourColor, SettingsStyle.Color.link)
+        XCTAssertNil(blocks[0].hourSubtitle)
+        XCTAssertEqual(blocks[1].hourColor, SettingsStyle.Color.text)
+        XCTAssertEqual(blocks[2].hourText, String(format: String(localized: "bus.timetable.hour.%@"), "0"))
+        XCTAssertEqual(blocks[2].hourSubtitle, String(localized: "timetable.midnight"))
+        XCTAssertEqual(
+            blocks[2].accessibilityLabel,
+            String(format: String(localized: "shuttle.timetable.hour.midnight.a11y.%lld"), 0)
+        )
+        XCTAssertTrue(blocks[2].tiles[0].accessibilityLabel.contains(String(localized: "shuttle.timetable.cell.last")))
     }
 
     func testExpandedPanelHoldsTonalActionsInsideThePanel() throws {
