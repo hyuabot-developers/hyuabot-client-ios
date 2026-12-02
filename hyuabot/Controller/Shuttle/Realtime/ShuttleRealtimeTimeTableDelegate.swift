@@ -89,7 +89,8 @@ class ShuttleRealtimeTimeTableDelegate: NSObject {
 }
 
 extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewDataSource {
-    private var timetableData: [ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order]? {
+    /// The stop's departures in order (departure-order mode); the realtime tab's summary card reads the first.
+    var timetableData: [ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order]? {
         let shuttle = ShuttleRealtimeData.shared
         return switch stopID {
         case .dormiotryOut: shuttle.shuttleDormitoryData.value

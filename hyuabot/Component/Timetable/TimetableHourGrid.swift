@@ -55,9 +55,9 @@ enum TimetableHourGrid {
     static let hourColumnMinWidth: CGFloat = 44
     static let tileMinHeight: CGFloat = 52
 
-    /// Four columns, or three once the text is about 1.3x larger (Android isLargeFont, fontScale >= 1.3).
+    /// Four columns, or three at large text sizes.
     static func columns(for category: UIContentSizeCategory) -> Int {
-        category >= .extraExtraExtraLarge ? 3 : 4
+        SettingsStyle.isLargeText(category) ? 3 : 4
     }
 
     /// Gap above a block: 16 for the first block (4 under the fold button) and 12 below a divider.
