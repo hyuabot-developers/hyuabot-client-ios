@@ -16,6 +16,8 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
 
     let segmentView = SubwaySegmentView(buttonIdentifierPrefix: "viewpager.tab")
     let noticeBar = BusNoticeBarView()
+    /// The two soonest buses of the tab (Android BusHero).
+    let heroView = TransitHeroView(identifier: "bus.hero")
     let settingsButton = HYUHeaderButton(
         style: .capsule,
         symbolName: "slider.horizontal.3",
@@ -49,7 +51,12 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func render(tab: BusRealtimeType, specs: [BusRealtimeSectionSpec], contents: [BusSectionContent]) {
+    func render(
+        tab: BusRealtimeType,
+        specs: [BusRealtimeSectionSpec],
+        contents: [BusSectionContent],
+        hero: TransitHeroView.State = .hidden
+    ) {
         let selected: Int
         switch tab {
         case .city: selected = 0
@@ -57,6 +64,7 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         case .suwon: selected = 2
         }
         segmentView.configure(items: segmentItems, selected: selected)
+        heroView.configure(hero)
         cardsStack.arrangedSubviews.forEach { view in
             cardsStack.removeArrangedSubview(view)
             view.removeFromSuperview()
@@ -115,6 +123,8 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: segmentView)
         contentStack.addArrangedSubview(noticeBar)
         contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: noticeBar)
+        contentStack.addArrangedSubview(heroView)
+        contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: heroView)
         cardsStack.axis = .vertical
         cardsStack.spacing = HYUMetrics.Layout.cardGap
         contentStack.addArrangedSubview(cardsStack)

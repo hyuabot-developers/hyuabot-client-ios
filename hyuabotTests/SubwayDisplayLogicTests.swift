@@ -101,12 +101,24 @@ final class SubwayDisplayLogicTests: XCTestCase {
     }
 
     func testSectionsAndCaps() {
-        let arrivals = [info(minutes: 5, realtime: true)]
+        // The summary card shows the first train, so the cards list the rest.
+        let arrivals = [info(minutes: 5, realtime: true), info(minutes: 12, realtime: true)]
         let sections = SubwayDisplayLogic.lineSections(line: .line4, up: arrivals, down: [])
         XCTAssertEqual(sections.count, 2)
-        XCTAssertFalse(sections[0].isEmpty)
+        if case let .arrivals(rows) = sections[0].rows {
+            XCTAssertEqual(rows.map(\.minutesText), [String(format: String(localized: "subway.realtime.minutes.%lld"), 12)])
+        } else {
+            XCTFail("Expected arrival rows")
+        }
         XCTAssertTrue(sections[1].isEmpty)
+        XCTAssertEqual(sections[1].emptyMessage, String(localized: "subway.realtime.empty.title"))
         XCTAssertEqual(sections[0].timetable?.heading, .up)
+        let onlyOne = SubwayDisplayLogic.lineSections(
+            line: .suin, up: [info(minutes: 5, realtime: true)], down: [info(minutes: 7, realtime: false, last: true)]
+        )
+        XCTAssertTrue(onlyOne[0].isEmpty)
+        XCTAssertEqual(onlyOne[0].emptyMessage, String(localized: "subway.realtime.empty.no_more"))
+        XCTAssertEqual(onlyOne[1].emptyMessage, String(localized: "subway.realtime.empty.last"))
         let route = SubwayTransferRouteInfo(
             first: .init(line: .line4, terminalName: "Terminal", minutes: 1),
             transferStation: nil,

@@ -144,24 +144,26 @@ class SubwayRealtimeVC: UIViewController {
                 SubwayRealtimeData.shared.isLoading.value
             ))
             let now = fixtureMode != nil ? SubwayDebugFixture.now : Date.now
+            let hasData = fixtureMode != nil || !SubwayRealtimeData.shared.realtimeData.value.isEmpty
         #else
             let isLoading = SubwayRealtimeData.shared.isLoading.value
             let now = Date.now
+            let hasData = !SubwayRealtimeData.shared.realtimeData.value.isEmpty
         #endif
         let sections: [SubwaySectionContent]
+        var hero = TransitHeroView.State.hidden
         switch selectedTab {
-        case .line4:
-            sections = SubwayDisplayLogic.lineSections(
-                line: .line4,
-                up: arrivals(.line4, .up),
-                down: arrivals(.line4, .down)
-            )
-        case .lineSuin:
-            sections = SubwayDisplayLogic.lineSections(
-                line: .suin,
-                up: arrivals(.suin, .up),
-                down: arrivals(.suin, .down)
-            )
+        case .line4, .lineSuin:
+            let line: SubwayLine = selectedTab == .line4 ? .line4 : .suin
+            let up = arrivals(line, .up)
+            let down = arrivals(line, .down)
+            sections = SubwayDisplayLogic.lineSections(line: line, up: up, down: down)
+            // Like Android, the card shows only once arrivals have loaded: not under a failed first load.
+            if isLoading {
+                hero = .loading(height: SubwayHeroLogic.skeletonHeight)
+            } else if hasData {
+                hero = .content(SubwayHeroLogic.model(line: line, up: up, down: down))
+            }
         case .transfer:
             let toIncheon: [SubwayTransferRouteInfo]
             let toHanyang: [SubwayTransferRouteInfo]
@@ -188,7 +190,7 @@ class SubwayRealtimeVC: UIViewController {
             sections = SubwayDisplayLogic.transferSections(toIncheon: toIncheon, toHanyang: toHanyang, now: now)
         }
         splitWide = syncDuoSecondary(contentView.duoColumn)
-        contentView.render(tab: selectedTab, isLoading: isLoading, sections: sections, splitSecond: splitWide)
+        contentView.render(tab: selectedTab, isLoading: isLoading, sections: sections, hero: hero, splitSecond: splitWide)
     }
 
     private func arrivals(_ line: SubwayLine, _ heading: SubwayHeadingEnum) -> [SubwayArrivalInfo] {

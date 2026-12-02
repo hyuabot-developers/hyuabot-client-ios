@@ -400,12 +400,18 @@ enum SubwayDisplayLogic {
         let title = title(line: line, heading: heading)
         let label = String(format: String(localized: "subway.realtime.timetable.a11y.%@.%@"), route.name, title)
         let target = SubwayTimetableTarget(line: line, heading: heading, accessibilityLabel: label)
+        // The summary card shows the first train, so the card lists the rest and says why nothing follows.
+        let emptyMessage = if let first = arrivals.first {
+            String(localized: first.isLast ? "subway.realtime.empty.last" : "subway.realtime.empty.no_more")
+        } else {
+            String(localized: "subway.realtime.empty.title")
+        }
         return SubwaySectionContent(
             badge: .line(route),
             title: title,
             timetable: target,
-            rows: .arrivals(arrivals.map(arrivalRow)),
-            emptyMessage: String(localized: "subway.realtime.empty.title")
+            rows: .arrivals(arrivals.dropFirst().map(arrivalRow)),
+            emptyMessage: emptyMessage
         )
     }
 
