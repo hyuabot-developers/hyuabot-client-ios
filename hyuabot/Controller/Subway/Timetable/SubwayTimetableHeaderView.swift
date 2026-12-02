@@ -165,7 +165,7 @@ final class SubwayTimetableHeaderView: UIView {
         let lines: [SubwayRouteLine] = merged ? [.line4, .suin] : [SubwayDisplayLogic.routeLine(line)]
         for route in lines {
             let badge = SubwayLineBadgeView(size: .large)
-            badge.configure(.line(route))
+            badge.configure(route)
             badgeStack.addArrangedSubview(badge)
         }
         updateTitle()

@@ -8,9 +8,10 @@ import UIKit
 final class SubwaySectionCardView: UIView {
     var onTimetableTap: ((SubwayTimetableTarget) -> Void)?
     private let badgeView = SubwayLineBadgeView(size: .regular)
+    private let transferIcon = SubwayTransferIconView()
+    private lazy var leadingStack = UIStackView(arrangedSubviews: [badgeView, transferIcon])
     private let titleLabel = UILabel()
     private let header = UIView()
-    private let separator = UIView()
     private let bodyStack = UIStackView()
     private var timetableTarget: SubwayTimetableTarget?
 
@@ -22,27 +23,49 @@ final class SubwaySectionCardView: UIView {
         titleLabel.font = SettingsStyle.font(15, bold: true)
         titleLabel.textColor = SettingsStyle.Color.text
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.numberOfLines = 2
         titleLabel.accessibilityTraits = .header
-        separator.backgroundColor = SettingsStyle.Color.separator
         bodyStack.axis = .vertical
         bodyStack.spacing = 0
-        [header, separator, bodyStack].forEach(addSubview)
-        header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.equalTo(48) }
-        separator.snp.makeConstraints { $0.top.equalTo(header.snp.bottom); $0.leading.trailing.equalToSuperview(); $0.height.equalTo(1) }
-        bodyStack.snp.makeConstraints { $0.top.equalTo(separator.snp.bottom); $0.leading.trailing.bottom.equalToSuperview() }
-        header.addSubview(badgeView)
+        [header, bodyStack].forEach(addSubview)
+        header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.greaterThanOrEqualTo(Self.headerMinHeight) }
+        bodyStack.snp.makeConstraints { $0.top.equalTo(header.snp.bottom); $0.leading.trailing.bottom.equalToSuperview() }
+        leadingStack.alignment = .center
+        header.addSubview(leadingStack)
         header.addSubview(titleLabel)
-        badgeView.snp.makeConstraints { $0.leading.equalToSuperview().inset(16); $0.centerY.equalToSuperview() }
-        titleLabel.snp
-            .makeConstraints {
-                $0.leading.equalTo(badgeView.snp.trailing).offset(10); $0.centerY.equalToSuperview(); $0.trailing
-                    .lessThanOrEqualToSuperview()
-                    .inset(16)
+        leadingStack.snp.makeConstraints { $0.leading.equalToSuperview().inset(16); $0.centerY.equalToSuperview() }
+        transferIcon.snp.makeConstraints { $0.size.equalTo(SubwayTransferIconView.size) }
+        transferIcon.isHidden = true
+        remakeTitleConstraints(trailing: nil)
+    }
+
+    static let headerMinHeight: CGFloat = 48
+
+    private func remakeTitleConstraints(trailing button: UIView?) {
+        titleLabel.snp.remakeConstraints { make in
+            make.leading.equalTo(leadingStack.snp.trailing).offset(10)
+            make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview().inset(6)
+            make.bottom.lessThanOrEqualToSuperview().inset(6)
+            if let button {
+                make.trailing.lessThanOrEqualTo(button.snp.leading).offset(-10)
+            } else {
+                make.trailing.lessThanOrEqualToSuperview().inset(16)
             }
+        }
     }
 
     func configure(_ content: SubwaySectionContent) {
-        badgeView.configure(content.badge)
+        switch content.badge {
+        case let .line(route):
+            badgeView.configure(route)
+            badgeView.isHidden = false
+            transferIcon.isHidden = true
+        case let .transfer(from, to):
+            transferIcon.configure(from: from, to: to)
+            badgeView.isHidden = true
+            transferIcon.isHidden = false
+        }
         titleLabel.text = content.title
         titleLabel.attributedText = SettingsStyle.attributedText(
             content.title,
@@ -61,17 +84,9 @@ final class SubwaySectionCardView: UIView {
                 make.centerY.equalToSuperview()
                 make.height.equalTo(44)
             }
-            titleLabel.snp.remakeConstraints { make in
-                make.leading.equalTo(badgeView.snp.trailing).offset(10)
-                make.centerY.equalToSuperview()
-                make.trailing.lessThanOrEqualTo(button.snp.leading).offset(-10)
-            }
+            remakeTitleConstraints(trailing: button)
         } else {
-            titleLabel.snp.remakeConstraints { make in
-                make.leading.equalTo(badgeView.snp.trailing).offset(10)
-                make.centerY.equalToSuperview()
-                make.trailing.lessThanOrEqualToSuperview().inset(16)
-            }
+            remakeTitleConstraints(trailing: nil)
         }
         for view in bodyStack.arrangedSubviews {
             bodyStack.removeArrangedSubview(view)
@@ -83,15 +98,15 @@ final class SubwaySectionCardView: UIView {
         }
         switch content.rows {
         case let .arrivals(rows):
-            for (index, model) in rows.enumerated() {
+            for model in rows {
                 let row = SubwayArrivalRowView()
-                row.configure(model, showsSeparator: index > 0)
+                row.configure(model)
                 bodyStack.addArrangedSubview(row)
             }
         case let .transfers(rows):
-            for (index, model) in rows.enumerated() {
+            for model in rows {
                 let row = SubwayTransferRouteView()
-                row.configure(model, showsSeparator: index > 0)
+                row.configure(model)
                 bodyStack.addArrangedSubview(row)
             }
         }
@@ -106,7 +121,7 @@ final class SubwaySectionCardView: UIView {
             attributes.font = SettingsStyle.font(13, bold: true)
             return attributes
         }
-        config.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
+        config.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))
         config.imagePlacement = .trailing
         config.imagePadding = 2
         config.baseForegroundColor = SettingsStyle.Color.link
@@ -122,56 +137,35 @@ final class SubwaySectionCardView: UIView {
         onTimetableTap?(timetableTarget)
     }
 
+    /// Android SubwayEmptyRow: an inset divider and a single centred 13pt line, at least 60pt tall.
     private func emptyView(message: String) -> UIView {
         let container = UIView()
-        let icon = UIImageView(image: UIImage(
-            systemName: "moon.stars",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
-        ))
-        icon.tintColor = SettingsStyle.Color.commuterFaint
-        icon.contentMode = .center
-        icon.backgroundColor = SettingsStyle.Color.segmentBackground
-        icon.layer.cornerRadius = 22
-        let title = UILabel()
-        let emptyTitle = String(localized: "subway.realtime.empty.title")
-        title.text = emptyTitle
-        title.font = SettingsStyle.font(15, bold: true)
-        title.textColor = SettingsStyle.Color.text
-        title.textAlignment = .center
-        title.attributedText = SettingsStyle.attributedText(
-            emptyTitle,
-            font: SettingsStyle.font(15, bold: true),
-            color: SettingsStyle.Color.text,
-            lineHeight: 20,
-            alignment: .center
-        )
-        title.numberOfLines = 0
-        title.setContentCompressionResistancePriority(.required, for: .vertical)
-        let detail = UILabel()
-        detail.text = message
-        detail.font = SettingsStyle.font(13)
-        detail.textColor = SettingsStyle.Color.secondaryText
-        detail.textAlignment = .center
-        detail.attributedText = SettingsStyle.attributedText(
+        container.accessibilityIdentifier = "subway.section.empty"
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.attributedText = SettingsStyle.attributedText(
             message,
             font: SettingsStyle.font(13),
             color: SettingsStyle.Color.secondaryText,
             lineHeight: 18,
             alignment: .center
         )
-        detail.numberOfLines = 0
-        detail.setContentCompressionResistancePriority(.required, for: .vertical)
-        let stack = UIStackView(arrangedSubviews: [icon, title, detail])
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 0
-        stack.setCustomSpacing(12, after: icon)
-        stack.setCustomSpacing(4, after: title)
-        container.addSubview(stack)
-        stack.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 24, left: 24, bottom: 28, right: 24)) }
-        icon.snp.makeConstraints { $0.size.equalTo(44) }
-        title.snp.makeConstraints { $0.leading.trailing.equalToSuperview() }
-        detail.snp.makeConstraints { $0.leading.trailing.equalToSuperview() }
+        let divider = UIView()
+        divider.backgroundColor = SettingsStyle.Color.separator
+        container.addSubview(label)
+        container.addSubview(divider)
+        label.snp.makeConstraints { make in
+            make.leading.trailing.equalToSuperview().inset(16)
+            make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview().inset(10)
+            make.bottom.lessThanOrEqualToSuperview().inset(10)
+        }
+        divider.snp.makeConstraints { make in
+            make.top.trailing.equalToSuperview()
+            make.leading.equalToSuperview().inset(16)
+            make.height.equalTo(1 / UIScreen.main.scale)
+        }
+        container.snp.makeConstraints { $0.height.greaterThanOrEqualTo(60) }
         return container
     }
 

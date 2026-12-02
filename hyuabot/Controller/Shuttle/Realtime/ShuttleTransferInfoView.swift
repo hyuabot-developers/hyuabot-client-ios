@@ -10,7 +10,7 @@ import UIKit
 // swiftlint:disable file_length
 
 extension UIColor {
-    fileprivate static let line4Color = UIColor(red: 0, green: 160 / 255, blue: 233 / 255, alpha: 1)
+    fileprivate static let line4Color = UIColor(red: 0, green: 164 / 255, blue: 227 / 255, alpha: 1)
     fileprivate static let suinColor = UIColor(red: 0.72, green: 0.48, blue: 0, alpha: 1)
     fileprivate static let seohaeColor = UIColor(red: 0.56, green: 0.76, blue: 0.12, alpha: 1)
     fileprivate static let transferBusColor = UIColor(named: "busGreen") ?? .systemGreen
@@ -44,6 +44,8 @@ struct TransferTimelineEntry: Equatable {
     let source: TransferTimelineSource
     let clockTime: Foundation.Date?
     let waitingMinutes: Int?
+    /// Minutes from the shuttle reaching the transfer stop to this arrival, walking time included (Android "+N").
+    var plusMinutes: Int?
 
     var scheduledArrivalText: String? {
         guard let clockTime else { return nil }
@@ -87,6 +89,8 @@ struct TransferRow: Equatable {
     let timeline: [TransferTimelineEntry]
     let connectorTitle: String?
     let connectorTravelMinutes: Int?
+    /// The short badge text ("4", "수인", "50"); falls back to `name`.
+    let shortName: String?
 
     init(
         name: String,
@@ -95,7 +99,8 @@ struct TransferRow: Equatable {
         vehicleType: TransferVehicleType,
         timeline: [TransferTimelineEntry],
         connectorTitle: String? = nil,
-        connectorTravelMinutes: Int? = nil
+        connectorTravelMinutes: Int? = nil,
+        shortName: String? = nil
     ) {
         self.name = name
         self.targetName = targetName
@@ -104,6 +109,7 @@ struct TransferRow: Equatable {
         self.timeline = timeline
         self.connectorTitle = connectorTitle
         self.connectorTravelMinutes = connectorTravelMinutes
+        self.shortName = shortName
     }
 
     var preferredHeight: CGFloat {
@@ -121,7 +127,8 @@ struct TransferRow: Equatable {
             lhs.vehicleType == rhs.vehicleType &&
             lhs.timeline == rhs.timeline &&
             lhs.connectorTitle == rhs.connectorTitle &&
-            lhs.connectorTravelMinutes == rhs.connectorTravelMinutes
+            lhs.connectorTravelMinutes == rhs.connectorTravelMinutes &&
+            lhs.shortName == rhs.shortName
     }
 }
 
@@ -136,6 +143,7 @@ private struct TransferLine {
     let stationID: String
     let name: String
     let color: UIColor
+    var shortName: String?
 }
 
 private struct SubwayTransferCandidate {
@@ -600,30 +608,9 @@ final class ShuttleTransferInfoView: UIView {
     var preferredHeight: CGFloat {
         guard !rows.isEmpty else { return 0 }
         if presentation == .inline {
-            return CGFloat(rows.count) * ShuttleCompactTransferRowView.rowHeight
+            return ShuttleCompactTransferRowView.inlineHeight(rows: rows)
         }
         return titleHeight + rows.reduce(CGFloat(0)) { $0 + $1.preferredHeight } + 4
-    }
-
-    /// Explains the Choji interchange when the 일산·부천 route needs one.
-    var inlineNote: String? {
-        guard ShuttleTransferDisplaySettings.subwayDestination == .sosa,
-              rows.contains(where: { $0.connectorTitle != nil }) else { return nil }
-        return String(localized: "shuttle.expand.choji.note")
-    }
-
-    var inlineLocationName: String? {
-        guard presentation == .inline, !rows.isEmpty else { return nil }
-        return switch destination {
-        case .station:
-            String(localized: "home.transfer.subway.connector")
-        case .terminal:
-            String(localized: "home.transfer.bus50.connector")
-        case .jungangStation:
-            String(localized: "shuttle.stop.jungang.station")
-        case .all:
-            rows[0].targetName
-        }
     }
 
     var inlineConnectorTravelMinutes: Int? {
@@ -765,13 +752,18 @@ final class ShuttleTransferInfoView: UIView {
             rowStackView.removeArrangedSubview(arrangedSubview)
             arrangedSubview.removeFromSuperview()
         }
+        rowStackView.spacing = presentation == .inline ? ShuttleCompactTransferRowView.rowSpacing : 0
         for (index, row) in rows.enumerated() {
             let rowView: UIView
             let rowHeight: CGFloat
             if presentation == .inline {
-                let compact = ShuttleCompactTransferRowView(row: row)
-                compact.hidesDivider = index == 0
-                rowView = compact
+                if index > 0, let connector = ShuttleTransferConnectorView(row: row) {
+                    rowStackView.addArrangedSubview(connector)
+                    connector.snp.makeConstraints { make in
+                        make.height.equalTo(ShuttleTransferConnectorView.height)
+                    }
+                }
+                rowView = ShuttleCompactTransferRowView(row: row)
                 rowHeight = ShuttleCompactTransferRowView.rowHeight
             } else {
                 rowView = TransferRowView(row: row)
@@ -788,12 +780,15 @@ final class ShuttleTransferInfoView: UIView {
 
     private func buildStationSubwayRows(data: [ShuttleRealtimePageQuery.Data.Subway]) -> [TransferRow] {
         let targetName = String(localized: "shuttle.transfer.target.station")
-        let line4 = TransferLine(stationID: "K449", name: String(localized: "subway.line4"), color: .line4Color)
+        let line4Short = String(localized: "shuttle.transfer.badge.line4")
+        let line4 = TransferLine(stationID: "K449", name: String(localized: "subway.line4"), color: .line4Color, shortName: line4Short)
         let suinBadge = String(localized: "home.transfer.subway.suin_bundang.badge")
-        let suin = TransferLine(stationID: "K251", name: suinBadge, color: .suinColor)
-        let oidoSuin = TransferLine(stationID: "K258", name: suinBadge, color: .suinColor)
+        let suinShort = String(localized: "shuttle.transfer.badge.suin")
+        let suin = TransferLine(stationID: "K251", name: suinBadge, color: .suinColor, shortName: suinShort)
+        let oidoSuin = TransferLine(stationID: "K258", name: suinBadge, color: .suinColor, shortName: suinShort)
         let seohaeBadge = String(localized: "home.transfer.subway.seohae.badge")
-        let chojiSeohae = TransferLine(stationID: "S26", name: seohaeBadge, color: .seohaeColor)
+        let seohaeShort = String(localized: "shuttle.transfer.badge.seohae")
+        let chojiSeohae = TransferLine(stationID: "S26", name: seohaeBadge, color: .seohaeColor, shortName: seohaeShort)
         let transferStartDate = selectedTransferStartDate
 
         switch ShuttleTransferDisplaySettings.subwayDestination {
@@ -1072,7 +1067,8 @@ final class ShuttleTransferInfoView: UIView {
                 until: candidate.arrivalDate,
                 after: transferStartDate,
                 travelMinutes: travelMinutes
-            )
+            ),
+            plusMinutes: transferWaitingMinutes(until: candidate.arrivalDate, after: transferStartDate, travelMinutes: nil)
         )
         return TransferRow(
             name: candidate.line.name,
@@ -1081,7 +1077,8 @@ final class ShuttleTransferInfoView: UIView {
             vehicleType: .subway,
             timeline: [entry],
             connectorTitle: connectorTitle,
-            connectorTravelMinutes: connectorTravelMinutes
+            connectorTravelMinutes: connectorTravelMinutes,
+            shortName: candidate.line.shortName
         )
     }
 
@@ -1154,7 +1151,8 @@ final class ShuttleTransferInfoView: UIView {
                     direction: -1,
                     source: .realtime,
                     clockTime: nil,
-                    waitingMinutes: transferWaitingMinutes(until: arrivalDate)
+                    waitingMinutes: transferWaitingMinutes(until: arrivalDate),
+                    plusMinutes: transferPlusMinutes(until: arrivalDate)
                 )
             }
             .sorted { ($0.minutes ?? .max) < ($1.minutes ?? .max) }
@@ -1181,7 +1179,8 @@ final class ShuttleTransferInfoView: UIView {
                     direction: -1,
                     source: .arrivalLog,
                     clockTime: $0,
-                    waitingMinutes: transferWaitingMinutes(until: $0)
+                    waitingMinutes: transferWaitingMinutes(until: $0),
+                    plusMinutes: transferPlusMinutes(until: $0)
                 )
             }
         let timeline = Array((realtimeEntries + Array(logTimeline)).prefix(2))
@@ -1192,7 +1191,8 @@ final class ShuttleTransferInfoView: UIView {
                 targetName: String(localized: "shuttle.transfer.target.terminal"),
                 color: .transferBusColor,
                 vehicleType: .bus,
-                timeline: timeline
+                timeline: timeline,
+                shortName: String(localized: "shuttle.transfer.badge.bus50")
             )
         ]
     }
@@ -1242,6 +1242,10 @@ extension ShuttleTransferInfoView {
             after: selectedTransferStartDate,
             travelMinutes: inlineConnectorTravelMinutes
         )
+    }
+
+    private func transferPlusMinutes(until arrivalDate: Foundation.Date) -> Int? {
+        transferWaitingMinutes(until: arrivalDate, after: selectedTransferStartDate, travelMinutes: nil)
     }
 
     private func transferWaitingMinutes(

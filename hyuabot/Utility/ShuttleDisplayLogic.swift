@@ -6,7 +6,14 @@ import Foundation
 
 enum ShuttleDisplayLogic {
     struct RowTimes: Equatable {
+        /// The large value on the right: minutes left (or "departing") or the clock time.
         let trailing: String
+        /// The small line under it: the clock time when minutes are shown, otherwise the minutes left.
+        let subtitle: String
+        /// "HH:mm" departure time, for VoiceOver.
+        let clock: String
+        /// "N min later" or "departing", for VoiceOver.
+        let afterText: String
         let isSoon: Bool
     }
 
@@ -24,7 +31,7 @@ enum ShuttleDisplayLogic {
         return String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
     }
 
-    /// The single time value shown on the right of a row: minutes left, or the clock time.
+    /// The time values on the right of a row (Android ShuttleDepartureLine): one large value and a small subtitle.
     static func rowTimes(
         departure: Date,
         now: Date,
@@ -33,11 +40,19 @@ enum ShuttleDisplayLogic {
     ) -> RowTimes {
         let minutes = minutesUntil(departure, now: now)
         let isSoon = minutes <= 1
+        let clock = clockText(departure, calendar: calendar)
+        let soon = String(localized: "shuttle.row.soon")
+        let afterText = isSoon ? soon : String(format: String(localized: "shuttle.row.after_minutes.%lld"), minutes)
         guard showsRemainingTime else {
-            return RowTimes(trailing: clockText(departure, calendar: calendar), isSoon: isSoon)
+            return RowTimes(trailing: clock, subtitle: afterText, clock: clock, afterText: afterText, isSoon: isSoon)
         }
-        let remaining = String(format: String(localized: "shuttle.realtime.duration.format.%lld"), minutes)
-        return RowTimes(trailing: remaining, isSoon: isSoon)
+        return RowTimes(
+            trailing: isSoon ? soon : String(format: String(localized: "shuttle.row.minutes.%lld"), minutes),
+            subtitle: String(format: String(localized: "shuttle.row.departs_at.%@"), clock),
+            clock: clock,
+            afterText: afterText,
+            isSoon: isSoon
+        )
     }
 
     static func serviceMinutes(hour: Int, minute: Int) -> Int {
@@ -202,37 +217,6 @@ enum ShuttleDisplayLogic {
               let arrival = arrival(destinationKey: destinationKey, boardingTime: boardingTime, stops: stops),
               let name = stopShortName(arrival.stop) else { return nil }
         return "\(name) \(arrival.clock)"
-    }
-
-    enum RouteChipKind: Equatable {
-        case direct, circular, jungang, terminal, fallback
-    }
-
-    static func routeChipKind(stopID: String, destinationKey: String?, routeTag: String) -> RouteChipKind {
-        if routeTag == "C" {
-            return .circular
-        }
-        guard let destinationKey else {
-            switch routeTag {
-            case "DH": return .direct
-            case "DY": return .terminal
-            case "DJ": return .jungang
-            default: return .fallback
-            }
-        }
-        if destinationKey == "JUNGANG" {
-            return .jungang
-        }
-        if destinationKey == "TERMINAL", stopID == "station" {
-            return .circular
-        }
-        if destinationKey == "CAMPUS", routeTag == "DJ" {
-            return .jungang
-        }
-        if ["DH", "DY", "DJ"].contains(routeTag) {
-            return .direct
-        }
-        return .fallback
     }
 
     enum TimetableRowState: Equatable {

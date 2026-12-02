@@ -36,7 +36,6 @@ class ShuttleRealtimeTabVC: UIViewController {
     var onActiveTableChanged: (() -> Void)?
     private(set) var transferInfoView: ShuttleTransferInfoView?
     private var transferInfoViewsByIndexPath: [IndexPath: ShuttleTransferInfoView] = [:]
-    private var transferInfoViewsByOrderSeq: [String: ShuttleTransferInfoView] = [:]
     private var expandedShuttleIndexPath: IndexPath?
     private var isAnimatingShuttleExpansion = false
     private var latestTransferData: ShuttleRealtimePageQuery.Data?
@@ -141,7 +140,6 @@ class ShuttleRealtimeTabVC: UIViewController {
             stopID: self.stopID
         )
         super.init(nibName: nil, bundle: nil)
-        timetableDelegate.transferViewProvider = { [weak self] item in self?.orderTransferViews(for: item) ?? [] }
     }
 
     @available(*, unavailable)
@@ -229,9 +227,6 @@ class ShuttleRealtimeTabVC: UIViewController {
                 guard let self else { return }
                 latestTransferData = data
                 for transferView in transferInfoViewsByIndexPath.values {
-                    transferView.setup(data: data)
-                }
-                for transferView in transferInfoViewsByOrderSeq.values {
                     transferView.setup(data: data)
                 }
                 shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
@@ -403,35 +398,6 @@ class ShuttleRealtimeTabVC: UIViewController {
         case 1: .terminal
         case 2: .jungangStation
         default: nil
-        }
-    }
-
-    private func orderTransferViews(
-        for item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order
-    ) -> [ShuttleTransferInfoView] {
-        guard shouldShowTransferSection else { return [] }
-        let stopNames = Set(item.stops.map(\.stop))
-        let destinations: [ShuttleTransferDestination] = switch item.route.tag {
-        case "DY" where stopNames.contains("terminal"): [.terminal]
-        case "DJ": []
-        default:
-            [
-                stopNames.contains("station") ? ShuttleTransferDestination.station : nil,
-                stopNames.contains("terminal") ? ShuttleTransferDestination.terminal : nil
-            ].compactMap { $0 }
-        }
-        return destinations.map { destination in
-            let cacheKey = "\(item.seq)-\(destination)"
-            let transferView: ShuttleTransferInfoView
-            if let cached = transferInfoViewsByOrderSeq[cacheKey] {
-                transferView = cached
-            } else {
-                transferView = ShuttleTransferInfoView(stopID: stopID, destination: destination, presentation: .inline)
-                transferInfoViewsByOrderSeq[cacheKey] = transferView
-            }
-            transferView.selectShuttle(item)
-            transferView.setup(data: latestTransferData)
-            return transferView
         }
     }
 
@@ -644,12 +610,18 @@ class ShuttleRealtimeTabVC: UIViewController {
     static func makeAlarmContext(
         stopID: ShuttleStopEnum,
         item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order,
-        directionDisplayName: String?
+        directionDisplayName: String?,
+        destinationKey: String? = nil
     ) -> ShuttleAlarmContext? {
         makeAlarmContext(
             stopID: stopID,
             routeName: item.route.name,
-            routeTag: item.route.tag,
+            chip: ShuttleDisplayLogic.realtimeChip(
+                stopID: ShuttleDisplayLogic.stopKey(stopID),
+                destinationKey: destinationKey,
+                routeTag: item.route.tag,
+                routeName: item.route.name
+            ),
             directionDisplayName: directionDisplayName,
             departureTime: item.time,
             stops: item.stops.map { ShuttleAlarmRouteStop(id: $0.stop, time: $0.time) }
@@ -659,12 +631,18 @@ class ShuttleRealtimeTabVC: UIViewController {
     static func makeAlarmContext(
         stopID: ShuttleStopEnum,
         item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry,
-        directionDisplayName: String?
+        directionDisplayName: String?,
+        destinationKey: String? = nil
     ) -> ShuttleAlarmContext? {
         makeAlarmContext(
             stopID: stopID,
             routeName: item.route.name,
-            routeTag: item.route.tag,
+            chip: ShuttleDisplayLogic.realtimeChip(
+                stopID: ShuttleDisplayLogic.stopKey(stopID),
+                destinationKey: destinationKey,
+                routeTag: item.route.tag,
+                routeName: item.route.name
+            ),
             directionDisplayName: directionDisplayName,
             departureTime: item.time,
             stops: item.stops.map { ShuttleAlarmRouteStop(id: $0.stop, time: $0.time) }
@@ -674,7 +652,7 @@ class ShuttleRealtimeTabVC: UIViewController {
     private static func makeAlarmContext(
         stopID: ShuttleStopEnum,
         routeName: String,
-        routeTag: String,
+        chip: ShuttleDisplayLogic.RouteChip,
         directionDisplayName: String?,
         departureTime: LocalTime,
         stops: [ShuttleAlarmRouteStop]
@@ -709,17 +687,18 @@ class ShuttleRealtimeTabVC: UIViewController {
         let orderedStops = normalizedStops
         let key = ["shuttle", boardingStopID, routeName, departureTime.replacingOccurrences(of: ":", with: "")].joined(separator: "_")
         let minutes = max(Int(ceil(departureDate.timeIntervalSince(Foundation.Date.now) / 60)), 0)
+        // The alarm shows the same chip as the row it was set from (Android alarmSpec uses row.chip).
         return ShuttleAlarmContext(
             key: key,
             routeName: routeName,
-            routeDisplayName: shuttleAlarmRouteDisplayName(stopID: stopID, routeName: routeName, routeTag: routeTag),
+            routeDisplayName: chip.label.text,
             directionDisplayName: directionDisplayName ?? normalizedStops.last?.name ?? boardingStop.name,
             boardingStop: boardingStop,
             routeStops: orderedStops,
             departureTime: departureDate,
             minutesUntilDeparture: minutes,
             createdAt: Foundation.Date.now,
-            chipKind: ShuttleDisplayLogic.routeChipKind(stopID: boardingStopID, destinationKey: nil, routeTag: routeTag)
+            chipKind: chip.kind
         )
     }
 
@@ -795,38 +774,6 @@ class ShuttleRealtimeTabVC: UIViewController {
         components.minute = timeComponents.minute
         components.second = timeComponents.second
         return calendar.date(from: components) ?? time
-    }
-
-    private static func shuttleAlarmRouteDisplayName(stopID: ShuttleStopEnum, routeName: String, routeTag: String) -> String {
-        switch stopID {
-        case .dormiotryOut, .shuttlecockOut:
-            switch routeTag {
-            case "DH": return String(localized: "shuttle_type_school_station")
-            case "DY": return String(localized: "shuttle_type_school_terminal")
-            case "DJ": return String(localized: "shuttle_type_school_jungang_station")
-            case "C": return String(localized: "shuttle_type_school_circular")
-            default: return routeName
-            }
-        case .station:
-            if routeTag == "DH" {
-                return routeName
-                    .hasSuffix("S") ? String(localized: "shuttle_type_shuttlecock") : String(localized: "shuttle_type_dormitory")
-            } else if routeTag == "DJ" {
-                return String(localized: "shuttle_type_jungang_station")
-            } else if routeTag == "C" {
-                return routeName
-                    .hasSuffix("S") ? String(localized: "shuttle_type_station_circular_shuttlecock") :
-                    String(localized: "shuttle_type_station_circular_dormitory")
-            }
-            return routeName
-        case .terminal:
-            return routeName.hasSuffix("S") ? String(localized: "shuttle_type_shuttlecock") : String(localized: "shuttle_type_dormitory")
-        case .jungangStation:
-            return String(localized: "shuttle_type_dormitory")
-        case .shuttlecockIn:
-            return routeName
-                .hasSuffix("S") ? String(localized: "shuttle_type_shuttlecock_finishing") : String(localized: "shuttle_type_dormitory")
-        }
     }
 
     private static func normalizedScheduleDate(for date: Foundation.Date, after previousDate: Foundation.Date) -> Foundation.Date {
@@ -1153,7 +1100,15 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
                 isAlarmActive: isBoardingAlarmActive(stopID: stopID, item: item, directionDisplayName: direction),
                 onAlarm: { [weak self] in
                     guard let self,
-                          let context = Self.makeAlarmContext(stopID: stopID, item: item, directionDisplayName: direction)
+                          let context = Self.makeAlarmContext(
+                              stopID: stopID,
+                              item: item,
+                              directionDisplayName: direction,
+                              destinationKey: ShuttleDisplayLogic.destinationKey(
+                                  stopID: ShuttleDisplayLogic.stopKey(stopID),
+                                  section: section
+                              )
+                          )
                     else { return }
                     showAlarmVC(stopID, context)
                 },
@@ -1413,7 +1368,7 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
             0
         }
         return ShuttleRealtimeFooterView.cardGap + ShuttleRealtimeFooterView.timetableButtonHeight
-            + ShuttleRealtimeCellView.informationRowHeight * CGFloat(effectiveAlternativesCount)
+            + ShuttleRealtimeFooterView.alternativeRowHeight * CGFloat(effectiveAlternativesCount)
     }
 
     static func emptyRowHeight(

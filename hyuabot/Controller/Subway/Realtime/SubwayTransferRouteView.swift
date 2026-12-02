@@ -5,10 +5,11 @@
 import SnapKit
 import UIKit
 
+/// One fast-transfer route (Android SubwayTransferRouteRow): the first train, then (when transferring)
+/// a wait line and the second train, joined by a rail of dots, line colours and a transfer ring.
 final class SubwayTransferRouteView: UIView {
     private let stack = UIStackView()
     private let separator = UIView()
-    private var transferNode: UIView?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -17,7 +18,7 @@ final class SubwayTransferRouteView: UIView {
         stack.spacing = 0
         addSubview(stack)
         stack.snp.makeConstraints { make in
-            make.edges.equalToSuperview().inset(UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16))
+            make.edges.equalToSuperview().inset(UIEdgeInsets(top: 6, left: 16, bottom: 6, right: 16))
         }
         separator.backgroundColor = SettingsStyle.Color.separator
         addSubview(separator)
@@ -25,174 +26,221 @@ final class SubwayTransferRouteView: UIView {
             make.top.equalToSuperview()
             make.leading.equalToSuperview().inset(16)
             make.trailing.equalToSuperview()
-            make.height.equalTo(1)
+            make.height.equalTo(1 / UIScreen.main.scale)
         }
     }
 
-    func configure(_ model: SubwayTransferRouteModel, showsSeparator: Bool) {
+    func configure(_ model: SubwayTransferRouteModel) {
         accessibilityLabel = model.accessibilityLabel
-        separator.isHidden = !showsSeparator
-        transferNode = nil
         for view in stack.arrangedSubviews {
             stack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        stack.addArrangedSubview(legRow(model.first, isFirst: true, hasSecond: model.second != nil))
-        if let second = model.second {
-            stack.addArrangedSubview(transferRow(
-                station: model.transferStation ?? "",
-                wait: model.waitText,
-                first: model.first,
-                second: second
+        let second = model.second
+        stack.addArrangedSubview(routeLine(
+            rail: SubwayRailView(top: nil, bottom: second == nil ? nil : model.first.line.color, node: .dot(model.first.line.color)),
+            content: legContent(model.first, trailing: firstTrailingLabel(model.first))
+        ))
+        if let second {
+            stack.addArrangedSubview(routeLine(
+                rail: SubwayRailView(top: model.first.line.color, bottom: second.line.color, node: .transfer),
+                content: waitContent(model.waitText)
             ))
-            stack.addArrangedSubview(legRow(second, isFirst: false, hasSecond: true))
+            stack.addArrangedSubview(routeLine(
+                rail: SubwayRailView(top: second.line.color, bottom: nil, node: .dot(second.line.color)),
+                content: legContent(second, trailing: smallLabel(second.trailingText))
+            ))
         }
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        transferNode?.layer.borderColor = SettingsStyle.Color.secondaryText.resolvedColor(with: traitCollection).cgColor
-    }
-
-    private func legRow(_ leg: SubwayTransferLegModel, isFirst: Bool, hasSecond: Bool) -> UIView {
+    private func routeLine(rail: UIView, content: UIView) -> UIView {
         let row = UIView()
-        let rail = railView(line: leg.line, isFirst: isFirst, hasSecond: hasSecond)
-        let destination = UILabel()
-        destination.font = SettingsStyle.font(15, bold: true)
-        destination.textColor = SettingsStyle.Color.text
-        destination.setKoreanTranslatedText(leg.destination)
-        destination.attributedText = SettingsStyle.attributedText(
-            destination.text ?? leg.destination,
-            font: SettingsStyle.font(15, bold: true),
-            color: SettingsStyle.Color.text,
-            lineHeight: 20,
-            lineBreakMode: .byTruncatingTail
-        )
-        destination.lineBreakMode = .byTruncatingTail
-        destination.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let lineName = UILabel()
-        lineName.attributedText = SettingsStyle.attributedText(
-            leg.lineName, font: SettingsStyle.font(13), color: SettingsStyle.Color.secondaryText, lineHeight: 18
-        )
-        lineName.setContentHuggingPriority(.required, for: .horizontal)
-        let labels = UIStackView(arrangedSubviews: [destination, lineName])
-        labels.spacing = 6
-        labels.alignment = .firstBaseline
-        let trailing = UILabel()
-        trailing.text = leg.trailingText
-        trailing.font = leg.isStrong ? SettingsStyle.monospacedDigitFont(15, bold: true) : SettingsStyle.font(13)
-        trailing.textColor = leg.isStrong && leg.isSoon ? SettingsStyle.Color
-            .subwaySoon : (leg.isStrong ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText)
-        trailing.setContentHuggingPriority(.required, for: .horizontal)
-        trailing.setContentCompressionResistancePriority(.required, for: .horizontal)
-        row.addSubview(rail)
-        row.addSubview(labels)
-        row.addSubview(trailing)
-        rail.snp.makeConstraints { make in
-            make.leading.equalToSuperview()
-            make.width.equalTo(12)
-            make.top.bottom.equalToSuperview()
-        }
-        labels.snp.makeConstraints { make in
-            make.leading.equalTo(rail.snp.trailing).offset(12)
-            make.centerY.equalToSuperview()
-            make.top.bottom.equalToSuperview().inset(6)
-        }
-        trailing.snp.makeConstraints { make in
-            make.leading.greaterThanOrEqualTo(labels.snp.trailing).offset(8)
-            make.trailing.equalToSuperview()
-            make.centerY.equalToSuperview()
-        }
-        row.snp.makeConstraints { $0.height.greaterThanOrEqualTo(32) }
-        return row
-    }
-
-    private func transferRow(station: String, wait: String?, first: SubwayTransferLegModel, second: SubwayTransferLegModel) -> UIView {
-        let row = UIView()
-        let rail = transferRailView(first: first.line, second: second.line)
-        let stationLabel = UILabel()
-        stationLabel.attributedText = SettingsStyle.attributedText(
-            station, font: SettingsStyle.font(13, bold: true), color: SettingsStyle.Color.secondaryText, lineHeight: 18
-        )
-        let waitLabel = UILabel()
-        waitLabel.attributedText = wait.map {
-            SettingsStyle.attributedText(
-                $0, font: SettingsStyle.monospacedDigitFont(13), color: SettingsStyle.Color.secondaryText, lineHeight: 18
-            )
-        }
-        let content = UIStackView(arrangedSubviews: [stationLabel, waitLabel])
-        content.spacing = 4
         row.addSubview(rail)
         row.addSubview(content)
         rail.snp.makeConstraints { make in
-            make.leading.equalToSuperview()
+            make.leading.top.bottom.equalToSuperview()
             make.width.equalTo(12)
-            make.top.bottom.equalToSuperview()
         }
         content.snp.makeConstraints { make in
             make.leading.equalTo(rail.snp.trailing).offset(12)
-            make.centerY.equalToSuperview()
-            make.top.greaterThanOrEqualToSuperview()
-            make.bottom.lessThanOrEqualToSuperview()
-            make.trailing.lessThanOrEqualToSuperview()
+            make.trailing.equalToSuperview()
+            make.top.bottom.equalToSuperview().inset(4)
         }
         row.snp.makeConstraints { $0.height.greaterThanOrEqualTo(36) }
         return row
     }
 
-    private func transferRailView(first: SubwayRouteLine, second: SubwayRouteLine) -> UIView {
-        let rail = UIView()
-        let top = UIView()
-        top.backgroundColor = first.color
-        let node = UIView()
-        node.backgroundColor = SettingsStyle.Color.card
-        node.layer.cornerRadius = 6
-        node.layer.borderWidth = 2
-        node.layer.borderColor = SettingsStyle.Color.secondaryText.resolvedColor(with: traitCollection).cgColor
-        transferNode = node
-        let bottom = UIView()
-        bottom.backgroundColor = second.color
-        [top, node, bottom].forEach(rail.addSubview)
-        top.snp.makeConstraints { make in
-            make.top.centerX.equalToSuperview()
-            make.width.equalTo(2)
-            make.bottom.equalTo(node.snp.top)
-        }
-        node.snp.makeConstraints { $0.center.equalToSuperview(); $0.size.equalTo(12) }
-        bottom.snp.makeConstraints { make in
-            make.bottom.centerX.equalToSuperview()
-            make.width.equalTo(2)
-            make.top.equalTo(node.snp.bottom)
-        }
-        return rail
+    private func legContent(_ leg: SubwayTransferLegModel, trailing: UILabel) -> UIView {
+        let destination = UILabel()
+        destination.numberOfLines = 2
+        destination.setKoreanTranslatedText(leg.destination)
+        destination.attributedText = SettingsStyle.attributedText(
+            destination.text ?? leg.destination,
+            font: SettingsStyle.font(16, bold: true),
+            color: SettingsStyle.Color.text,
+            lineHeight: 20,
+            lineBreakMode: .byTruncatingTail
+        )
+        destination.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        trailing.setContentHuggingPriority(.required, for: .horizontal)
+        trailing.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let content = UIStackView(arrangedSubviews: [destination, trailing])
+        content.axis = .horizontal
+        content.alignment = .center
+        content.spacing = 12
+        return content
     }
 
-    private func railView(line: SubwayRouteLine, isFirst: Bool, hasSecond: Bool) -> UIView {
-        let rail = UIView()
-        let top = UIView()
-        top.backgroundColor = isFirst ? .clear : line.color
-        let dot = UIView()
-        dot.backgroundColor = line.color
-        dot.layer.cornerRadius = 5
-        let bottom = UIView()
-        bottom.backgroundColor = isFirst && hasSecond ? line.color : .clear
-        [top, dot, bottom].forEach(rail.addSubview)
-        top.snp.makeConstraints { make in
-            make.top.centerX.equalToSuperview()
-            make.width.equalTo(2)
-            make.bottom.equalTo(dot.snp.top)
+    /// The first train's value: "5분 후" at 17pt bold (accent when departing now), or its position at 13pt.
+    private func firstTrailingLabel(_ leg: SubwayTransferLegModel) -> UILabel {
+        guard leg.isStrong else { return smallLabel(leg.trailingText) }
+        let label = UILabel()
+        label.attributedText = SettingsStyle.attributedText(
+            leg.trailingText,
+            font: SettingsStyle.monospacedDigitFont(17, bold: true),
+            color: leg.isSoon ? SettingsStyle.Color.accentText : SettingsStyle.Color.text,
+            lineHeight: 22,
+            alignment: .right
+        )
+        return label
+    }
+
+    private func smallLabel(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.attributedText = SettingsStyle.attributedText(
+            text,
+            font: SettingsStyle.monospacedDigitFont(13),
+            color: SettingsStyle.Color.secondaryText,
+            lineHeight: 18,
+            alignment: .right
+        )
+        return label
+    }
+
+    private func waitContent(_ wait: String?) -> UIView {
+        let content = UIView()
+        let label = smallLabel(wait ?? "")
+        content.addSubview(label)
+        label.snp.makeConstraints { make in
+            make.trailing.centerY.equalToSuperview()
+            make.leading.greaterThanOrEqualToSuperview()
+            make.top.greaterThanOrEqualToSuperview()
+            make.bottom.lessThanOrEqualToSuperview()
         }
-        dot.snp.makeConstraints { $0.center.equalToSuperview(); $0.size.equalTo(10) }
-        bottom.snp.makeConstraints { make in
-            make.bottom.centerX.equalToSuperview()
-            make.width.equalTo(2)
-            make.top.equalTo(dot.snp.bottom)
-        }
-        return rail
+        return content
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// The 12pt rail column of a route line: top and bottom halves of a 2pt line, and a dot or a transfer ring at the centre.
+final class SubwayRailView: UIView {
+    enum Node: Equatable {
+        case dot(UIColor)
+        case transfer
+    }
+
+    private let top: UIColor?
+    private let bottom: UIColor?
+    private let node: Node
+
+    init(top: UIColor?, bottom: UIColor?, node: Node) {
+        self.top = top
+        self.bottom = bottom
+        self.node = node
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isOpaque = false
+        contentMode = .redraw
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _: UITraitCollection) in
+            view.setNeedsDisplay()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        context.setLineWidth(2)
+        if let top {
+            context.setStrokeColor(top.resolvedColor(with: traitCollection).cgColor)
+            context.strokeLineSegments(between: [CGPoint(x: center.x, y: 0), center])
+        }
+        if let bottom {
+            context.setStrokeColor(bottom.resolvedColor(with: traitCollection).cgColor)
+            context.strokeLineSegments(between: [center, CGPoint(x: center.x, y: bounds.height)])
+        }
+        switch node {
+        case let .dot(color):
+            context.setFillColor(color.resolvedColor(with: traitCollection).cgColor)
+            context.fillEllipse(in: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10))
+        case .transfer:
+            SubwayTransferIconView.drawTransferNode(in: context, center: center, traits: traitCollection)
+        }
+    }
+}
+
+/// The 34x12 fast-transfer header icon (Android SubwayTransferIcon): a dot and line in the first line's colour,
+/// the transfer ring, then a line and dot in the second line's colour.
+final class SubwayTransferIconView: UIView {
+    static let size = CGSize(width: 34, height: 12)
+    private var from: UIColor = .clear
+    private var to: UIColor = .clear
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isAccessibilityElement = false
+        accessibilityIdentifier = "subway.transfer.icon"
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _: UITraitCollection) in
+            view.setNeedsDisplay()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(from: SubwayRouteLine, to: SubwayRouteLine) {
+        self.from = from.color
+        self.to = to.color
+        setNeedsDisplay()
+    }
+
+    override var intrinsicContentSize: CGSize { Self.size }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        let centerY = bounds.midY
+        let fromColor = from.resolvedColor(with: traitCollection).cgColor
+        let toColor = to.resolvedColor(with: traitCollection).cgColor
+        context.setLineWidth(2)
+        context.setStrokeColor(fromColor)
+        context.strokeLineSegments(between: [CGPoint(x: 4, y: centerY), CGPoint(x: 14, y: centerY)])
+        context.setStrokeColor(toColor)
+        context.strokeLineSegments(between: [CGPoint(x: 20, y: centerY), CGPoint(x: 30, y: centerY)])
+        context.setFillColor(fromColor)
+        context.fillEllipse(in: CGRect(x: 0.5, y: centerY - 3.5, width: 7, height: 7))
+        context.setFillColor(toColor)
+        context.fillEllipse(in: CGRect(x: 26.5, y: centerY - 3.5, width: 7, height: 7))
+        Self.drawTransferNode(in: context, center: CGPoint(x: 17, y: centerY), traits: traitCollection)
+    }
+
+    /// The transfer ring: a card-coloured r6 disc with a 2pt secondary-text ring of radius 5.
+    static func drawTransferNode(in context: CGContext, center: CGPoint, traits: UITraitCollection) {
+        context.setFillColor(SettingsStyle.Color.card.resolvedColor(with: traits).cgColor)
+        context.fillEllipse(in: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12))
+        context.setStrokeColor(SettingsStyle.Color.secondaryText.resolvedColor(with: traits).cgColor)
+        context.setLineWidth(2)
+        context.strokeEllipse(in: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10))
     }
 }

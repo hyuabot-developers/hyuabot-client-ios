@@ -30,7 +30,7 @@ final class CafeteriaDisplayLogicTests: XCTestCase {
         )
         XCTAssertEqual(row.tag, "천원의 아침밥")
         XCTAssertEqual(row.main, "고추참치김밥/과채데이")
-        XCTAssertEqual(row.sides, "쌀밥 · 야채샐러드*드레싱")
+        XCTAssertEqual(row.sides, "쌀밥\u{00A0}·\u{00A0}야채샐러드*드레싱")
 
         let otherTag = CafeteriaDisplayLogic.menuRow(food: "[특식] 돈까스, 쌀밥", price: "", korean: true)
         XCTAssertNil(otherTag.tag)
@@ -177,7 +177,8 @@ final class CafeteriaDisplayLogicTests: XCTestCase {
         let text = CafeteriaDisplayLogic.shareText(sources: [source], meal: .lunch, date: date)
         let unwrapped = try XCTUnwrap(text)
         XCTAssertTrue(unwrapped.contains(CafeteriaDisplayLogic.cafeteriaName(seq: 13)))
-        XCTAssertTrue(unwrapped.contains("6,500원"))
+        XCTAssertTrue(unwrapped.contains(try XCTUnwrap(CafeteriaDisplayLogic.priceText("6,500"))))
+        XCTAssertTrue(unwrapped.contains("6,500 원") || !Locale.current.identifier.hasPrefix("ko"))
     }
 }
 

@@ -165,7 +165,9 @@ enum CafeteriaDisplayLogic {
         return CafeteriaMenuRowModel(
             tag: tag,
             main: localizedFood(parts.first ?? content, korean: korean),
-            sides: parts.dropFirst().isEmpty ? nil : parts.dropFirst().map { localizedFood($0, korean: korean) }.joined(separator: " · "),
+            sides: parts.dropFirst().isEmpty ? nil : parts.dropFirst()
+                .map { localizedFood($0, korean: korean) }
+                .joined(separator: "\u{00A0}·\u{00A0}"),
             price: priceText(price)
         )
     }

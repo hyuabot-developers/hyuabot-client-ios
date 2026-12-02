@@ -21,6 +21,7 @@ private final class ExtendedHitAreaButton: UIButton {
 class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
     static let reuseIdentifier = "ShuttleRealtimeFooterView"
     static let timetableButtonHeight: CGFloat = 44
+    static let alternativeRowHeight: CGFloat = 56
     static let cardGap: CGFloat = HYUMetrics.Layout.cardGap
     static let connectorSpacing: CGFloat = 8
     private var showEntireTimetable: ((_ stop: ShuttleStopEnum, _ section: Int) -> Void)?
@@ -178,7 +179,7 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
             let row = makeAlternativeRow(alternative: alternative, index: index)
             busAlternativeStackView.addArrangedSubview(row)
             row.snp.makeConstraints { make in
-                make.height.equalTo(ShuttleRealtimeCellView.informationRowHeight)
+                make.height.equalTo(Self.alternativeRowHeight)
             }
         }
         busAlternativeContainer.isHidden = false

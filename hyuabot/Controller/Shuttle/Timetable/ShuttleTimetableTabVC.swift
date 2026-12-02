@@ -248,12 +248,13 @@ extension ShuttleTimetableTabVC: UITableViewDelegate, UITableViewDataSource {
         cell.setupUI(option: options, item: items[itemIndex])
         let isLast = indexPath.section == projection.sections.count - 1 && indexPath.row == projection.sections[indexPath.section]
             .itemIndices.count - 1
-        cell.apply(state: projection.states[itemIndex], roundsBottom: isLast)
         let departure = ShuttleDisplayLogic.serviceMinutes(time: items[itemIndex].time)
-        if projection.states[itemIndex] == .next, let nowMinutes, let departure {
-            let remaining = max(0, departure - nowMinutes)
-            cell.setNextBadge(String(format: String(localized: "intent.common.minutes.later"), String(remaining)))
+        let minutesUntil: Int? = if projection.states[itemIndex] == .next, let nowMinutes, let departure {
+            max(0, departure - nowMinutes)
+        } else {
+            nil
         }
+        cell.apply(state: projection.states[itemIndex], roundsBottom: isLast, minutesUntil: minutesUntil)
         return cell
     }
 

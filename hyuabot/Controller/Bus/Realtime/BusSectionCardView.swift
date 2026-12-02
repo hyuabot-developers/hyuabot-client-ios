@@ -12,9 +12,12 @@ struct BusSectionContent: Equatable {
     let stopName: String
     let rows: [BusArrivalRowModel]
     let isLoading: Bool
+    /// The bare direction name shown as "%@ 방면" under the stop name.
+    var direction: String?
 }
 
 final class BusSectionCardView: UIView {
+    static let headerMinHeight: CGFloat = 56
     var onStopInfoTap: (() -> Void)?
     var onTimetableTap: (() -> Void)?
     var onLogTap: (() -> Void)?
@@ -23,6 +26,7 @@ final class BusSectionCardView: UIView {
     let logButton = BusSectionFooterButton()
     private let header = UIView()
     private let stopLabel = UILabel()
+    private let directionLabel = UILabel()
     private let bodyStack = UIStackView()
     private var routeNames: [String] = []
 
@@ -36,7 +40,7 @@ final class BusSectionCardView: UIView {
         bodyStack.spacing = 0
         let footer = makeFooter()
         [header, bodyStack, footer].forEach(addSubview)
-        header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.equalTo(48) }
+        header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.greaterThanOrEqualTo(Self.headerMinHeight) }
         bodyStack.snp.makeConstraints { $0.top.equalTo(header.snp.bottom); $0.leading.trailing.equalToSuperview() }
         footer.snp.makeConstraints {
             $0.top.equalTo(bodyStack.snp.bottom)
@@ -58,48 +62,61 @@ final class BusSectionCardView: UIView {
             lineBreakMode: .byTruncatingTail
         )
         stopInfoButton.accessibilityLabel = String(format: String(localized: "bus.realtime.stop_info.%@"), content.stopName)
+        let direction = content.direction.map { String(format: String(localized: "bus.realtime.direction.%@"), $0) }
+        directionLabel.attributedText = direction.map {
+            SettingsStyle.attributedText(
+                $0, font: SettingsStyle.font(13), color: SettingsStyle.Color.secondaryText,
+                lineHeight: 18, lineBreakMode: .byTruncatingTail
+            )
+        }
+        directionLabel.isHidden = direction == nil
         rebuildBody(content)
     }
 
     private func setupHeader() {
+        let largeText = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         stopLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         stopLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         stopLabel.font = SettingsStyle.font(15, bold: true)
         stopLabel.adjustsFontForContentSizeCategory = true
-        stopLabel.numberOfLines = 1
+        stopLabel.numberOfLines = largeText ? 2 : 1
         stopLabel.lineBreakMode = .byTruncatingTail
         stopLabel.accessibilityTraits = .header
-        let symbol = UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        directionLabel.numberOfLines = largeText ? 2 : 1
+        directionLabel.adjustsFontForContentSizeCategory = true
+        directionLabel.accessibilityIdentifier = "bus.section.direction"
+        directionLabel.isHidden = true
+        let symbol = UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
         stopInfoButton.setImage(UIImage(systemName: "info.circle", withConfiguration: symbol), for: .normal)
-        stopInfoButton.tintColor = SettingsStyle.Color.secondaryText
+        stopInfoButton.tintColor = SettingsStyle.Color.link
         stopInfoButton.accessibilityIdentifier = "bus.section.stopInfo"
         stopInfoButton.accessibilityLabel = String(format: String(localized: "bus.realtime.stop_info.%@"), "")
-        [stopLabel, stopInfoButton].forEach(header.addSubview)
-        stopLabel.snp.makeConstraints {
+        let titles = UIStackView(arrangedSubviews: [stopLabel, directionLabel])
+        titles.axis = .vertical
+        titles.spacing = 4
+        [titles, stopInfoButton].forEach(header.addSubview)
+        titles.snp.makeConstraints {
             $0.leading.equalToSuperview().inset(16)
-            $0.centerY.equalToSuperview()
-            $0.trailing.equalTo(stopInfoButton.snp.leading).offset(-4)
+            $0.top.bottom.equalToSuperview().inset(8)
+            $0.trailing.equalTo(stopInfoButton.snp.leading).offset(-10)
         }
         stopInfoButton.snp.makeConstraints { $0.trailing.equalToSuperview().inset(4); $0.centerY.equalToSuperview(); $0.size.equalTo(44) }
-        let line = UIView().then { $0.backgroundColor = SettingsStyle.Color.separator }
-        header.addSubview(line)
-        line.snp.makeConstraints { $0.leading.trailing.bottom.equalToSuperview(); $0.height.equalTo(1) }
     }
 
     private func rebuildBody(_ content: BusSectionContent) {
         bodyStack.arrangedSubviews.forEach { view in bodyStack.removeArrangedSubview(view); view.removeFromSuperview() }
         if content.isLoading { addSkeleton(); return }
         if content.rows.isEmpty { bodyStack.addArrangedSubview(emptyState()); return }
-        for (index, model) in content.rows.enumerated() {
+        for model in content.rows {
             let row = BusArrivalRowView()
-            row.configure(model, showsRouteBadge: true, showsSeparator: index > 0)
+            row.configure(model)
             bodyStack.addArrangedSubview(row)
         }
     }
 
     private func addSkeleton() {
         let widths: [(CGFloat, CGFloat)] = [(0.42, 0.56), (0.36, 0.44), (0.48, 0.30)]
-        for (index, width) in widths.enumerated() {
+        for width in widths {
             let row = UIView()
             let first = skeletonBar(height: 16, radius: 8)
             let second = skeletonBar(height: 12, radius: 6)
@@ -120,7 +137,7 @@ final class BusSectionCardView: UIView {
             first.snp.makeConstraints { $0.height.equalTo(16); $0.width.equalTo(left.snp.width) }
             second.snp.makeConstraints { $0.height.equalTo(12); $0.width.equalTo(left.snp.width).multipliedBy(width.1) }
             row.snp.makeConstraints { $0.height.equalTo(64) }
-            if index > 0 { addSeparator(to: row) }
+            addSeparator(to: row)
             bodyStack.addArrangedSubview(row)
         }
     }
@@ -144,24 +161,28 @@ final class BusSectionCardView: UIView {
         }
     }
 
+    /// Android BusEmptyRow: an inset divider, then a centred title and body, at least 88pt tall.
     private func emptyState() -> UIView {
-        let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
-        let icon = UIImageView(image: UIImage(systemName: "bus", withConfiguration: symbol))
-        icon.tintColor = SettingsStyle.Color.commuterFaint; icon.contentMode = .center
-        icon.backgroundColor = SettingsStyle.Color.segmentBackground; icon.layer.cornerRadius = 22
         let title = emptyLabel("bus.realtime.empty.title", size: 15, bold: true, color: SettingsStyle.Color.text, lineHeight: 20)
         let detail = emptyLabel(
             "bus.realtime.empty.detail", size: 13, bold: false,
             color: SettingsStyle.Color.secondaryText, lineHeight: 18
         )
-        let stack = UIStackView(arrangedSubviews: [icon, title, detail]); stack.axis = .vertical; stack.alignment = .center
-        stack.setCustomSpacing(12, after: icon); stack.setCustomSpacing(4, after: title)
-        let container = UIView(); container.addSubview(stack)
-        stack.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 24, left: 24, bottom: 28, right: 24)) }
-        icon.snp.makeConstraints { $0.size.equalTo(44) }
-        title.snp.makeConstraints { $0.leading.trailing.equalToSuperview() }
-        detail.snp.makeConstraints { $0.leading.trailing.equalToSuperview() }
-        container.layoutMargins = UIEdgeInsets(top: 24, left: 24, bottom: 28, right: 24)
+        let stack = UIStackView(arrangedSubviews: [title, detail])
+        stack.axis = .vertical
+        stack.alignment = .fill
+        stack.spacing = 2
+        let container = UIView()
+        container.accessibilityIdentifier = "bus.section.empty"
+        container.addSubview(stack)
+        stack.snp.makeConstraints {
+            $0.leading.trailing.equalToSuperview().inset(16)
+            $0.centerY.equalToSuperview()
+            $0.top.greaterThanOrEqualToSuperview().inset(14)
+            $0.bottom.lessThanOrEqualToSuperview().inset(14)
+        }
+        container.snp.makeConstraints { $0.height.greaterThanOrEqualTo(88) }
+        addSeparator(to: container)
         return container
     }
 
@@ -182,8 +203,8 @@ final class BusSectionCardView: UIView {
         let vertical = UIView().then { $0.backgroundColor = SettingsStyle.Color.separator }
         timetableButton.accessibilityIdentifier = "bus.section.timetable"
         logButton.accessibilityIdentifier = "bus.section.log"
-        setButton(timetableButton, title: String(localized: "bus.show.entire.timetable"), image: "clock")
-        setButton(logButton, title: String(localized: "bus.show.departure.log"), image: "clock.arrow.circlepath")
+        setButton(timetableButton, title: String(localized: "bus.show.entire.timetable"))
+        setButton(logButton, title: String(localized: "bus.show.departure.log"))
         footer.addSubview(top); footer.addSubview(timetableButton); footer.addSubview(logButton); footer.addSubview(vertical)
         top.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.equalTo(1) }
         timetableButton.snp.makeConstraints {
@@ -198,27 +219,23 @@ final class BusSectionCardView: UIView {
         }
         vertical.snp.makeConstraints {
             $0.centerX.equalToSuperview()
-            $0.top.equalTo(top.snp.bottom).offset(8)
-            $0.bottom.equalToSuperview().inset(8)
-            $0.width.equalTo(1)
+            $0.centerY.equalTo(timetableButton)
+            $0.size.equalTo(CGSize(width: 1, height: 20))
         }
         return footer
     }
 
-    private func setButton(_ button: UIButton, title: String, image: String) {
-        let symbol = UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)
-        let icon = UIImageView(image: UIImage(systemName: image, withConfiguration: symbol))
-        icon.tintColor = SettingsStyle.Color.link
-        icon.contentMode = .center
+    private func setButton(_ button: UIButton, title: String) {
         let label = UILabel()
         label.text = title
-        label.font = SettingsStyle.font(13, bold: true)
+        label.font = SettingsStyle.font(14, bold: true)
         label.adjustsFontForContentSizeCategory = true
         label.textColor = SettingsStyle.Color.link
-        let stack = UIStackView(arrangedSubviews: [icon, label])
+        label.numberOfLines = 2
+        label.textAlignment = .center
+        let stack = UIStackView(arrangedSubviews: [label])
         stack.axis = .horizontal
         stack.alignment = .center
-        stack.spacing = 6
         stack.isUserInteractionEnabled = false
         stack.isAccessibilityElement = false
         button.accessibilityLabel = title

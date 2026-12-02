@@ -23,6 +23,7 @@ final class SubwayDisplayLogicTests: XCTestCase {
         let scheduled = SubwayDisplayLogic.arrivalRow(info(minutes: 1, realtime: false))
         XCTAssertEqual(scheduled.minutesText, String(format: String(localized: "subway.realtime.minutes.%lld"), 1))
         XCTAssertFalse(scheduled.isSoon)
+        XCTAssertEqual(scheduled.subtitle, String(localized: "subway.realtime.a11y.timetable"))
         let statusSoon = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, status: 3))
         XCTAssertTrue(statusSoon.isSoon)
         XCTAssertEqual(statusSoon.subtitle, String(format: String(localized: "subway.realtime.status.departed.%@"), "Station"))
@@ -61,7 +62,7 @@ final class SubwayDisplayLogicTests: XCTestCase {
             route.second?.trailingText,
             String(format: String(localized: "subway.transfer.departure.%@"), "14:21")
         )
-        XCTAssertEqual(route.waitText, String(format: String(localized: "subway.transfer.wait.dot.%lld"), 5))
+        XCTAssertEqual(route.waitText, String(format: String(localized: "subway.transfer.wait.minutes.%lld"), 5))
         let direct = SubwayDisplayLogic.transferRoute(
             SubwayTransferRouteInfo(
                 first: .init(line: .line4, terminalName: "Terminal", minutes: 0),
@@ -115,6 +116,9 @@ final class SubwayDisplayLogicTests: XCTestCase {
         let transfers = SubwayDisplayLogic.transferSections(toIncheon: Array(repeating: route, count: 5), toHanyang: [], now: now)
         XCTAssertEqual(transfers.count, 2)
         XCTAssertEqual(transfers[0].title, String(localized: "subway.direction.transfer.up"))
+        XCTAssertEqual(transfers[0].badge, .transfer(from: .line4, to: .suin))
+        XCTAssertEqual(transfers[1].badge, .transfer(from: .suin, to: .line4))
+        XCTAssertEqual(transfers[1].emptyMessage, String(localized: "subway.realtime.empty.transfer.today"))
         XCTAssertFalse(transfers[0].isEmpty)
         XCTAssertTrue(transfers[1].isEmpty)
         if case let .transfers(rows) = transfers[0].rows {
