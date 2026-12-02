@@ -18,7 +18,10 @@ class ShuttleRealtimeTabVC: UIViewController {
     private let disposeBag = DisposeBag()
     private let destinationRefreshControl = UIRefreshControl()
     private let timetableRefreshControl = UIRefreshControl()
-    private let shuttleRealtimeSection: [String.LocalizationValue]
+    /// The direction cards this tab shows, in table-section order.
+    private(set) var sections: [ShuttleRealtimeSectionRef]
+    /// The favorites tab: cards from several stops, titled "stop → direction", always by destination.
+    let isFavorites: Bool
     private let refreshMethod: @MainActor () -> Void
     private let showEntireTimetable: @MainActor (ShuttleStopEnum, Int) -> Void
     private let showViaVCByOrder: @MainActor (ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) -> Void
@@ -27,6 +30,7 @@ class ShuttleRealtimeTabVC: UIViewController {
     private let showBusAlternativeStop: @MainActor (ShuttleStopEnum, ShuttleBusAlternativeDisplayData) -> Void
     private let showAlarmVC: @MainActor (ShuttleStopEnum, ShuttleAlarmContext) -> Void
     private let timetableDelegate: ShuttleRealtimeTimeTableDelegate
+    private let favoritesStore: ShuttleFavoritesStore
     private var headerExpandedStates: [Int: Bool] = [:]
     private var routeHeights: [Int: CGFloat] = [:]
     private weak var headerHost: UIView?
@@ -114,16 +118,14 @@ class ShuttleRealtimeTabVC: UIViewController {
         showViaVCByDestination: @escaping @MainActor (ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry) -> Void,
         showStopVC: @escaping @MainActor (ShuttleStopEnum) -> Void,
         showBusAlternativeStop: @escaping @MainActor (ShuttleStopEnum, ShuttleBusAlternativeDisplayData) -> Void,
-        showAlarmVC: @escaping @MainActor (ShuttleStopEnum, ShuttleAlarmContext) -> Void
+        showAlarmVC: @escaping @MainActor (ShuttleStopEnum, ShuttleAlarmContext) -> Void,
+        favorites: [ShuttleFavorite]? = nil,
+        favoritesStore: ShuttleFavoritesStore = .shared
     ) {
         self.stopID = stopID
-        if self.stopID == .dormiotryOut || self.stopID == .shuttlecockOut {
-            shuttleRealtimeSection = ["shuttle.desination.subway", "shuttle.desination.terminal", "shuttle.desination.jungang_station"]
-        } else if self.stopID == .station {
-            shuttleRealtimeSection = ["shuttle.desination.dormitory", "shuttle.desination.terminal", "shuttle.desination.jungang_station"]
-        } else {
-            shuttleRealtimeSection = ["shuttle.desination.dormitory"]
-        }
+        self.favoritesStore = favoritesStore
+        isFavorites = favorites != nil
+        sections = favorites.map(Self.sections(for:)) ?? ShuttleRealtimeSectionRef.sections(of: stopID)
         self.refreshMethod = refreshMethod
         self.showEntireTimetable = showEntireTimetable
         self.showViaVCByOrder = showViaVCByOrder
@@ -170,6 +172,24 @@ class ShuttleRealtimeTabVC: UIViewController {
         NotificationCenter.default.removeObserver(self)
     }
 
+    private static func sections(for favorites: [ShuttleFavorite]) -> [ShuttleRealtimeSectionRef] {
+        favorites.map { ShuttleRealtimeSectionRef(stop: $0.stop, section: $0.section) }
+    }
+
+    /// Replaces the favorites cards. Expanded rows and route maps start closed again.
+    func updateSections(_ favorites: [ShuttleFavorite]) {
+        sections = Self.sections(for: favorites)
+        headerExpandedStates = [:]
+        routeHeights = [:]
+        expandedShuttleIndexPath = nil
+        transferInfoViewsByIndexPath = [:]
+        transferInfoView = nil
+        guard isViewLoaded else { return }
+        UIView.performWithoutAnimation {
+            shuttleRealtimeTableView.reloadData()
+        }
+    }
+
     private func setupUI() {
         view.addSubview(shuttleRealtimeTableView)
         view.addSubview(shuttleRealtimeTableTimeView)
@@ -179,18 +199,19 @@ class ShuttleRealtimeTabVC: UIViewController {
         shuttleRealtimeTableTimeView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
-    }
-
-    private var shouldShowTransferSection: Bool {
-        stopID == .dormiotryOut || stopID == .shuttlecockOut
+        if isFavorites {
+            // The favorites tab always lists departures by destination, even in order mode.
+            shuttleRealtimeTableTimeView.isHidden = true
+        }
     }
 
     private func observeSubjects() {
         ShuttleRealtimeData.shared.showArrivalByTime.subscribe(onNext: { [weak self] showArrivalByTime in
-            self?.shuttleRealtimeTableView.isHidden = showArrivalByTime
-            self?.shuttleRealtimeTableTimeView.isHidden = !showArrivalByTime
-            self?.applyHeader()
-            self?.onActiveTableChanged?()
+            guard let self, !isFavorites else { return }
+            shuttleRealtimeTableView.isHidden = showArrivalByTime
+            shuttleRealtimeTableTimeView.isHidden = !showArrivalByTime
+            applyHeader()
+            onActiveTableChanged?()
         }).disposed(by: disposeBag)
 
         ShuttleRealtimeData.shared.isLoading
@@ -217,6 +238,11 @@ class ShuttleRealtimeTabVC: UIViewController {
             }
         }).disposed(by: disposeBag)
 
+        favoritesStore.changes.skip(1)
+            .subscribe(onNext: { [weak self] _ in
+                self?.updateVisibleFavoriteStars()
+            }).disposed(by: disposeBag)
+
         ShuttleRealtimeData.shared.busAlternatives
             .subscribe(onNext: { [weak self] alternatives in
                 self?.updateBusAlternatives(alternatives)
@@ -234,6 +260,31 @@ class ShuttleRealtimeTabVC: UIViewController {
                     shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
                 }
             }).disposed(by: disposeBag)
+    }
+
+    /// The favorites tab can show the same direction from several stops, so its cards read out the stop too.
+    private func spokenName(_ favorite: ShuttleFavorite) -> String {
+        guard isFavorites else { return favorite.directionName }
+        return String(
+            format: String(localized: "shuttle.realtime.favorite.a11y_name.%@.%@"),
+            favorite.stopName,
+            favorite.directionName
+        )
+    }
+
+    private func favorite(section: Int) -> ShuttleFavorite? {
+        guard sections.indices.contains(section), let destination = sections[section].destinationKey else { return nil }
+        return ShuttleFavorite(stop: sections[section].stop, destination: destination)
+    }
+
+    /// Refreshes the header stars in place so a toggle does not reload the rows.
+    private func updateVisibleFavoriteStars() {
+        for section in sections.indices {
+            guard let header = shuttleRealtimeTableView.headerView(forSection: section) as? ShuttleRealtimeHeaderView,
+                  let favorite = favorite(section: section)
+            else { continue }
+            header.setFavorite(isOn: favoritesStore.contains(favorite), spokenName: spokenName(favorite))
+        }
     }
 
     private func observeAlarmStateChanges() {
@@ -273,9 +324,9 @@ class ShuttleRealtimeTabVC: UIViewController {
             updateVisibleBusAlternativeFooters()
         } else {
             UIView.performWithoutAnimation {
-                let sections = IndexSet(integersIn: 0 ..< self.shuttleRealtimeSection.count)
+                let indexes = IndexSet(integersIn: 0 ..< self.sections.count)
                 self.shuttleRealtimeTableView.reloadPreservingScrollPosition {
-                    self.shuttleRealtimeTableView.reloadSections(sections, with: .none)
+                    self.shuttleRealtimeTableView.reloadSections(indexes, with: .none)
                 }
             }
         }
@@ -316,7 +367,7 @@ class ShuttleRealtimeTabVC: UIViewController {
     }
 
     private func footerAlternativeCounts(_ alternatives: [String: [ShuttleBusAlternativeDisplayData]]) -> [Int] {
-        shuttleRealtimeSection.indices.map { section in
+        sections.indices.map { section in
             let count = displayedBusAlternatives(from: alternatives, section: section).count
             if section == 0, canForceShowBusAlternative, count == 0 {
                 return 1
@@ -327,21 +378,21 @@ class ShuttleRealtimeTabVC: UIViewController {
 
     private func updateVisibleBusAlternativeFooters() {
         UIView.performWithoutAnimation {
-            for section in self.shuttleRealtimeSection.indices {
+            for section in self.sections.indices {
                 guard let footerView = self.shuttleRealtimeTableView.footerView(forSection: section) as? ShuttleRealtimeFooterView
                 else { continue }
+                let ref = self.sections[section]
                 let alternatives = self.displayedBusAlternatives(from: self.busAlternatives, section: section)
                 let forceShow = section == 0 && self.canForceShowBusAlternative
                 footerView.setupUI(
-                    stopID: self.stopID,
-                    section: section,
+                    stopID: ref.stop,
+                    section: ref.section,
                     transferView: nil,
                     busAlternatives: alternatives,
                     forceShow: forceShow,
                     showEntireTimetable: self.showEntireTimetable
                 ) { [weak self] alternative in
-                    guard let self else { return }
-                    showBusAlternativeStop(stopID, alternative)
+                    self?.showBusAlternativeStop(ref.stop, alternative)
                 }
             }
         }
@@ -362,58 +413,22 @@ class ShuttleRealtimeTabVC: UIViewController {
     private func destinationEntries(
         section: Int
     ) -> [ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry] {
-        switch (stopID, section) {
-        case (.dormiotryOut, 0):
-            ShuttleRealtimeData.shared.shuttleDormitoryToStationData.value
-        case (.dormiotryOut, 1):
-            ShuttleRealtimeData.shared.shuttleDormitoryToTerminalData.value
-        case (.dormiotryOut, 2):
-            ShuttleRealtimeData.shared.shuttleDormitoryToJungangStationData.value
-        case (.shuttlecockOut, 0):
-            ShuttleRealtimeData.shared.shuttleShuttlecockToStationData.value
-        case (.shuttlecockOut, 1):
-            ShuttleRealtimeData.shared.shuttleShuttlecockToTerminalData.value
-        case (.shuttlecockOut, 2):
-            ShuttleRealtimeData.shared.shuttleShuttlecockToJungangStationData.value
-        case (.station, 0):
-            ShuttleRealtimeData.shared.shuttleStationToCampusData.value
-        case (.station, 1):
-            ShuttleRealtimeData.shared.shuttleStationToTerminalData.value
-        case (.station, 2):
-            ShuttleRealtimeData.shared.shuttleStationToJungangStationData.value
-        case (.terminal, 0):
-            ShuttleRealtimeData.shared.shuttleTerminalToCampusData.value
-        case (.jungangStation, 0):
-            ShuttleRealtimeData.shared.shuttleJungangStationToCampusData.value
-        case (.shuttlecockIn, 0):
-            ShuttleRealtimeData.shared.shuttleShuttlecockInToDormitoryData.value
-        default:
-            []
-        }
-    }
-
-    private func transferDestination(section: Int) -> ShuttleTransferDestination? {
-        switch section {
-        case 0: .station
-        case 1: .terminal
-        case 2: .jungangStation
-        default: nil
-        }
+        sections.indices.contains(section) ? sections[section].entries : []
     }
 
     private func transferView(
         at indexPath: IndexPath,
         item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
     ) -> ShuttleTransferInfoView? {
-        guard shouldShowTransferSection,
-              let destination = transferDestination(section: indexPath.section)
+        guard sections.indices.contains(indexPath.section),
+              let destination = sections[indexPath.section].transferDestination
         else { return nil }
         let transferView: ShuttleTransferInfoView
         if let cachedView = transferInfoViewsByIndexPath[indexPath] {
             transferView = cachedView
         } else {
             transferView = ShuttleTransferInfoView(
-                stopID: stopID,
+                stopID: sections[indexPath.section].stop,
                 destination: destination,
                 presentation: .inline
             )
@@ -579,21 +594,8 @@ class ShuttleRealtimeTabVC: UIViewController {
 
     func scrollToDestination(_ destinationID: String) {
         cancelTopPin()
-        let normalizedID = destinationID
-            .lowercased()
-            .replacingOccurrences(of: "-", with: "_")
-        let section: Int? = switch normalizedID {
-        case "station", "subway":
-            shuttleRealtimeSection.firstIndex(of: "shuttle.desination.subway")
-        case "terminal":
-            shuttleRealtimeSection.firstIndex(of: "shuttle.desination.terminal")
-        case "jungang", "jungang_stn", "jungang_station":
-            shuttleRealtimeSection.firstIndex(of: "shuttle.desination.jungang_station")
-        case "campus", "dormitory", "dormitory_i":
-            shuttleRealtimeSection.firstIndex(of: "shuttle.desination.dormitory")
-        default:
-            nil
-        }
+        let destinationKey = ShuttleRealtimeSectionRef.destinationKey(deepLink: destinationID)
+        let section = sections.firstIndex { $0.destinationKey == destinationKey && destinationKey != nil }
         guard let section else { return }
         loadViewIfNeeded()
         view.layoutIfNeeded()
@@ -920,20 +922,37 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
     }
 
     func numberOfSections(in tableView: UITableView) -> Int {
-        shuttleRealtimeSection.count
+        sections.count
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         guard let headerView = tableView
             .dequeueReusableHeaderFooterView(withIdentifier: ShuttleRealtimeHeaderView.reuseIdentifier) as? ShuttleRealtimeHeaderView
         else { return UIView() }
-        guard shuttleRealtimeSection.indices.contains(section) else { return UIView() }
+        guard sections.indices.contains(section) else { return UIView() }
+        let ref = sections[section]
         let isExpanded = headerExpandedStates[section] ?? false
+        let favorite = favorite(section: section)
+        let title = if isFavorites, let favorite {
+            String(
+                format: String(localized: "shuttle.realtime.favorite.header.%@.%@"),
+                favorite.stopName,
+                favorite.directionName
+            )
+        } else {
+            String(localized: ref.titleKey)
+        }
         headerView.setupUI(
-            title: String(localized: shuttleRealtimeSection[section]),
-            stop: stopID,
-            section: section,
-            isExpanded: isExpanded
+            title: title,
+            stop: ref.stop,
+            section: ref.section,
+            isExpanded: isExpanded,
+            favorite: favorite.map { (isOn: favoritesStore.contains($0), spokenName: spokenName($0)) },
+            titleAccessibilityLabel: isFavorites ? favorite.map(spokenName) : nil,
+            onToggleFavorite: { [weak self] in
+                guard let self, let favorite else { return }
+                favoritesStore.toggle(favorite)
+            }
         )
         headerView.onToggle = { [weak self] isExpanded in
             self?.headerExpandedStates[section] = isExpanded
@@ -948,19 +967,19 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         guard let footerView = tableView
             .dequeueReusableHeaderFooterView(withIdentifier: ShuttleRealtimeFooterView.reuseIdentifier) as? ShuttleRealtimeFooterView
         else { return UIView() }
-        guard shuttleRealtimeSection.indices.contains(section) else { return UIView() }
+        guard sections.indices.contains(section) else { return UIView() }
+        let ref = sections[section]
         let alternatives = displayedBusAlternatives(from: busAlternatives, section: section)
         let forceShow = section == 0 && canForceShowBusAlternative
         footerView.setupUI(
-            stopID: stopID,
-            section: section,
+            stopID: ref.stop,
+            section: ref.section,
             transferView: nil,
             busAlternatives: alternatives,
             forceShow: forceShow,
             showEntireTimetable: showEntireTimetable
         ) { [weak self] alternative in
-            guard let self else { return }
-            showBusAlternativeStop(stopID, alternative)
+            self?.showBusAlternativeStop(ref.stop, alternative)
         }
         return footerView
     }
@@ -976,106 +995,18 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         return cell
     }
 
-    private enum RealtimeDataSource: Int {
-        case dormitoryToStation
-        case dormitoryToTerminal
-        case dormitoryToJungangStation
-        case shuttlecockToStation
-        case shuttlecockToTerminal
-        case shuttlecockToJungangStation
-        case stationToCampus
-        case stationToTerminal
-        case stationToJungangStation
-        case terminalToCampus
-        case jungangStationToCampus
-        case shuttlecockInToDormitory
-    }
-
-    private func realtimeDataSource(section: Int) -> RealtimeDataSource? {
-        switch (stopID, section) {
-        case (.dormiotryOut, 0): .dormitoryToStation
-        case (.dormiotryOut, 1): .dormitoryToTerminal
-        case (.dormiotryOut, 2): .dormitoryToJungangStation
-        case (.shuttlecockOut, 0): .shuttlecockToStation
-        case (.shuttlecockOut, 1): .shuttlecockToTerminal
-        case (.shuttlecockOut, 2): .shuttlecockToJungangStation
-        case (.station, 0): .stationToCampus
-        case (.station, 1): .stationToTerminal
-        case (.station, 2): .stationToJungangStation
-        case (.terminal, _): .terminalToCampus
-        case (.jungangStation, _): .jungangStationToCampus
-        case (.shuttlecockIn, _): .shuttlecockInToDormitory
-        default: nil
-        }
-    }
-
-    private func realtimeDataCount(for source: RealtimeDataSource) -> (Int, Int)? {
-        if source.rawValue <= RealtimeDataSource.stationToJungangStation.rawValue {
-            return realtimeOutboundDataCount(for: source)
-        }
-        return realtimeInboundDataCount(for: source)
-    }
-
-    private func realtimeOutboundDataCount(for source: RealtimeDataSource) -> (Int, Int)? {
-        switch source {
-        case .dormitoryToStation:
-            let data = ShuttleRealtimeData.shared.shuttleDormitoryToStationData.value
-            return (data.count, 3)
-        case .dormitoryToTerminal:
-            let data = ShuttleRealtimeData.shared.shuttleDormitoryToTerminalData.value
-            return (data.count, 3)
-        case .dormitoryToJungangStation:
-            let data = ShuttleRealtimeData.shared.shuttleDormitoryToJungangStationData.value
-            return (data.count, 3)
-        case .shuttlecockToStation:
-            let data = ShuttleRealtimeData.shared.shuttleShuttlecockToStationData.value
-            return (data.count, 3)
-        case .shuttlecockToTerminal:
-            let data = ShuttleRealtimeData.shared.shuttleShuttlecockToTerminalData.value
-            return (data.count, 3)
-        case .shuttlecockToJungangStation:
-            let data = ShuttleRealtimeData.shared.shuttleShuttlecockToJungangStationData.value
-            return (data.count, 3)
-        case .stationToCampus:
-            let data = ShuttleRealtimeData.shared.shuttleStationToCampusData.value
-            return (data.count, 3)
-        case .stationToTerminal:
-            let data = ShuttleRealtimeData.shared.shuttleStationToTerminalData.value
-            return (data.count, 3)
-        case .stationToJungangStation:
-            let data = ShuttleRealtimeData.shared.shuttleStationToJungangStationData.value
-            return (data.count, 3)
-        default: return nil
-        }
-    }
-
-    private func realtimeInboundDataCount(for source: RealtimeDataSource) -> (Int, Int)? {
-        switch source {
-        case .terminalToCampus:
-            let data = ShuttleRealtimeData.shared.shuttleTerminalToCampusData.value
-            return (data.count, 7)
-        case .jungangStationToCampus:
-            let data = ShuttleRealtimeData.shared.shuttleJungangStationToCampusData.value
-            return (data.count, 7)
-        case .shuttlecockInToDormitory:
-            let data = ShuttleRealtimeData.shared.shuttleShuttlecockInToDormitoryData.value
-            return (data.count, 7)
-        default: return nil
-        }
-    }
-
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if showsInitialSkeleton {
             return skeletonRowCount(section: section)
         }
-        guard let source = realtimeDataSource(section: section),
-              let (dataCount, maximumCount) = realtimeDataCount(for: source) else { return 0 }
-        return displayedRowCount(baseCount: max(min(dataCount, maximumCount), 1), section: section)
+        guard sections.indices.contains(section) else { return 0 }
+        let ref = sections[section]
+        return displayedRowCount(baseCount: max(min(ref.entries.count, ref.rowLimit), 1), section: section)
     }
 
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    // swiftlint:disable:next function_body_length
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        guard shuttleRealtimeSection.indices.contains(indexPath.section) else { return UITableViewCell() }
+        guard sections.indices.contains(indexPath.section) else { return UITableViewCell() }
         if showsInitialSkeleton {
             let cell = tableView.dequeueReusableCell(
                 withIdentifier: ShuttleRealtimeSkeletonCellView.reuseIdentifier,
@@ -1094,23 +1025,21 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
                   ) as? ShuttleExpandedTransferCellView else { return UITableViewCell() }
             let item = entries[expandedRow]
             let section = indexPath.section
+            let ref = sections[section]
             let direction = directionDisplayName(section: section)
             cell.setup(
                 transferView: transferView(at: IndexPath(row: expandedRow, section: section), item: item),
-                isAlarmActive: isBoardingAlarmActive(stopID: stopID, item: item, directionDisplayName: direction),
+                isAlarmActive: isBoardingAlarmActive(stopID: ref.stop, item: item, directionDisplayName: direction),
                 onAlarm: { [weak self] in
                     guard let self,
                           let context = Self.makeAlarmContext(
-                              stopID: stopID,
+                              stopID: ref.stop,
                               item: item,
                               directionDisplayName: direction,
-                              destinationKey: ShuttleDisplayLogic.destinationKey(
-                                  stopID: ShuttleDisplayLogic.stopKey(stopID),
-                                  section: section
-                              )
+                              destinationKey: ref.destinationKey
                           )
                     else { return }
-                    showAlarmVC(stopID, context)
+                    showAlarmVC(ref.stop, context)
                 },
                 onStops: { [weak self] in self?.showViaVCByDestination(item) }
             )
@@ -1118,230 +1047,28 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         }
         let displayedIndexPath = indexPath
         guard let indexPath = dataIndexPath(for: displayedIndexPath) else { return UITableViewCell() }
-        if stopID == .dormiotryOut {
-            if indexPath.section == 0 {
-                let data = ShuttleRealtimeData.shared.shuttleDormitoryToStationData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .dormiotryOut,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .dormiotryOut,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            } else if indexPath.section == 1 {
-                let data = ShuttleRealtimeData.shared.shuttleDormitoryToTerminalData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .dormiotryOut,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .dormiotryOut,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            } else if indexPath.section == 2 {
-                let data = ShuttleRealtimeData.shared.shuttleDormitoryToJungangStationData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .dormiotryOut,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .dormiotryOut,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            }
-        } else if stopID == .shuttlecockOut {
-            if indexPath.section == 0 {
-                let data = ShuttleRealtimeData.shared.shuttleShuttlecockToStationData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .shuttlecockOut,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .shuttlecockOut,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            } else if indexPath.section == 1 {
-                let data = ShuttleRealtimeData.shared.shuttleShuttlecockToTerminalData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .shuttlecockOut,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .shuttlecockOut,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            } else if indexPath.section == 2 {
-                let data = ShuttleRealtimeData.shared.shuttleShuttlecockToJungangStationData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .shuttlecockOut,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .shuttlecockOut,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            }
-        } else if stopID == .station {
-            if indexPath.section == 0 {
-                let data = ShuttleRealtimeData.shared.shuttleStationToCampusData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .station,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .station,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            } else if indexPath.section == 1 {
-                let data = ShuttleRealtimeData.shared.shuttleStationToTerminalData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .station,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .station,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            } else if indexPath.section == 2 {
-                let data = ShuttleRealtimeData.shared.shuttleStationToJungangStationData.value
-                if data.indices.contains(indexPath.row) {
-                    let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                    let item = data[indexPath.row]
-                    let directionDisplayName = directionDisplayName(section: indexPath.section)
-                    cell.setupUI(
-                        stopID: .station,
-                        indexPath: indexPath,
-                        item: item,
-                        isBoardingAlarmActive: isBoardingAlarmActive(
-                            stopID: .station,
-                            item: item,
-                            directionDisplayName: directionDisplayName
-                        )
-                    )
-                    return cell
-                }
-            }
-        } else if stopID == .terminal {
-            let data = ShuttleRealtimeData.shared.shuttleTerminalToCampusData.value
-            if data.indices.contains(indexPath.row) {
-                let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                let item = data[indexPath.row]
-                let directionDisplayName = directionDisplayName(section: indexPath.section)
-                cell.setupUI(
-                    stopID: .terminal,
-                    indexPath: indexPath,
+        let ref = sections[indexPath.section]
+        let data = ref.entries
+        if data.indices.contains(indexPath.row) {
+            let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
+            let item = data[indexPath.row]
+            cell.setupUI(
+                stopID: ref.stop,
+                indexPath: IndexPath(row: indexPath.row, section: ref.section),
+                item: item,
+                isBoardingAlarmActive: isBoardingAlarmActive(
+                    stopID: ref.stop,
                     item: item,
-                    isBoardingAlarmActive: isBoardingAlarmActive(stopID: .terminal, item: item, directionDisplayName: directionDisplayName)
+                    directionDisplayName: directionDisplayName(section: indexPath.section)
                 )
-                return cell
-            }
-        } else if stopID == .jungangStation {
-            let data = ShuttleRealtimeData.shared.shuttleJungangStationToCampusData.value
-            if data.indices.contains(indexPath.row) {
-                let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                let item = data[indexPath.row]
-                let directionDisplayName = directionDisplayName(section: indexPath.section)
-                cell.setupUI(
-                    stopID: .jungangStation,
-                    indexPath: indexPath,
-                    item: item,
-                    isBoardingAlarmActive: isBoardingAlarmActive(
-                        stopID: .jungangStation,
-                        item: item,
-                        directionDisplayName: directionDisplayName
-                    )
-                )
-                return cell
-            }
-        } else if stopID == .shuttlecockIn {
-            let data = ShuttleRealtimeData.shared.shuttleShuttlecockInToDormitoryData.value
-            if data.indices.contains(indexPath.row) {
-                let cell = dequeueRealtimeCell(tableView, for: displayedIndexPath)
-                let item = data[indexPath.row]
-                let directionDisplayName = directionDisplayName(section: indexPath.section)
-                cell.setupUI(
-                    stopID: .shuttlecockIn,
-                    indexPath: indexPath,
-                    item: item,
-                    isBoardingAlarmActive: isBoardingAlarmActive(
-                        stopID: .shuttlecockIn,
-                        item: item,
-                        directionDisplayName: directionDisplayName
-                    )
-                )
-                return cell
-            }
+            )
+            return cell
         }
         let cell = tableView.dequeueReusableCell(
             withIdentifier: ShuttleRealtimeEmptyCellView.reuseIdentifier,
             for: displayedIndexPath
         )
-        let text = ShuttleRealtimeTimeTableDelegate.emptyText(stopID: stopID, section: indexPath.section)
+        let text = ShuttleRealtimeTimeTableDelegate.emptyText(stopID: ref.stop, section: ref.section)
         (cell as? ShuttleRealtimeEmptyCellView)?.configure(title: text.title, body: text.body)
         return cell
     }
@@ -1437,42 +1164,16 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
     }
 
     private func busAlternativeKey(section: Int) -> String {
-        switch (stopID, section) {
-        case (.dormiotryOut, 0):
-            "dormitory_station"
-        case (.dormiotryOut, 1):
-            "dormitory_terminal"
-        case (.dormiotryOut, 2):
-            "dormitory_jungang"
-        case (.shuttlecockOut, 0):
-            "shuttlecock_station"
-        case (.shuttlecockOut, 1):
-            "shuttlecock_terminal"
-        case (.shuttlecockOut, 2):
-            "shuttlecock_jungang"
-        case (.station, 0):
-            "station_dormitory"
-        case (.terminal, 0):
-            "terminal_dormitory"
-        case (.jungangStation, 0):
-            "jungang_dormitory"
-        default:
-            ""
-        }
+        sections.indices.contains(section) ? sections[section].busAlternativeKey : ""
     }
 
     private func skeletonRowCount(section: Int) -> Int {
-        switch stopID {
-        case .terminal, .jungangStation, .shuttlecockIn:
-            4
-        default:
-            section == 0 ? 3 : 2
-        }
+        sections.indices.contains(section) ? sections[section].skeletonRowCount : 0
     }
 
     private func directionDisplayName(section: Int) -> String? {
-        guard shuttleRealtimeSection.indices.contains(section) else { return nil }
-        return String(localized: shuttleRealtimeSection[section])
+        guard sections.indices.contains(section) else { return nil }
+        return String(localized: sections[section].titleKey)
     }
 
     private func isBoardingAlarmActive(

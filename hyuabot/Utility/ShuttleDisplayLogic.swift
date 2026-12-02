@@ -98,7 +98,7 @@ enum ShuttleDisplayLogic {
         }
     }
 
-    private static func destinations(stopID: String) -> [String] {
+    static func destinations(stopID: String) -> [String] {
         switch stopID {
         case "dormitory_o", "shuttlecock_o": ["STATION", "TERMINAL", "JUNGANG"]
         case "station": ["CAMPUS", "TERMINAL", "JUNGANG"]

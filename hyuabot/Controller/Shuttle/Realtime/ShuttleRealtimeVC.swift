@@ -161,12 +161,28 @@ class ShuttleRealtimeVC: UIViewController {
     private var latestDataRequest = 0
     private var lastAppliedDataRequest = 0
     private var nextDayTimetableLoader: ShuttleNextDayTimetableLoader!
+    private let favoritesStore: ShuttleFavoritesStore
+    private var favoritesPolicy: ShuttleFavoritesModePolicy
+    private var loadedFavoritesTabVC: ShuttleRealtimeTabVC?
+    /// A location fix that arrived while the favorites tab was open; it picks the stop once the user leaves favorites.
+    private var locationDeferredByFavorites: CLLocation?
+    private var hasAppliedInitialRoute = false
+    private var isFavoritesMode: Bool {
+        favoritesPolicy.isFavoritesMode
+    }
+
     init(
         initialStopID: String? = nil,
-        initialDestinationID: String? = nil
+        initialDestinationID: String? = nil,
+        favoritesStore: ShuttleFavoritesStore = .shared
     ) {
         self.initialStopID = initialStopID
         self.initialDestinationID = initialDestinationID
+        self.favoritesStore = favoritesStore
+        favoritesPolicy = ShuttleFavoritesModePolicy(
+            hasFavorites: !favoritesStore.favorites.isEmpty,
+            deepLinkStop: initialStopID != nil
+        )
         hasManualStopSelection = initialStopID != nil
         selectedPresenceIndex = Self.presenceStopIds.firstIndex(of: initialStopID ?? "") ?? 0
         super.init(nibName: nil, bundle: nil)
@@ -198,11 +214,15 @@ class ShuttleRealtimeVC: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if let initialStopID {
-            scrollToStop(initialStopID)
-        }
-        if let initialDestinationID {
-            selectedStopTabVC.scrollToDestination(initialDestinationID)
+        // Apply the deep link once; coming back from a pushed timetable must not undo a later tab choice.
+        if !hasAppliedInitialRoute {
+            hasAppliedInitialRoute = true
+            if let initialStopID {
+                scrollToStop(initialStopID)
+            }
+            if let initialDestinationID {
+                selectedStopTabVC.scrollToDestination(initialDestinationID)
+            }
         }
         logScreenView(.shuttleRealtime)
         scheduleCoachMarksIfNeeded()
@@ -217,7 +237,8 @@ class ShuttleRealtimeVC: UIViewController {
     }
 
     private func scheduleCoachMarksIfNeeded(attempt: Int = 0) {
-        guard hasLoadedInitialCoachMarkData else { return }
+        // The tour walks through the dormitory stop tab, so it waits until the user leaves favorites.
+        guard hasLoadedInitialCoachMarkData, !isFavoritesMode else { return }
         guard CoachMarkManager.shared.shouldShowPage("shuttle.realtime") else { return }
         coachMarkRetryWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
@@ -474,7 +495,8 @@ class ShuttleRealtimeVC: UIViewController {
 
     private func startPresenceUpdates() {
         stopPresenceUpdates()
-        guard showsPresenceStatus else { return }
+        // A favorites list mixes stops, so there is no single stop to count viewers for.
+        guard showsPresenceStatus, !isFavoritesMode else { return }
         #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
             let previewCount = arguments.firstIndex(of: "-shuttlePresencePreview").flatMap { index in
@@ -498,6 +520,7 @@ class ShuttleRealtimeVC: UIViewController {
 
     private func reportPresence() {
         guard showsPresenceStatus,
+              !isFavoritesMode,
               view.window != nil,
               Self.presenceStopIds.indices.contains(selectedPresenceIndex)
         else { return }
@@ -518,7 +541,7 @@ class ShuttleRealtimeVC: UIViewController {
         if let viewerCounts {
             latestPresenceViewerCounts = viewerCounts
         }
-        guard showsPresenceStatus, stopTitles.indices.contains(selectedPresenceIndex), let viewerCount else {
+        guard showsPresenceStatus, !isFavoritesMode, stopTitles.indices.contains(selectedPresenceIndex), let viewerCount else {
             listHeader.setPresence(text: nil, accessibilityLabel: nil, dotColor: nil)
             return
         }
@@ -586,7 +609,6 @@ class ShuttleRealtimeVC: UIViewController {
                 resetScrollToTop()
             }
         }
-        listHeader.setLocationSource(isManual: initialStopID != nil)
         settingsButton.accessibilityLabel = String(localized: "shuttle.quick_settings.title")
         settingsButton.accessibilityIdentifier = "shuttle.quick_settings"
         settingsButton.addAction(UIAction { [weak self] _ in self?.openQuickSettings() }, for: .touchUpInside)
@@ -597,11 +619,18 @@ class ShuttleRealtimeVC: UIViewController {
             self?.handleUserStopSelection(index)
         }
         listHeader.onReturnToNearestTap = { [weak self] in self?.returnToNearestStop() }
+        listHeader.onSelectFavorites = { [weak self] in self?.handleFavoritesSelection() }
         listHeader.onStopInfoTap = { [weak self] in
             guard let self, tabVCs.indices.contains(selectedIndex) else { return }
             openShuttleStopVC(tabVCs[selectedIndex].stopID)
         }
-        showTab(at: 0)
+        if isFavoritesMode {
+            showFavoritesTab()
+        } else {
+            listHeader.setLocationSource(initialStopID != nil ? .manual : .nearest)
+            updateFavoritesButton()
+            showTab(at: 0)
+        }
         noticeView.onNoticeTapped = { [weak self] url in
             guard let url = URL(string: url) else { return }
             let vc = NoticeWebVC(url: url)
@@ -678,6 +707,10 @@ class ShuttleRealtimeVC: UIViewController {
             self.terminalTabVC.reload()
             self.jungangStationTabVC.reload()
             self.shuttlecockInTabVC.reload()
+            self.loadedFavoritesTabVC?.reload()
+        }).disposed(by: disposeBag)
+        favoritesStore.changes.skip(1).subscribe(onNext: { [weak self] favorites in
+            self?.favoritesDidChange(favorites)
         }).disposed(by: disposeBag)
         ShuttleRealtimeData.shared.notices.subscribe(onNext: { [weak self] notices in
             guard let self else { return }
@@ -1173,6 +1206,7 @@ class ShuttleRealtimeVC: UIViewController {
             jungangStationTabVC,
             shuttlecockInTabVC
         ].forEach { $0.reloadTransferDisplaySettings() }
+        loadedFavoritesTabVC?.reloadTransferDisplaySettings()
     }
 
     private func applyShowDepartureTime(_ isOn: Bool) {
@@ -1245,20 +1279,32 @@ extension ShuttleRealtimeVC {
         case "shuttlecock_i": index = 5
         default: return
         }
+        let wasFavoritesMode = isFavoritesMode
+        favoritesPolicy.selectStop()
+        updateFavoritesButton()
         hasManualStopSelection = true
         hasCompletedInitialLocationSelection = true
         pendingGPSTabIndex = nil
         pendingInitialStopLocation = nil
+        locationDeferredByFavorites = nil
         locationManager.stopUpdatingLocation()
-        listHeader.setLocationSource(isManual: true)
+        listHeader.setLocationSource(.manual)
         selectStop(at: index)
+        if wasFavoritesMode {
+            startPresenceUpdates()
+        }
     }
 
     /// Drops a manual stop choice and runs the nearest-stop lookup again.
     private func returnToNearestStop() {
+        if isFavoritesMode {
+            favoritesPolicy.returnToNearest()
+            leaveFavoritesTab()
+        }
         hasManualStopSelection = false
         hasCompletedInitialLocationSelection = false
         pendingInitialStopLocation = nil
+        locationDeferredByFavorites = nil
         // Reuse a fresh (<60s) last fix right away; startUpdatingLocation alone may not emit again for an unchanged position.
         if initialStopRules != nil, let lastFix = locationManager.location, -lastFix.timestamp.timeIntervalSinceNow < 60 {
             applyInitialStop(for: lastFix)
@@ -1277,6 +1323,12 @@ extension ShuttleRealtimeVC {
     }
 
     private func applyInitialStop(for location: CLLocation) {
+        // While favorites are open a fix only waits; Android ignores location in favorites mode.
+        if isFavoritesMode {
+            locationDeferredByFavorites = location
+            locationManager.stopUpdatingLocation()
+            return
+        }
         guard !hasCompletedInitialLocationSelection,
               !hasManualStopSelection,
               let initialStopRules
@@ -1293,7 +1345,7 @@ extension ShuttleRealtimeVC {
         guard let position = configuredIndex ?? nearestIndex else { return }
 
         hasCompletedInitialLocationSelection = true
-        listHeader.setLocationSource(isManual: false)
+        listHeader.setLocationSource(.nearest)
         if isShowingCoachMarks {
             pendingGPSTabIndex = position
             locationManager.stopUpdatingLocation()
@@ -1317,6 +1369,11 @@ extension ShuttleRealtimeVC: @preconcurrency CLLocationManagerDelegate {
               !hasManualStopSelection,
               let currentLocation = locations.last
         else {
+            locationManager.stopUpdatingLocation()
+            return
+        }
+        if isFavoritesMode {
+            locationDeferredByFavorites = currentLocation
             locationManager.stopUpdatingLocation()
             return
         }
@@ -1361,16 +1418,17 @@ extension ShuttleRealtimeVC {
         guard abs(extra - appliedBottomInset) > 0.5 else { return }
         appliedBottomInset = extra
         tabVCs.forEach { $0.setBottomInset(extra) }
+        loadedFavoritesTabVC?.setBottomInset(extra)
     }
 
     func showTab(at index: Int) {
         guard tabVCs.indices.contains(index) else { return }
-        let next = tabVCs[index]
-        guard next !== installedTab else {
-            selectedIndex = index
-            return
-        }
         selectedIndex = index
+        install(tabVCs[index])
+    }
+
+    private func install(_ next: ShuttleRealtimeTabVC) {
+        guard next !== installedTab else { return }
         do {
             if let old = installedTab {
                 old.detachHeader()
@@ -1416,6 +1474,10 @@ extension ShuttleRealtimeVC {
 extension ShuttleRealtimeVC {
     private func handleUserStopSelection(_ index: Int) {
         guard stopTitles.indices.contains(index) else { return }
+        let wasFavoritesMode = isFavoritesMode
+        favoritesPolicy.selectStop()
+        updateFavoritesButton()
+        locationDeferredByFavorites = nil
         listHeader.setSelectedStop(index)
         showTab(at: index)
         hasManualStopSelection = true
@@ -1423,8 +1485,85 @@ extension ShuttleRealtimeVC {
         pendingGPSTabIndex = nil
         locationManager.stopUpdatingLocation()
         selectedPresenceIndex = index
-        updatePresenceStatus(viewerCount: nil)
-        reportPresence()
-        listHeader.setLocationSource(isManual: true)
+        listHeader.setLocationSource(.manual)
+        if wasFavoritesMode {
+            startPresenceUpdates()
+        } else {
+            updatePresenceStatus(viewerCount: nil)
+            reportPresence()
+        }
+    }
+
+    // MARK: - Favorites
+
+    private func favoritesTab() -> ShuttleRealtimeTabVC {
+        if let loadedFavoritesTabVC { return loadedFavoritesTabVC }
+        let tab = ShuttleRealtimeTabVC(
+            stopID: .dormiotryOut,
+            refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+            showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
+            showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
+            showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
+            showStopVC: { [weak self] stop in self?.openShuttleStopVC(stop) },
+            showBusAlternativeStop: { [weak self] stop, alternative in self?.openBusAlternativeStopVC(stop, alternative) },
+            showAlarmVC: { [weak self] stop, context in self?.openShuttleAlarmVC(stop, context) },
+            favorites: favoritesStore.favorites,
+            favoritesStore: favoritesStore
+        )
+        _ = tab.view
+        loadedFavoritesTabVC = tab
+        return tab
+    }
+
+    private func updateFavoritesButton() {
+        listHeader.setFavorites(visible: !favoritesStore.favorites.isEmpty, selected: isFavoritesMode)
+        installedTab?.layoutHeader()
+    }
+
+    private func handleFavoritesSelection() {
+        guard !isFavoritesMode else { return }
+        favoritesPolicy.selectFavorites(hasFavorites: !favoritesStore.favorites.isEmpty)
+        guard isFavoritesMode else { return }
+        showFavoritesTab()
+    }
+
+    /// Opens the favorites tab. Every visit starts with all cards collapsed.
+    private func showFavoritesTab() {
+        let tab = favoritesTab()
+        tab.updateSections(favoritesStore.favorites)
+        listHeader.setLocationSource(.favorites)
+        updateFavoritesButton()
+        stopPresenceUpdates()
+        install(tab)
+    }
+
+    /// Back to the last stop tab after favorites mode was turned off.
+    private func leaveFavoritesTab() {
+        listHeader.setSelectedStop(selectedIndex)
+        listHeader.setLocationSource(hasManualStopSelection ? .manual : .nearest)
+        updateFavoritesButton()
+        showTab(at: selectedIndex)
+        startPresenceUpdates()
+    }
+
+    private func favoritesDidChange(_ favorites: [ShuttleFavorite]) {
+        let leftFavorites = favoritesPolicy.onFavoritesChanged(hasFavorites: !favorites.isEmpty)
+        if leftFavorites {
+            leaveFavoritesTab()
+            // A fix that came in while favorites were open picks the stop now (unless the user chose one).
+            if let location = locationDeferredByFavorites {
+                locationDeferredByFavorites = nil
+                if initialStopRules == nil {
+                    pendingInitialStopLocation = location
+                } else {
+                    applyInitialStop(for: location)
+                }
+            }
+        } else if isFavoritesMode {
+            loadedFavoritesTabVC?.updateSections(favorites)
+            updateFavoritesButton()
+        } else {
+            updateFavoritesButton()
+        }
     }
 } // swiftlint:disable:this file_length

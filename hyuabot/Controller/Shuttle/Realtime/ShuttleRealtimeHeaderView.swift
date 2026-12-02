@@ -22,6 +22,9 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
     }
 
     let routeToggleButton = UIButton(type: .system)
+    /// The star right after the title; hidden when the card cannot be a favorite (order mode).
+    let favoriteButton: UIButton = FavoriteStarButton(type: .system)
+    private var onToggleFavorite: (() -> Void)?
     var helpImageView: UIView {
         routeToggleButton
     }
@@ -83,14 +86,21 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         titleRow.snp.makeConstraints { make in
             make.height.equalTo(Self.headerHeight)
         }
-        titleRow.addSubview(titleLabel)
+        // The star follows the title; a long title truncates first so the star always stays visible.
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        configureFavoriteButton()
+        let titleStack = UIStackView(arrangedSubviews: [titleLabel, favoriteButton])
+        titleStack.axis = .horizontal
+        titleStack.alignment = .center
+        titleStack.spacing = 2
+        titleRow.addSubview(titleStack)
 
         configureRouteToggleButton()
         routeToggleButton.accessibilityIdentifier = "shuttle.section.route_toggle"
         routeToggleButton.addTarget(self, action: #selector(toggleRouteAdapter), for: .touchUpInside)
         titleRow.addSubview(routeToggleButton)
 
-        titleLabel.snp.makeConstraints { make in
+        titleStack.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(16)
             make.trailing.lessThanOrEqualTo(routeToggleButton.snp.leading).offset(-8)
             make.centerY.equalToSuperview()
@@ -99,7 +109,7 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
             make.trailing.equalToSuperview().inset(16)
             make.centerY.equalToSuperview()
             make.height.greaterThanOrEqualTo(44)
-            make.leading.greaterThanOrEqualTo(titleLabel.snp.trailing).offset(8)
+            make.leading.greaterThanOrEqualTo(titleStack.snp.trailing).offset(8)
         }
 
         routeTopSeparator.backgroundColor = SettingsStyle.Color.separator
@@ -128,7 +138,30 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         routeToggleButton.configuration = configuration
     }
 
-    func setupUI(title: String, stop: ShuttleStopEnum, section: Int, isExpanded: Bool = false) {
+    private func configureFavoriteButton() {
+        favoriteButton.accessibilityIdentifier = "shuttle.section.favorite"
+        favoriteButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        favoriteButton.setContentHuggingPriority(.required, for: .horizontal)
+        favoriteButton.addTarget(self, action: #selector(favoriteTapped), for: .touchUpInside)
+        favoriteButton.snp.makeConstraints { make in
+            make.width.equalTo(24)
+            make.height.equalTo(44)
+        }
+        favoriteButton.isHidden = true
+    }
+
+    /// - Parameters:
+    ///   - favorite: the star state and the bare direction name it reads out; nil hides the star.
+    ///   - titleAccessibilityLabel: what VoiceOver reads for the title instead of its text.
+    func setupUI(
+        title: String,
+        stop: ShuttleStopEnum,
+        section: Int,
+        isExpanded: Bool = false,
+        favorite: (isOn: Bool, spokenName: String)? = nil,
+        titleAccessibilityLabel: String? = nil,
+        onToggleFavorite: (() -> Void)? = nil
+    ) {
         self.isExpanded = isExpanded
         routeAdapter?.removeFromSuperview()
         routeAdapter = nil
@@ -159,6 +192,36 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
             lineHeight: 20,
             lineBreakMode: .byTruncatingTail
         )
+        titleLabel.accessibilityLabel = titleAccessibilityLabel
+        self.onToggleFavorite = favorite == nil ? nil : onToggleFavorite
+        if let favorite {
+            setFavorite(isOn: favorite.isOn, spokenName: favorite.spokenName)
+        } else {
+            favoriteButton.isHidden = true
+        }
+    }
+
+    /// Updates the star without rebuilding the header.
+    func setFavorite(isOn: Bool, spokenName: String) {
+        favoriteButton.isHidden = false
+        favoriteButton.setImage(
+            UIImage(
+                systemName: isOn ? "star.fill" : "star",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)
+            ),
+            for: .normal
+        )
+        favoriteButton.tintColor = isOn ? SettingsStyle.Color.link : SettingsStyle.Color.secondaryText
+        favoriteButton.accessibilityLabel = String(
+            format: String(localized: isOn ? "shuttle.realtime.favorite.remove.a11y.%@" : "shuttle.realtime.favorite.add.a11y.%@"),
+            spokenName
+        )
+        favoriteButton.accessibilityTraits = isOn ? [.button, .selected] : .button
+    }
+
+    @objc
+    private func favoriteTapped() {
+        onToggleFavorite?()
     }
 
     func collapse() {
@@ -192,5 +255,14 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
             systemName: isExpanded ? "chevron.up" : "chevron.down",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
         )
+    }
+}
+
+/// A narrow star that still takes taps across a 44×44 area.
+private final class FavoriteStarButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let horizontalInset = max(0, (44 - bounds.width) / 2)
+        let verticalInset = max(0, (44 - bounds.height) / 2)
+        return bounds.insetBy(dx: -horizontalInset, dy: -verticalInset).contains(point)
     }
 }
