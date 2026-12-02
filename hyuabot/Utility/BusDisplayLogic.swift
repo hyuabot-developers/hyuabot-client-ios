@@ -321,6 +321,8 @@ enum BusDisplayLogic {
         }
     }
 
+    /// The day's departures in service-day order. Runs after midnight are dropped (Android BusDisplayLogic.entries),
+    /// so the first and last flags refer to the 04:00-23:59 timetable.
     static func entries(items: [BusTimetableItem], day: BusTimetableDay, routeFilter: String?, calendar: Calendar = serviceCalendar) -> [BusTimetableEntry] {
         let source: String
         switch day {
@@ -331,7 +333,7 @@ enum BusDisplayLogic {
         let selected = items.filter { $0.weekdays == source && (routeFilter == nil || $0.route == routeFilter) }
         let departures: [(route: String, minutes: Int)] = selected.map { item in
             (route: item.route, minutes: serviceMinutes(of: item.time, calendar: calendar))
-        }
+        }.filter { $0.minutes < 1440 }
         let sorted = departures.sorted { lhs, rhs in
             lhs.minutes == rhs.minutes ? lhs.route < rhs.route : lhs.minutes < rhs.minutes
         }

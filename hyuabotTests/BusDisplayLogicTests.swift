@@ -69,7 +69,7 @@ final class BusDisplayLogicTests: XCTestCase {
     func testMergedTimetableShowsRouteBadgeOnEveryRowAndChipsOnlyAtUnionEndpoints() throws {
         let entries = BusDisplayLogic.entries(items: [
             try item("A", "weekdays", 5, 0), try item("A", "weekdays", 8, 0),
-            try item("B", "weekdays", 6, 0), try item("B", "weekdays", 0, 30)
+            try item("B", "weekdays", 6, 0), try item("B", "weekdays", 23, 30)
         ], day: .weekdays, routeFilter: nil)
         XCTAssertEqual(entries.map(\.isFirst), [true, false, false, false])
         XCTAssertEqual(entries.map(\.isLast), [false, false, false, true])
@@ -274,7 +274,7 @@ final class BusDisplayLogicTests: XCTestCase {
     func testMergedBoundariesAndFilteredRouteBadges() throws {
         let items = try [
             item("A", "saturday", 5, 0), item("A", "saturday", 22, 0),
-            item("B", "saturday", 6, 0), item("B", "saturday", 1, 30),
+            item("B", "saturday", 6, 0), item("B", "saturday", 23, 30),
             item("A", "sunday", 4, 0)
         ]
         let merged = BusDisplayLogic.entries(items: items, day: .saturday, routeFilter: nil)
@@ -295,43 +295,54 @@ final class BusDisplayLogicTests: XCTestCase {
 
     func testEntriesAndLayout() throws {
         let items = try [
-            item("A", "saturday", 1, 0), item("A", "saturday", 1, 30),
-            item("B", "saturday", 1, 30), item("A", "saturday", 2, 0),
+            item("A", "saturday", 22, 0), item("A", "saturday", 22, 30),
+            item("B", "saturday", 22, 30), item("A", "saturday", 23, 0),
             item("A", "sunday", 6, 0)
         ]
         let entries = BusDisplayLogic.entries(items: items, day: .saturday, routeFilter: nil)
-        XCTAssertEqual(entries.map(\.minutes), [1500, 1530, 1530, 1560])
-        XCTAssertEqual(entries[0].timeText, "01:00")
+        XCTAssertEqual(entries.map(\.minutes), [1320, 1350, 1350, 1380])
+        XCTAssertEqual(entries[0].timeText, "22:00")
         XCTAssertTrue(entries[0].isFirst)
         XCTAssertTrue(entries[3].isLast)
         XCTAssertEqual(BusDisplayLogic.entries(items: items, day: .saturday, routeFilter: "B").map(\.route), ["B"])
-        let ordinary = BusDisplayLogic.layout(entries: entries, isToday: false, nowMinutes: 1510, expanded: false)
+        let ordinary = BusDisplayLogic.layout(entries: entries, isToday: false, nowMinutes: 1330, expanded: false)
         XCTAssertEqual(ordinary.hiddenPastCount, 0)
         XCTAssertEqual(ordinary.groups.flatMap(\.rows).count, 4)
         XCTAssertTrue(ordinary.groups.flatMap(\.rows).allSatisfy { $0.state == .upcoming })
-        let compact = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 1510, expanded: false)
+        let compact = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 1330, expanded: false)
         XCTAssertEqual(compact.hiddenPastCount, 0)
         XCTAssertEqual(compact.groups.flatMap(\.rows).first?.state, .past)
         XCTAssertEqual(compact.groups.flatMap(\.rows)[1].state, .next(minutesUntil: 20))
-        let expanded = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 1510, expanded: true)
+        let expanded = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 1330, expanded: true)
         XCTAssertEqual(expanded.hiddenPastCount, 0)
         XCTAssertEqual(expanded.groups.flatMap(\.rows).count, 4)
-        let allPast = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 1600, expanded: false)
+        let allPast = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 1420, expanded: false)
         XCTAssertEqual(allPast.hiddenPastCount, 3)
         XCTAssertEqual(allPast.groups.flatMap(\.rows).count, 1)
-        let afterMidnight = try date(8, 1, 0)
-        let afterItems = try [item("A", "saturday", 1, 30), item("A", "sunday", 6, 0)]
-        XCTAssertEqual(BusDisplayLogic.today(date: afterMidnight, tabs: BusDisplayLogic.dayTabs(items: afterItems)), .saturday)
-        let afterMidnightEntries = BusDisplayLogic.entries(items: afterItems, day: .saturday, routeFilter: nil)
-        let next = BusDisplayLogic.layout(
-            entries: afterMidnightEntries, isToday: true,
-            nowMinutes: BusDisplayLogic.serviceMinutes(of: afterMidnight), expanded: false
-        )
-        XCTAssertEqual(next.groups.flatMap(\.rows).first?.state, .next(minutesUntil: 30))
     }
 }
 
 extension BusDisplayLogicTests {
+    func testEntriesDropRunsAfterMidnight() throws {
+        let items = try [
+            item("A", "saturday", 23, 50), item("A", "saturday", 0, 0),
+            item("A", "saturday", 1, 30), item("A", "saturday", 3, 59),
+            item("A", "saturday", 4, 0)
+        ]
+        let entries = BusDisplayLogic.entries(items: items, day: .saturday, routeFilter: nil)
+        // 00:00-03:59 count as 24:00-27:59 of the service day and are left off; 04:00 starts the day.
+        XCTAssertEqual(entries.map(\.minutes), [240, 1430])
+        XCTAssertTrue(entries[0].isFirst)
+        XCTAssertTrue(entries[1].isLast)
+        let afterMidnight = try date(8, 1, 0)
+        XCTAssertEqual(BusDisplayLogic.today(date: afterMidnight, tabs: BusDisplayLogic.dayTabs(items: items)), .saturday)
+        let tail = BusDisplayLogic.layout(
+            entries: entries, isToday: true,
+            nowMinutes: BusDisplayLogic.serviceMinutes(of: afterMidnight), expanded: false
+        )
+        XCTAssertEqual(tail.groups.flatMap(\.rows).map(\.state), [.past])
+    }
+
     func testTimetableTodayOpensSundayTabOnPublicHolidays() throws {
         let splitTabs: [BusTimetableDay] = [.weekdays, .saturday, .sunday]
         let mergedTabs: [BusTimetableDay] = [.weekdays, .weekends]
