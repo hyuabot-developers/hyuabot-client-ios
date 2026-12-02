@@ -25741,7 +25741,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "提醒已开启"
+            "value" : "提醒已开"
           }
         }
       }
@@ -26187,7 +26187,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Get notified"
+            "value" : "Get alert"
           }
         },
         "ja" : {
@@ -26205,7 +26205,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接收通知"
+            "value" : "接收提醒"
           }
         }
       }

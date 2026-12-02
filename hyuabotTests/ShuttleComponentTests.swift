@@ -73,6 +73,17 @@ final class ShuttleComponentTests: XCTestCase {
         XCTAssertFalse(descendants(of: cell).contains { $0 is BusRouteBadgeView })
     }
 
+    func testExpandedPanelHoldsTonalActionsInsideThePanel() throws {
+        let cell = ShuttleExpandedTransferCellView(style: .default, reuseIdentifier: nil)
+        cell.setup(transferView: nil, isAlarmActive: false, onAlarm: {}, onStops: {})
+        let alarm = try XCTUnwrap(descendants(of: cell).first { $0.accessibilityIdentifier == "shuttle.expand.alarm" } as? UIButton)
+        XCTAssertEqual(alarm.configuration?.background.cornerRadius, 22)
+        XCTAssertEqual(alarm.configuration?.baseBackgroundColor, SettingsStyle.Color.tonalFill)
+        let panel = try XCTUnwrap(alarm.superview?.superview?.superview)
+        XCTAssertEqual(panel.backgroundColor, SettingsStyle.Color.background)
+        XCTAssertEqual(ShuttleExpandedTransferCellView.preferredHeight(transferView: nil), 14 + 44 + 12 + 12)
+    }
+
     func testCompactTransferRowShowsPlusMinutesWithoutWalkSubtraction() throws {
         var entry = transferEntry(minutes: 3, stops: 2, source: .realtime, clockTime: nil)
         entry.plusMinutes = 12
