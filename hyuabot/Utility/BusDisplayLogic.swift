@@ -268,13 +268,20 @@ enum BusDisplayLogic {
         return merged ? [.weekdays, .weekends] : [.weekdays, .saturday, .sunday]
     }
 
-    static func today(date: Foundation.Date, tabs: [BusTimetableDay], calendar: Calendar = serviceCalendar) -> BusTimetableDay {
+    /// The tab for the current service day. Times before 04:00 belong to the previous day,
+    /// and public holidays (`yyyy-MM-dd` in Seoul) open the Sunday timetable.
+    static func today(
+        date: Foundation.Date,
+        tabs: [BusTimetableDay],
+        holidays: Set<String> = [],
+        calendar: Calendar = serviceCalendar
+    ) -> BusTimetableDay {
         let serviceDate = calendar.component(.hour, from: date) < 4
             ? (calendar.date(byAdding: .day, value: -1, to: date) ?? date) : date
-        switch calendar.component(.weekday, from: serviceDate) {
-        case 7: return tabs.contains(.weekends) ? .weekends : .saturday
-        case 1: return tabs.contains(.weekends) ? .weekends : .sunday
-        default: return .weekdays
+        switch BusRecentDates.dayType(of: serviceDate, holidays: holidays, calendar: calendar) {
+        case .saturday: return tabs.contains(.weekends) ? .weekends : .saturday
+        case .sunday: return tabs.contains(.weekends) ? .weekends : .sunday
+        case .weekdays: return .weekdays
         }
     }
 
