@@ -226,7 +226,23 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         }
     }
 
-    // swiftlint:disable:next function_body_length
+    /// Wraps a route's direction ("상록수역") in the localized "To %@" / "%@ 방면" pattern, unless the
+    /// localized route name already carries it ("to Sangnoksu Stn.", "상록수역 방면") — otherwise "To to …".
+    static func directionText(for raw: String) -> String {
+        let format = String(localized: "shuttle.bus.alternative.direction.%@")
+        let parts = format.components(separatedBy: "%@")
+        // Keep the prefix's trailing space so "To " never matches a destination like "Town Hall".
+        let prefix = parts.first ?? ""
+        let suffix = (parts.count > 1 ? parts[1] : "").trimmingCharacters(in: .whitespaces)
+        let hasPrefix = !prefix.trimmingCharacters(in: .whitespaces).isEmpty
+            && raw.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil
+        let hasSuffix = !suffix.isEmpty && raw.hasSuffix(suffix)
+        guard hasPrefix || hasSuffix || raw.hasSuffix("방면") else {
+            return String(format: format, locale: Locale.current, raw)
+        }
+        return hasPrefix ? prefix + raw.dropFirst(prefix.count) : raw
+    }
+
     private func makeAlternativeRow(alternative: ShuttleBusAlternativeDisplayData, index: Int) -> UIView {
         let row = UIView()
         row.backgroundColor = .clear
@@ -234,13 +250,7 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         let nameParts = alternative.routeName.components(separatedBy: " (")
         let routeNumber = nameParts.first ?? alternative.routeName
         let direction = nameParts.count > 1 ? nameParts[1].trimmingCharacters(in: CharacterSet(charactersIn: ")")) : nil
-        let directionText = direction.map { raw -> String in
-            raw.hasSuffix("방면") ? raw : String(
-                format: String(localized: "shuttle.bus.alternative.direction.%@"),
-                locale: Locale.current,
-                raw
-            )
-        }
+        let directionText = direction.map(Self.directionText(for:))
         let stopText = alternative.busStopName.isEmpty ? nil : alternative.busStopName
         let titleText = directionText ?? stopText ?? alternative.routeName
         let subtitleText = directionText == nil ? nil : stopText

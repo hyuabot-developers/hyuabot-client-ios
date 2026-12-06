@@ -524,6 +524,13 @@ class ShuttleRealtimeTabVC: UIViewController {
         shuttleRealtimeTableView.isHidden ? shuttleRealtimeTableTimeView : shuttleRealtimeTableView
     }
 
+    /// First departure row, so the "tap a row" coach mark spotlights one row instead of the whole list.
+    var firstRowView: UIView? {
+        let table = visibleTableView
+        guard table.numberOfSections > 0, table.numberOfRows(inSection: 0) > 0 else { return nil }
+        return table.cellForRow(at: IndexPath(row: 0, section: 0))
+    }
+
     var firstSectionHeaderHelpView: UIView? {
         (visibleTableView.headerView(forSection: 0) as? ShuttleRealtimeHeaderView)?.routeToggleButton
     }

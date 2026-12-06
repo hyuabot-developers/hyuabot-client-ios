@@ -29,7 +29,7 @@ final class ContactSectionHeaderView: UITableViewHeaderFooterView {
         countLabel.text = countText
         accessibilityLabel = "\(department), \(countText)"
         departmentLabel.snp.updateConstraints { make in
-            make.top.equalToSuperview().offset(isFirstSection ? 4 : 14)
+            make.top.equalToSuperview().offset(isFirstSection ? HYUMetrics.Space.medium : 14)
         }
     }
 

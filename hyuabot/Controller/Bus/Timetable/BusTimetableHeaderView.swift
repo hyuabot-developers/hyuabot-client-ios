@@ -329,7 +329,7 @@ final class BusTimetableHeaderView: UIView {
         stateContainer.addSubview(stack)
         stack.snp.makeConstraints { $0.edges.equalToSuperview() }
         button.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
-        separator.snp.makeConstraints { $0.height.equalTo(1) }
+        separator.snp.makeConstraints { $0.height.equalTo(1 / UIScreen.main.scale) }
     }
 
     private func spacer(_ height: CGFloat) -> UIView {

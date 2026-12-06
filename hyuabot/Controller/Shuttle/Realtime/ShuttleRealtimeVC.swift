@@ -287,7 +287,9 @@ class ShuttleRealtimeVC: UIViewController {
             ),
             CoachMarkItem(
                 id: "shuttle.row",
-                targetView: dormitoryOutTabVC.visibleTableView,
+                targetViewProvider: { [weak self] in
+                    self?.dormitoryOutTabVC.firstRowView ?? self?.dormitoryOutTabVC.visibleTableView
+                },
                 title: String(localized: "coach.shuttle.row.title"),
                 message: String(localized: "coach.shuttle.row.message")
             ),
@@ -369,17 +371,25 @@ class ShuttleRealtimeVC: UIViewController {
                 targetViewProvider: { [weak self] in self?.dormitoryOutTabVC.lastSectionFooterTimetableButton },
                 title: String(localized: "coach.shuttle.footer.timetable.title"),
                 message: String(localized: "coach.shuttle.footer.timetable.message")
-            ),
-            CoachMarkItem(
-                id: "shuttle.footer.stopModal",
-                targetView: listHeader.stopInfoButton,
-                title: String(localized: "coach.shuttle.footer.title"),
-                message: String(localized: "coach.shuttle.footer.message")
             )
         ])
-        let validItems = items.filter { item in
+        var validItems = items.filter { item in
             guard let targetView = item.targetView else { return false }
             return targetView.window != nil && !targetView.isHidden
+        }
+        // Appended after the filter: its provider scrolls, which must not run while the footer steps are checked.
+        let stopInfoButton = listHeader.stopInfoButton
+        if stopInfoButton.window != nil, !stopInfoButton.isHidden {
+            validItems.append(CoachMarkItem(
+                id: "shuttle.footer.stopModal",
+                // The footer steps leave the list scrolled down, so bring the header button back on screen first.
+                targetViewProvider: { [weak self] in
+                    self?.dormitoryOutTabVC.scrollToTop()
+                    return stopInfoButton
+                },
+                title: String(localized: "coach.shuttle.footer.title"),
+                message: String(localized: "coach.shuttle.footer.message")
+            ))
         }
         guard !validItems.isEmpty,
               let window = view.window,

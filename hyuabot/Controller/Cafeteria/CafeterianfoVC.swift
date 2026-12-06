@@ -90,21 +90,21 @@ class CafeteriaInfoVC: UIViewController {
         $0.textColor = SettingsStyle.Color.commuterFaint
         $0.textAlignment = .right
         $0.font = SettingsStyle.monospacedDigitFont(15)
-        $0.text = "–"
+        $0.text = "—"
     }
 
     private let lunchTimeLabel = UILabel().then {
         $0.textColor = SettingsStyle.Color.commuterFaint
         $0.textAlignment = .right
         $0.font = SettingsStyle.monospacedDigitFont(15)
-        $0.text = "–"
+        $0.text = "—"
     }
 
     private let dinnerTimeLabel = UILabel().then {
         $0.textColor = SettingsStyle.Color.commuterFaint
         $0.textAlignment = .right
         $0.font = SettingsStyle.monospacedDigitFont(15)
-        $0.text = "–"
+        $0.text = "—"
     }
 
     private let openStatusChip = UILabel().then {

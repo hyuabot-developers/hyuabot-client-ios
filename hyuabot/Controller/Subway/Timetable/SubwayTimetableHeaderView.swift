@@ -288,10 +288,9 @@ final class SubwayTimetableHeaderView: UIView {
         foldButton.layer.cornerRadius = HYUMetrics.Radius.card
         foldButton.layer.cornerCurve = HYUMetrics.cornerCurve
         foldButton.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        foldButton.contentHorizontalAlignment = .leading
         var configuration = UIButton.Configuration.plain()
         configuration.image = UIImage(systemName: "chevron.up")?.applyingSymbolConfiguration(
-            UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
+            UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
         )
         configuration.imagePlacement = .leading
         configuration.imagePadding = 4
@@ -301,7 +300,7 @@ final class SubwayTimetableHeaderView: UIView {
         foldButton.addTarget(self, action: #selector(expand), for: .touchUpInside)
         foldButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
         foldSeparator.backgroundColor = SettingsStyle.Color.separator
-        foldSeparator.snp.makeConstraints { $0.height.equalTo(1) }
+        foldSeparator.snp.makeConstraints { $0.height.equalTo(1 / UIScreen.main.scale) }
     }
 
     private func spacer(_ height: CGFloat) -> UIView {

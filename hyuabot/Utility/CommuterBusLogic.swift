@@ -316,6 +316,9 @@ enum CommuterBusLogic {
         )
     }
 
+    /// How long a departure-only route is shown as running after it leaves campus.
+    static let partialRunWindowMinutes = 120
+
     private static func currentSegment(stops: [CommuterStop], phase: CommuterPhase, partial: Bool, nowMinutes: Int) -> Int {
         var segment = -1
         if phase == .running, !partial {
@@ -336,8 +339,11 @@ enum CommuterBusLogic {
         let partial = stops.contains { $0.time == nil }
         let firstMinutes = minutes(stops[0].time ?? "") ?? 0
         let lastMinutes = minutes(stops[last].time ?? "")
+        // Departure-only (partial) routes have no last stop time: count them finished once a generous
+        // trip window has passed, instead of showing "운행 중" until midnight.
+        let endMinutes = partial ? firstMinutes + partialRunWindowMinutes : (lastMinutes ?? 0)
         let phase: CommuterPhase = !running ? .off : context
-            .nowMinutes < firstMinutes ? .beforeRun : (!partial && context.nowMinutes >= (lastMinutes ?? 0)) ? .finished : .running
+            .nowMinutes < firstMinutes ? .beforeRun : context.nowMinutes >= endMinutes ? .finished : .running
         let segment = currentSegment(stops: stops, phase: phase, partial: partial, nowMinutes: context.nowMinutes)
         let summary = CommuterRouteSummary(
             routeName: current.name,

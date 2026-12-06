@@ -141,7 +141,7 @@ final class CampusVC: UIViewController, SettingsStyledScreen {
     private func buildContent() {
         addContent(makeInsetLabel(
             String(localized: "campus.tools.subtitle"), font: SettingsStyle.font(14), lineHeight: 20
-        ), spacing: HYUMetrics.Layout.controlToContent)
+        ), spacing: HYUMetrics.Layout.cardGap)
         addContent(makeSectionHeader(String(localized: "campus.tools.title")), spacing: HYUMetrics.Layout.controlToContent)
         addContent(makeFeatureCard(), spacing: HYUMetrics.Layout.cardGap)
         addContent(makeToolRow(.map, .readingRoom), spacing: HYUMetrics.Layout.cardGap)

@@ -228,7 +228,7 @@ class ShuttleStopInfoVC: UIViewController {
     private func spanText(_ entries: [StopTimetableEntry]) -> String {
         let times = entries.map(\.time).sorted()
         guard let first = times.first, let last = times.last else { return "—" }
-        return "\(first.substring(from: 0, to: 4)) – \(last.substring(from: 0, to: 4))"
+        return "\(first.substring(from: 0, to: 4))–\(last.substring(from: 0, to: 4))"
     }
 
     private func makeRow(title: String, weekday: String, weekend: String) -> UIView {

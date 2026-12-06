@@ -207,8 +207,12 @@ extension ShuttleQuickSettingsVC {
         )
         menuConfig.imagePlacement = .trailing
         menuConfig.imagePadding = 6
-        menuConfig.contentInsets = .zero
+        // Same hit target as the bus sheet's menus: ≥44pt tall, label still flush with the trailing edge.
+        menuConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 0)
         subwayDestinationButton.configuration = menuConfig
+        subwayDestinationButton.snp.makeConstraints {
+            $0.height.greaterThanOrEqualTo(HYUMetrics.Layout.headerButtonHitHeight)
+        }
         subwayDestinationButton.setContentHuggingPriority(.required, for: .horizontal)
         subwayDestinationButton.tintColor = SettingsStyle.Color.link
         subwayDestinationButton.showsMenuAsPrimaryAction = true
@@ -252,7 +256,7 @@ extension ShuttleQuickSettingsVC {
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 12
-        row.layoutMargins = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
+        row.layoutMargins = UIEdgeInsets(top: 6, left: 16, bottom: 6, right: 16)
         row.isLayoutMarginsRelativeArrangement = true
         let label = UILabel()
         label.attributedText = SettingsStyle.attributedText(

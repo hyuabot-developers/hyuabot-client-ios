@@ -185,6 +185,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private func handleDeepLink(_ url: URL) {
         guard let rootVC = window?.rootViewController as? RootVC,
               let route = routePath(for: url) else { return }
+        // A link can pop or replace the screen an open tour points at, even within the same tab.
+        rootVC.dismissActiveCoachMarks()
         let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
 
         switch route {

@@ -22,10 +22,22 @@ class RootVC: UITabBarController {
     private var lastSupportedOrientations: UIInterfaceOrientationMask?
 
     override var selectedIndex: Int {
+        willSet {
+            if newValue != selectedIndex {
+                dismissActiveCoachMarks()
+            }
+        }
         didSet { syncFloatingTabBar() }
     }
 
     override var selectedViewController: UIViewController? {
+        willSet {
+            // A deep link, widget or notification can switch tabs under an open tour: drop the outgoing tab's tour
+            // before the switch so it can't cover the new tab (and can't swallow a tour the new tab presents).
+            if newValue !== selectedViewController {
+                dismissActiveCoachMarks()
+            }
+        }
         didSet { syncFloatingTabBar() }
     }
 

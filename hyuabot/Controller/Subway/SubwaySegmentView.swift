@@ -145,6 +145,9 @@ final class SubwaySegmentView: UIView {
         let title = UILabel()
         title.text = item.title
         title.lineBreakMode = .byTruncatingTail
+        // Longer translations ("Opp. Shuttlecock") shrink slightly before they truncate on 402pt phones.
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.8
         content.addArrangedSubview(title)
         if let count = item.count {
             let countLabel = UILabel()

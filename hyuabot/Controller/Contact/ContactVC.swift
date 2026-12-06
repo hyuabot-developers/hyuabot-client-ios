@@ -91,7 +91,7 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         let headerStack = UIStackView(arrangedSubviews: [searchWrapper, chipBar, summaryWrapper])
         headerStack.axis = .vertical
         headerStack.spacing = 12
-        headerStack.setCustomSpacing(4, after: chipBar)
+        headerStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: chipBar)
         headerView.addSubview(headerStack)
         headerStack.snp.makeConstraints { make in
             make.top.equalToSuperview().offset(4)
@@ -170,12 +170,22 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         applyFilter()
     }
 
+    private func summaryText(filteredCount: Int) -> String {
+        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasQuery {
+            return String(format: String(localized: "contact.summary.results.%lld"), filteredCount)
+        }
+        if let selectedDepartment {
+            // A chip alone is a browse, not a search: describe it like the unfiltered summary.
+            return String(format: String(localized: "contact.summary.department.%@.%lld"), selectedDepartment, filteredCount)
+        }
+        return String(format: String(localized: "contact.summary.all.%@.%lld"), campusName, allEntries.count)
+    }
+
     func applyFilter() {
         let filtered = ContactDirectory.filter(allEntries, query: query, department: selectedDepartment)
         sections = ContactDirectory.sections(for: filtered)
-        summaryView.setText(isFiltering
-            ? String(format: String(localized: "contact.summary.results.%lld"), filtered.count)
-            : String(format: String(localized: "contact.summary.all.%@.%lld"), campusName, allEntries.count))
+        summaryView.setText(summaryText(filteredCount: filtered.count))
         tableView.tableHeaderView = headerView
         tableView.tableFooterView = isLoading ? loadingView : ((isFiltering || sections.isEmpty) ? nil : footerView)
         footerView.setVersion(UserDefaults.standard.string(forKey: "contactVersion"))
@@ -191,6 +201,12 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         query = ""
         selectedDepartment = nil
         searchField.setText("")
+        chipBar.setDepartments(ContactDirectory.departments(in: allEntries), selected: nil)
+        applyFilter()
+    }
+
+    func clearDepartmentFilter() {
+        selectedDepartment = nil
         chipBar.setDepartments(ContactDirectory.departments(in: allEntries), selected: nil)
         applyFilter()
     }
@@ -251,12 +267,21 @@ extension ContactVC: UITableViewDataSource, UITableViewDelegate {
             if isFiltering {
                 let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 let title = trimmedQuery.isEmpty ? (selectedDepartment ?? "") : trimmedQuery
-                let action = StateAction(title: String(localized: "contact.empty.reset")) { [weak self] in
-                    self?.resetSearch()
-                }
+                // A department chip can hide matches elsewhere: offer to widen the search instead of wiping it.
+                let otherMatches = (trimmedQuery.isEmpty || selectedDepartment == nil)
+                    ? 0 : ContactDirectory.filter(allEntries, query: query, department: nil).count
+                let action = otherMatches > 0
+                    ? StateAction(title: String(localized: "contact.empty.search_all")) { [weak self] in
+                        self?.clearDepartmentFilter()
+                    }
+                    : StateAction(title: String(localized: "contact.empty.reset")) { [weak self] in
+                        self?.resetSearch()
+                    }
                 cell.configure(.empty(
                     title: String(format: String(localized: "contact.empty.title.%@"), title),
-                    message: String(localized: "contact.empty.message"),
+                    message: otherMatches > 0
+                        ? String(format: String(localized: "contact.empty.other_departments.%lld"), otherMatches)
+                        : String(localized: "contact.empty.message"),
                     symbolName: "magnifyingglass",
                     action: action
                 ))

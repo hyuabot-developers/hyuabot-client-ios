@@ -4,7 +4,6 @@
 //
 
 import SnapKit
-import Then
 import UIKit
 
 final class BusQuickSettingsVC: UIViewController {
@@ -17,14 +16,20 @@ final class BusQuickSettingsVC: UIViewController {
     private let debugGroupButton = UIButton(type: .system)
     var debugGroup: BusLocationGroup?
 #endif
-#if DEBUG
-    let preferredSheetHeight: CGFloat = 340
-#else
-    let preferredSheetHeight: CGFloat = 284
-#endif
+    /// Measured once: re-measuring on every detent pass makes the sheet resize between taps.
+    private var cachedSheetHeight: CGFloat?
+    var preferredSheetHeight: CGFloat {
+        if let cachedSheetHeight {
+            return cachedSheetHeight
+        }
+        loadViewIfNeeded()
+        view.layoutIfNeeded()
+        let height = sheetView.contentHeight
+        cachedSheetHeight = height
+        return height
+    }
 
-    private let scrollView = UIScrollView()
-    private let contentStack = UIStackView()
+    private let sheetView = HYUSheetView(title: String(localized: "bus.quick_settings.title"))
     private let showSecondaryEtaSwitch = UISwitch()
     private let seoulTargetButton = UIButton(type: .system)
     private var seoulTarget: BusSeoulTargetStop
@@ -49,49 +54,20 @@ final class BusQuickSettingsVC: UIViewController {
 
 extension BusQuickSettingsVC {
     private func setupUI() {
-        view.backgroundColor = SettingsStyle.Color.busSheetBackground
-
-        view.addSubview(scrollView)
-        scrollView.addSubview(contentStack)
-        scrollView.alwaysBounceVertical = false
-        scrollView.snp.makeConstraints { make in
-            make.edges.equalTo(view.safeAreaLayoutGuide)
-        }
-
-        contentStack.axis = .vertical
-        contentStack.spacing = HYUMetrics.Layout.cardGap
-        contentStack.layoutMargins = UIEdgeInsets(top: 6, left: 0, bottom: 34, right: 0)
-        contentStack.isLayoutMarginsRelativeArrangement = true
-        contentStack.insetsLayoutMarginsFromSafeArea = false
-        contentStack.snp.makeConstraints { make in
-            make.top.bottom.equalTo(scrollView.contentLayoutGuide)
-            make.leading.trailing.equalTo(scrollView.contentLayoutGuide).inset(20)
-            make.width.equalTo(scrollView.frameLayoutGuide).offset(-40)
-        }
-
-        let title = UILabel()
-        title.text = String(localized: "bus.quick_settings.title")
-        title.attributedText = SettingsStyle.attributedText(
-            String(localized: "bus.quick_settings.title"),
-            font: SettingsStyle.font(20, bold: true),
-            color: SettingsStyle.Color.text,
-            lineHeight: 26
-        )
-        title.adjustsFontForContentSizeCategory = true
-
-        let header = UIStackView(arrangedSubviews: [title])
-        header.axis = .horizontal
-        header.alignment = .center
-        header.distribution = .equalSpacing
-        header.isLayoutMarginsRelativeArrangement = true
-        header.layoutMargins = .zero
-        header.insetsLayoutMarginsFromSafeArea = false
-        header.snp.makeConstraints { make in make.height.equalTo(52) }
-
+        view.addSubview(sheetView)
+        sheetView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        sheetView.showsCloseButton(true, identifier: "bus.quick_settings.close")
+        sheetView.closeButton.addTarget(self, action: #selector(onTapClose), for: .touchUpInside)
         configureControls()
-        contentStack.addArrangedSubview(header)
-        contentStack.addArrangedSubview(settingsGroup())
-        contentStack.addArrangedSubview(actionButtonsRow())
+        let stack = sheetView.contentStack
+        stack.spacing = HYUMetrics.Layout.cardGap
+        stack.addArrangedSubview(settingsGroup())
+        stack.addArrangedSubview(actionButtonsRow())
+    }
+
+    @objc
+    private func onTapClose() {
+        dismissOrClearDuoDetail()
     }
 
     private func actionButtonsRow() -> UIStackView {
@@ -103,7 +79,7 @@ extension BusQuickSettingsVC {
         )
         let inquiryButton = actionButton(
             title: String(localized: "inquiry.title"),
-            image: "message",
+            image: "bubble.left.and.bubble.right",
             identifier: "bus.quick_settings.open_inquiry",
             action: #selector(onTapInquiry)
         )
@@ -115,21 +91,8 @@ extension BusQuickSettingsVC {
     }
 
     private func actionButton(title: String, image: String, identifier: String, action: Selector) -> UIButton {
-        let button = UIButton(type: .system)
-        var config = UIButton.Configuration.plain()
-        config.background.backgroundColor = SettingsStyle.Color.accentFill
-        config.background.cornerRadius = 12
-        config.baseForegroundColor = SettingsStyle.Color.link
-        config.image = UIImage(systemName: image)
-        config.attributedTitle = AttributedString(title, attributes: AttributeContainer([
-            .font: SettingsStyle.font(15, bold: true),
-            .foregroundColor: SettingsStyle.Color.link
-        ]))
-        config.imagePadding = 8
-        button.configuration = config
+        let button = HYUSheetView.actionButton(title: title, systemImage: image, identifier: identifier)
         button.addTarget(self, action: action, for: .touchUpInside)
-        button.accessibilityIdentifier = identifier
-        button.snp.makeConstraints { make in make.height.equalTo(48) }
         return button
     }
 
@@ -148,18 +111,14 @@ extension BusQuickSettingsVC {
     }
 
     private func settingsGroup() -> UIView {
-        let card = UIStackView()
-        card.axis = .vertical
-        card.backgroundColor = SettingsStyle.Color.sheet
-        card.layer.cornerRadius = SettingsStyle.Metric.cardRadius
-        card.clipsToBounds = true
+        let card = HYUSheetView.card()
         card.addArrangedSubview(switchSettingRow(
             title: String(localized: "bus.quick_settings.show_secondary_eta"),
             detail: String(localized: "bus.quick_settings.show_secondary_eta.detail"),
             control: showSecondaryEtaSwitch,
             identifier: "bus.quick_settings.show_secondary_eta_row"
         ))
-        card.addArrangedSubview(separator())
+        card.addArrangedSubview(HYUSheetView.separator())
         card.addArrangedSubview(valueSettingRow(
             title: String(localized: "bus.quick_settings.seoul_target"),
             detail: String(localized: "bus.quick_settings.seoul_target.detail"),
@@ -167,7 +126,7 @@ extension BusQuickSettingsVC {
             identifier: "bus.quick_settings.seoul_target_row"
         ))
 #if DEBUG
-        card.addArrangedSubview(separator())
+        card.addArrangedSubview(HYUSheetView.separator())
         card.addArrangedSubview(valueSettingRow(
             title: "[DEBUG] 위치 그룹",
             detail: "GPS 대신 선택한 그룹으로 고정합니다",
@@ -182,6 +141,7 @@ extension BusQuickSettingsVC {
         showSecondaryEtaSwitch.onTintColor = SettingsStyle.Color.accent
         showSecondaryEtaSwitch.addTarget(self, action: #selector(onChangeShowSecondaryEta), for: .valueChanged)
         configureMenuButton(seoulTargetButton)
+        seoulTargetButton.isEnabled = showSecondaryEtaSwitch.isOn
 #if DEBUG
         configureMenuButton(debugGroupButton)
 #endif
@@ -189,27 +149,28 @@ extension BusQuickSettingsVC {
 
     private func configureMenuButton(_ button: UIButton) {
         var config = UIButton.Configuration.plain()
-        config.baseForegroundColor = SettingsStyle.Color.chevron
+        // Pop-up menu affordance (matches the shuttle quick settings), not a navigation chevron.
+        config.baseForegroundColor = SettingsStyle.Color.link
         config.image = UIImage(
-            systemName: "chevron.right",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+            systemName: "chevron.up.chevron.down",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .regular)
         )
         config.imagePlacement = .trailing
         config.imagePadding = 6
-        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 0)
         button.configuration = config
         button.contentHorizontalAlignment = .trailing
         button.showsMenuAsPrimaryAction = true
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
-    }
-
-    private func separator() -> UIView {
-        UIView().then {
-            $0.backgroundColor = SettingsStyle.Color.separator
-            $0.snp.makeConstraints { make in
-                make.height.equalTo(1 / UIScreen.main.scale)
-            }
+        button.snp.makeConstraints { $0.height.greaterThanOrEqualTo(HYUMetrics.Layout.headerButtonHitHeight) }
+        // Dim title and chevron together when the row is disabled (an explicit title colour would otherwise stay blue).
+        button.configurationUpdateHandler = { button in
+            guard var config = button.configuration else { return }
+            let color = button.isEnabled ? SettingsStyle.Color.link : SettingsStyle.Color.chevron
+            config.baseForegroundColor = color
+            config.attributedTitle?.foregroundColor = color
+            button.configuration = config
         }
     }
 
@@ -232,7 +193,7 @@ extension BusQuickSettingsVC {
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 12
-        row.layoutMargins = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 12)
+        row.layoutMargins = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
         row.isLayoutMarginsRelativeArrangement = true
         row.accessibilityIdentifier = identifier
         row.isAccessibilityElement = false
@@ -305,7 +266,7 @@ extension BusQuickSettingsVC {
         var config = button.configuration
         config?.attributedTitle = AttributedString(title, attributes: AttributeContainer([
             .font: SettingsStyle.font(15, bold: true),
-            .foregroundColor: SettingsStyle.Color.link
+            .foregroundColor: button.isEnabled ? SettingsStyle.Color.link : SettingsStyle.Color.chevron
         ]))
         button.configuration = config
         button.accessibilityValue = title

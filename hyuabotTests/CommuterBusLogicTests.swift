@@ -105,6 +105,23 @@ final class CommuterBusLogicTests: XCTestCase {
         )
     }
 
+    func testPartialRouteFinishesAfterRunWindow() {
+        let day = CommuterBusLogic.day(year: 2026, month: 11, day: 9)
+        let departure = CommuterBusLogic.makeModel(routes: routes, context: context(day, 1045), selection: .auto)
+        guard let first = departure.summary?.firstTime, let firstMinutes = CommuterBusLogic.minutes(first) else {
+            return XCTFail("missing departure time")
+        }
+        let selection = CommuterSelection(direction: .fromCampus, routeName: "D", expanded: false)
+        let justLeft = CommuterBusLogic.makeModel(routes: routes, context: context(day, firstMinutes + 10), selection: selection)
+        XCTAssertEqual(justLeft.summary?.phase, .running)
+        let late = CommuterBusLogic.makeModel(
+            routes: routes,
+            context: context(day, firstMinutes + CommuterBusLogic.partialRunWindowMinutes),
+            selection: selection
+        )
+        XCTAssertEqual(late.summary?.phase, .finished)
+    }
+
     func testPartialFromRoute() {
         let model = CommuterBusLogic.makeModel(
             routes: routes,

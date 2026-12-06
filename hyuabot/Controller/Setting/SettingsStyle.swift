@@ -166,7 +166,8 @@ enum SettingsStyle {
         static let cardRadius: CGFloat = HYUMetrics.Radius.card
         static let cardInset: CGFloat = 16
         static let sectionHeaderTop: CGFloat = HYUMetrics.Layout.cardGap
-        static let sectionHeaderInsetX: CGFloat = 8
+        /// Headers outside a card line up with the card's text (card inset + card padding), not 8pt left of the card.
+        static let sectionHeaderInsetX: CGFloat = cardInset + HYUMetrics.Space.large
         static let rowMinHeight: CGFloat = 52
         static let iconTileSize: CGFloat = 30
         static let iconTileRadius: CGFloat = 8

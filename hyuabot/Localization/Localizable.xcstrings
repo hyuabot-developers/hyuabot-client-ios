@@ -4997,19 +4997,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose between system default, light, and dark mode"
+            "value" : "Choose Auto, Light, or Dark for the app theme"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "システム・ライト・ダークモードからテーマを選択できます"
+            "value" : "自動・ライト・ダークからアプリのテーマを選択できます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "시스템 기본, 라이트, 다크 모드 중 앱 테마를 선택하세요"
+            "value" : "자동, 주간, 야간 중 앱 테마를 선택하세요"
           }
         },
         "zh-Hans" : {
@@ -5229,25 +5229,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In destination view, tap the ? icon in a section header to see the route stops"
+            "value" : "In destination view, tap Route map in a section header to see the route stops"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "目的地別表示時、セクションヘッダーの?ボタンをタップすると経由停留所を確認できます"
+            "value" : "目的地別表示時、セクションヘッダーの「路線図」をタップすると経由停留所を確認できます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "목적지별 보기 시 섹션 헤더의 물음표 버튼을 눌러 해당 행선지의 경유 정류장을 확인하세요"
+            "value" : "목적지별 보기 시 섹션 헤더의 노선도 버튼을 눌러 해당 행선지의 경유 정류장을 확인하세요"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在目的地视图中，点击区段标题的?按钮可查看该行程的途经站点"
+            "value" : "在目的地视图中，点击区段标题的“线路图”可查看该行程的途经站点"
           }
         }
       }
@@ -7387,6 +7387,34 @@
         }
       }
     },
+    "contact.empty.other_departments.%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld more in other departments."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他の部署に%lld件あります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 부서에 %lld개가 있어요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他部门有 %lld 个结果。"
+          }
+        }
+      }
+    },
     "contact.empty.reset" : {
       "localizations" : {
         "en" : {
@@ -7411,6 +7439,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重置搜索"
+          }
+        }
+      }
+    },
+    "contact.empty.search_all" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search all departments"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部署で検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전체 부서에서 찾기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在全部部门中搜索"
           }
         }
       }
@@ -7859,6 +7915,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@校区通讯录 %2$lld 个 · 按号码排序"
+          }
+        }
+      }
+    },
+    "contact.summary.department.%@.%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld %1$@ contacts · by number"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@の連絡先 %2$lld件・番号順"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 연락처 %2$lld개 · 번호순"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@通讯录 %2$lld 个 · 按号码排序"
           }
         }
       }
@@ -17476,13 +17560,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%02lld時%02lld分"
+            "value" : "%02lld:%02lld"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%02lld시 %02lld분"
+            "value" : "%02lld:%02lld"
           }
         },
         "zh-Hans" : {
@@ -17755,13 +17839,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shuttlecock"
+            "value" : "Opp. Shuttlecock"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shuttlecock"
+            "value" : "Shuttlecock 向かい"
           }
         },
         "ko" : {
@@ -17773,7 +17857,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shuttlecock"
+            "value" : "Shuttlecock 对面"
           }
         }
       }
@@ -20489,7 +20573,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Setting"
+            "value" : "Settings"
           }
         },
         "ja" : {
