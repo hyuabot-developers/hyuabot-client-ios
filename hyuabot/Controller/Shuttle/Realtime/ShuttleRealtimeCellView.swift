@@ -66,7 +66,20 @@ class ShuttleRealtimeCellView: UITableViewCell {
         $0.isHidden = true
     }
 
-    private lazy var primaryStack = UIStackView(arrangedSubviews: [routeBadge, primaryLabel, lastRunView, shuttleAlertView]).then {
+    /// A 56pt row has no room for a second line under the chip, so an active boarding alarm is a bell in the chip row.
+    private let alarmIcon = UIImageView(image: UIImage(
+        systemName: "bell.fill",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+    )).then {
+        $0.tintColor = SettingsStyle.Color.link
+        $0.contentMode = .scaleAspectFit
+        $0.isHidden = true
+        $0.setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    private lazy var primaryStack = UIStackView(
+        arrangedSubviews: [routeBadge, primaryLabel, lastRunView, shuttleAlertView, alarmIcon]
+    ).then {
         $0.axis = .horizontal
         $0.alignment = .center
         $0.spacing = 6
@@ -300,12 +313,12 @@ class ShuttleRealtimeCellView: UITableViewCell {
     }
 
     private func renderSubtitle() {
-        let parts = [arrivalText, isBoardingAlarmActive ? String(localized: "shuttle.row.alarm.on") : nil].compactMap { $0 }
-        subLabel.isHidden = parts.isEmpty
+        alarmIcon.isHidden = !isBoardingAlarmActive
+        subLabel.isHidden = arrivalText == nil
         subLabel.attributedText = SettingsStyle.attributedText(
-            parts.joined(separator: " · "),
+            arrivalText ?? "",
             font: SettingsStyle.font(15, bold: false),
-            color: isBoardingAlarmActive ? SettingsStyle.Color.link : SettingsStyle.Color.secondaryText,
+            color: SettingsStyle.Color.secondaryText,
             lineHeight: 18
         )
         updateAccessibilityLabel()
@@ -321,6 +334,9 @@ class ShuttleRealtimeCellView: UITableViewCell {
         }
         if !shuttleAlertView.isHidden, let text = shuttleAlertLabel.text {
             parts.append(text)
+        }
+        if isBoardingAlarmActive {
+            parts.append(String(localized: "shuttle.row.alarm.on"))
         }
         leftStack.accessibilityLabel = parts.joined(separator: " ")
     }

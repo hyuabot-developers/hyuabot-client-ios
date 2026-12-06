@@ -9,9 +9,13 @@ import UIKit
 @MainActor
 final class ShuttleRealtimeListHeaderView: UIView {
     let noticeBar = BusNoticeBarView()
+    let favoritesButton = ShuttleFavoritesTabButton()
     let segmentView = SubwaySegmentView(buttonIdentifierPrefix: "viewpager.tab", columns: 3)
     let stopInfoButton: UIButton = HeaderHitAreaButton(type: .custom)
     var onSelectStop: ((Int) -> Void)?
+    var onSelectFavorites: (() -> Void)?
+    private var isManualLocation = false
+    private(set) var isFavoritesMode = false
     var onStopInfoTap: (() -> Void)?
     var onReturnToNearestTap: (() -> Void)?
 
@@ -52,10 +56,6 @@ final class ShuttleRealtimeListHeaderView: UIView {
 
         configurePresencePill()
         configureStopInfoButton()
-        presencePill.setContentHuggingPriority(.required, for: .horizontal)
-        presencePill.setContentCompressionResistancePriority(.required, for: .horizontal)
-        stopInfoButton.setContentHuggingPriority(.required, for: .horizontal)
-        stopInfoButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         let locationContainer = UIView()
         locationContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         locationContainer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -69,6 +69,7 @@ final class ShuttleRealtimeListHeaderView: UIView {
         locationRow.spacing = 8
         locationRow.snp.makeConstraints { $0.height.equalTo(36) }
 
+        favoritesButton.addTarget(self, action: #selector(favoritesTapped), for: .touchUpInside)
         let stack = UIStackView(arrangedSubviews: [noticeBar, segmentView, locationRow])
         stack.axis = .vertical
         stack.alignment = .fill
@@ -85,8 +86,15 @@ final class ShuttleRealtimeListHeaderView: UIView {
             items: stopTitles.map { SubwaySegmentView.Item(title: $0, dotColors: [], count: nil) },
             selected: 0
         )
+        segmentView.setTopRow(favoritesButton, isHidden: true)
         segmentView.onSelect = { [weak self] index in self?.onSelectStop?(index) }
         stopInfoButton.addTarget(self, action: #selector(stopInfoTapped), for: .touchUpInside)
+    }
+
+    @objc
+    private func favoritesTapped() {
+        guard !isFavoritesMode else { return }
+        onSelectFavorites?()
     }
 
     @objc
@@ -103,7 +111,35 @@ final class ShuttleRealtimeListHeaderView: UIView {
         segmentView.setSelected(index)
     }
 
+    /// The favourites row only shows while there is at least one favourite.
+    func setFavoritesAvailable(_ available: Bool) {
+        segmentView.setTopRow(favoritesButton, isHidden: !available)
+    }
+
+    /// Favourites are not a stop: no stop chip is selected, the stop info button hides and the location row
+    /// becomes a way back to the nearest stop.
+    func setFavoritesMode(_ isOn: Bool) {
+        isFavoritesMode = isOn
+        favoritesButton.isSelected = isOn
+        if isOn {
+            segmentView.clearSelection()
+        }
+        stopInfoButton.isHidden = isOn
+        setLocationSource(isManual: isManualLocation)
+    }
+
     func setLocationSource(isManual: Bool) {
+        isManualLocation = isManual
+        guard !isFavoritesMode else {
+            locationLabel.text = String(localized: "shuttle.realtime.location.nearest")
+            locationLabel.textColor = SettingsStyle.Color.commuterFaint
+            locationIcon.tintColor = SettingsStyle.Color.commuterFaint
+            locationButton.isEnabled = true
+            locationButton.accessibilityLabel = String(localized: "shuttle.favorites.location.a11y")
+            locationButton.accessibilityTraits = .button
+            locationButton.isAccessibilityElement = true
+            return
+        }
         locationLabel.text = String(localized: isManual ? "shuttle.realtime.location.manual" : "shuttle.realtime.location.nearest")
         // The automatic nearest-stop state is tinted blue; a manual choice keeps the quiet gray.
         let tint = isManual ? SettingsStyle.Color.commuterFaint : SettingsStyle.Color.link
@@ -131,6 +167,8 @@ final class ShuttleRealtimeListHeaderView: UIView {
     }
 
     private func configurePresencePill() {
+        presencePill.setContentHuggingPriority(.required, for: .horizontal)
+        presencePill.setContentCompressionResistancePriority(.required, for: .horizontal)
         presencePill.backgroundColor = SettingsStyle.Color.card
         presencePill.layer.cornerRadius = 12
         presencePill.isAccessibilityElement = true
@@ -157,6 +195,8 @@ final class ShuttleRealtimeListHeaderView: UIView {
     }
 
     private func configureStopInfoButton() {
+        stopInfoButton.setContentHuggingPriority(.required, for: .horizontal)
+        stopInfoButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         stopInfoButton.backgroundColor = .clear
         stopInfoButton.snp.makeConstraints { $0.height.equalTo(32) }
         let capsule = UIView()
@@ -201,5 +241,77 @@ private final class HeaderHitAreaButton: UIButton {
         let verticalInset = max(0, (minimumHitSize - bounds.height) / 2)
         let horizontalInset = max(0, (minimumHitSize - bounds.width) / 2)
         return bounds.insetBy(dx: -horizontalInset, dy: -verticalInset).contains(point)
+    }
+}
+
+/// Full-width "Favorites" row above the stop chips, styled as a one-button segment.
+final class ShuttleFavoritesTabButton: UIControl {
+    /// Shared with the direction card star so both read as the same glyph.
+    static let starSize: CGFloat = 16
+    static let starSpacing: CGFloat = 6
+    static let starConfiguration = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+
+    private let pill = UIView()
+    private let icon = UIImageView()
+    private let titleLabel = UILabel()
+
+    override var isSelected: Bool {
+        didSet { applyStyle() }
+    }
+
+    override var isHighlighted: Bool {
+        didSet { pill.alpha = isHighlighted && !isSelected ? 0.6 : 1 }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        // A full-width row inside the stop segment box, styled like its stop buttons.
+        pill.isUserInteractionEnabled = false
+        pill.layer.cornerRadius = SettingsStyle.Metric.segmentRadius - SettingsStyle.Metric.segmentInset + 1
+        addSubview(pill)
+        pill.snp.makeConstraints { $0.edges.equalToSuperview() }
+        icon.contentMode = .scaleAspectFit
+        titleLabel.text = String(localized: "shuttle.favorites")
+        titleLabel.adjustsFontForContentSizeCategory = true
+        let content = UIStackView(arrangedSubviews: [icon, titleLabel])
+        content.axis = .horizontal
+        content.alignment = .center
+        content.spacing = Self.starSpacing
+        content.isUserInteractionEnabled = false
+        pill.addSubview(content)
+        content.snp.makeConstraints {
+            $0.center.equalToSuperview()
+            $0.leading.greaterThanOrEqualToSuperview().offset(4)
+        }
+        icon.snp.makeConstraints { $0.size.equalTo(Self.starSize) }
+        accessibilityIdentifier = "shuttle.favorites.tab"
+        isAccessibilityElement = true
+        accessibilityLabel = titleLabel.text
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _: UITraitCollection) in
+            view.applyStyle()
+        }
+        applyStyle()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func applyStyle() {
+        let color = isSelected ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText
+        pill.backgroundColor = isSelected ? SettingsStyle.Color.segmentSelected : .clear
+        titleLabel.font = SettingsStyle.font(15, bold: isSelected)
+        titleLabel.textColor = color
+        icon.image = UIImage(
+            systemName: isSelected ? "star.fill" : "star",
+            withConfiguration: Self.starConfiguration
+        )
+        icon.tintColor = isSelected ? SettingsStyle.Color.link : color
+        accessibilityTraits = isSelected ? [.button, .selected] : .button
+        pill.layer.shadowColor = SettingsStyle.Color.segmentShadow.resolvedColor(with: traitCollection).cgColor
+        pill.layer.shadowOffset = CGSize(width: 0, height: 1)
+        pill.layer.shadowRadius = 1.5
+        pill.layer.shadowOpacity = isSelected && traitCollection.userInterfaceStyle != .dark ? 0.12 : 0
     }
 }

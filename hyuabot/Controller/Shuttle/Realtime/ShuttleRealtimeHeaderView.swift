@@ -10,6 +10,7 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
     static let headerHeight: CGFloat = 48
 
     var onToggle: ((Bool) -> Void)?
+    var onToggleFavorite: (() -> Void)?
     private(set) var isExpanded: Bool = false
     private var routeAdapter: ShuttleRouteAdapter?
 
@@ -18,10 +19,15 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         $0.textAlignment = .left
         $0.numberOfLines = 1
         $0.lineBreakMode = .byTruncatingTail
+        // Favourite titles ("Opp. Shuttlecock → Dormitory") shrink slightly before they truncate.
+        $0.adjustsFontSizeToFitWidth = true
+        $0.minimumScaleFactor = 0.85
         $0.accessibilityTraits = .header
     }
 
     let routeToggleButton = UIButton(type: .system)
+    let favoriteButton = UIButton(type: .custom)
+    private let favoriteIcon = UIImageView()
     var helpImageView: UIView {
         routeToggleButton
     }
@@ -89,17 +95,20 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         routeToggleButton.accessibilityIdentifier = "shuttle.section.route_toggle"
         routeToggleButton.addTarget(self, action: #selector(toggleRouteAdapter), for: .touchUpInside)
         titleRow.addSubview(routeToggleButton)
+        setupFavoriteStar()
 
+        // The star sits right after the title; a long title truncates before the star or the route map button shrink.
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        favoriteButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        routeToggleButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         titleLabel.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(16)
-            make.trailing.lessThanOrEqualTo(routeToggleButton.snp.leading).offset(-8)
             make.centerY.equalToSuperview()
         }
         routeToggleButton.snp.makeConstraints { make in
             make.trailing.equalToSuperview().inset(16)
             make.centerY.equalToSuperview()
             make.height.greaterThanOrEqualTo(44)
-            make.leading.greaterThanOrEqualTo(titleLabel.snp.trailing).offset(8)
         }
 
         routeTopSeparator.backgroundColor = SettingsStyle.Color.separator
@@ -109,6 +118,26 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         routeAdapterContainer.addSubview(routeBottomSeparator)
         foldableView.addArrangedSubview(routeAdapterContainer)
         routeAdapterContainer.isHidden = true
+    }
+
+    private func setupFavoriteStar() {
+        favoriteButton.accessibilityIdentifier = "shuttle.section.favorite"
+        favoriteButton.addTarget(self, action: #selector(favoriteTapped), for: .touchUpInside)
+        favoriteIcon.contentMode = .scaleAspectFit
+        favoriteIcon.isUserInteractionEnabled = false
+        titleRow.addSubview(favoriteIcon)
+        titleRow.addSubview(favoriteButton)
+        // Same star size and title gap as the favourites tab; the 44pt tap target is centred on the glyph.
+        favoriteIcon.snp.makeConstraints { make in
+            make.leading.equalTo(titleLabel.snp.trailing).offset(ShuttleFavoritesTabButton.starSpacing)
+            make.centerY.equalToSuperview()
+            make.size.equalTo(ShuttleFavoritesTabButton.starSize)
+        }
+        favoriteButton.snp.makeConstraints { make in
+            make.center.equalTo(favoriteIcon)
+            make.size.equalTo(44)
+            make.trailing.lessThanOrEqualTo(routeToggleButton.snp.leading).offset(-4)
+        }
     }
 
     private func configureRouteToggleButton() {
@@ -126,6 +155,29 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         title.foregroundColor = SettingsStyle.Color.link
         configuration.attributedTitle = title
         routeToggleButton.configuration = configuration
+    }
+
+    /// `favoriteName` is the direction as read by VoiceOver; nil hides the star.
+    func setFavorite(isOn: Bool, favoriteName: String?) {
+        favoriteButton.isHidden = favoriteName == nil
+        favoriteIcon.isHidden = favoriteName == nil
+        favoriteIcon.image = UIImage(
+            systemName: isOn ? "star.fill" : "star",
+            withConfiguration: ShuttleFavoritesTabButton.starConfiguration
+        )
+        favoriteIcon.tintColor = isOn ? SettingsStyle.Color.link : SettingsStyle.Color.commuterFaint
+        guard let favoriteName else { return }
+        favoriteButton.accessibilityLabel = String(
+            format: String(localized: isOn ? "shuttle.favorite.remove.a11y.%@" : "shuttle.favorite.add.a11y.%@"),
+            favoriteName
+        )
+        favoriteButton.accessibilityTraits = isOn ? [.button, .selected] : .button
+    }
+
+    @objc
+    private func favoriteTapped() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onToggleFavorite?()
     }
 
     func setupUI(title: String, stop: ShuttleStopEnum, section: Int, isExpanded: Bool = false) {
