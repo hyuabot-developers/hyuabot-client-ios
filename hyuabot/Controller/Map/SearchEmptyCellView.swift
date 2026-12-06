@@ -11,29 +11,32 @@ class SearchEmptyCellView: UITableViewCell {
     private let stateView = StateView(sourceScreen: .map)
     private let mapEmptyView = UIView()
     private let emptyStack = UIStackView()
-    private let iconCircle = UIView()
-    private let iconView = UIImageView()
+    private let mascotView = MascotImageView(.empty)
     private let titleLabel = UILabel()
     private let messageLabel = UILabel()
-    private var iconName = "magnifyingglass"
+    // Only the visible view may set the cell height; a hidden view keeps its old, possibly shorter, content.
+    private var stateBottom: Constraint?
+    private var mapEmptyBottom: Constraint?
 
     func configure(_ content: StateContent) {
         stateView.isHidden = false
         mapEmptyView.isHidden = true
+        mapEmptyBottom?.deactivate()
+        stateBottom?.activate()
         stateView.apply(content)
     }
 
     func configure(keyword: String) {
         let title = String(localized: "map.search.empty.title")
         let message = String(format: String(localized: "map.search.empty.message"), keyword)
-        configureMapEmpty(icon: "magnifyingglass", title: title, message: message)
-        stateView.apply(.empty(title: title, message: message, symbolName: "magnifyingglass", action: nil))
+        configureMapEmpty(illustration: .empty, title: title, message: message)
+        stateView.apply(.empty(title: title, message: message, action: nil))
     }
 
     func configureFailure() {
         let title = String(localized: "map.search.error.title")
         let message = String(localized: "map.search.error.message")
-        configureMapEmpty(icon: "wifi.slash", title: title, message: message)
+        configureMapEmpty(illustration: .error, title: title, message: message)
     }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -49,7 +52,11 @@ class SearchEmptyCellView: UITableViewCell {
         contentView.backgroundColor = .clear
         selectionStyle = .none
         contentView.addSubview(stateView)
-        stateView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        stateView.snp.makeConstraints {
+            $0.top.leading.trailing.equalToSuperview()
+            $0.bottom.lessThanOrEqualToSuperview()
+            stateBottom = $0.bottom.equalToSuperview().constraint
+        }
         stateView.apply(.empty(message: String(localized: "map.search.empty")))
 
         mapEmptyView.isHidden = true
@@ -58,22 +65,17 @@ class SearchEmptyCellView: UITableViewCell {
             $0.top.equalToSuperview().offset(46)
             $0.leading.trailing.equalToSuperview().inset(24)
             $0.bottom.lessThanOrEqualToSuperview().inset(24)
+            mapEmptyBottom = $0.bottom.equalToSuperview().inset(24).constraint
         }
+        mapEmptyBottom?.deactivate()
         emptyStack.axis = .vertical
         emptyStack.alignment = .center
         emptyStack.spacing = 12
         mapEmptyView.addSubview(emptyStack)
         emptyStack.snp.makeConstraints { $0.edges.equalToSuperview() }
 
-        iconCircle.backgroundColor = SettingsStyle.Color.segmentBackground
-        iconCircle.layer.cornerRadius = 28
-        iconCircle.layer.cornerCurve = .continuous
-        iconCircle.addSubview(iconView)
-        iconView.contentMode = .scaleAspectFit
-        iconView.tintColor = SettingsStyle.Color.accent
-        iconView.snp.makeConstraints { $0.center.equalToSuperview(); $0.size.equalTo(24) }
-        iconCircle.snp.makeConstraints { $0.size.equalTo(56) }
-        emptyStack.addArrangedSubview(iconCircle)
+        emptyStack.addArrangedSubview(mascotView)
+        emptyStack.setCustomSpacing(HYUMetrics.Space.large - MascotImageView.bottomTrim, after: mascotView)
 
         [titleLabel, messageLabel].forEach { $0.adjustsFontForContentSizeCategory = true; $0.numberOfLines = 0; $0.textAlignment = .center }
         titleLabel.font = SettingsStyle.font(17, bold: true)
@@ -88,15 +90,16 @@ class SearchEmptyCellView: UITableViewCell {
         textStack.snp.makeConstraints { $0.leading.trailing.equalToSuperview() }
     }
 
-    private func configureMapEmpty(icon: String, title: String, message: String) {
-        iconName = icon
-        iconView.image = UIImage(systemName: iconName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .medium))
+    private func configureMapEmpty(illustration: StateIllustration, title: String, message: String) {
+        mascotView.illustration = illustration
         titleLabel.attributedText = attributed(title, font: titleLabel.font, lineSpacing: 0)
         messageLabel.attributedText = attributed(message, font: messageLabel.font, lineSpacing: 3)
         mapEmptyView.isAccessibilityElement = true
         mapEmptyView.accessibilityLabel = "\(title), \(message)"
         mapEmptyView.isHidden = false
         stateView.isHidden = true
+        stateBottom?.deactivate()
+        mapEmptyBottom?.activate()
     }
 
     private func attributed(_ text: String, font: UIFont, lineSpacing: CGFloat) -> NSAttributedString {

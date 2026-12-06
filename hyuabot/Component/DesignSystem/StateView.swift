@@ -16,6 +16,50 @@ enum StateKind: String {
     case permissionDenied = "permission_denied"
 }
 
+/// Hanyang mascot artwork shown in place of an icon on error and empty states.
+enum StateIllustration {
+    case error
+    case empty
+
+    var image: UIImage? {
+        UIImage(named: self == .error ? "MascotError" : "MascotEmpty")?.withRenderingMode(.alwaysOriginal)
+    }
+}
+
+/// Draws the mascot artwork unmodified in a 160pt square, scaled uniformly only.
+/// The artwork has transparent space below the feet, so the bottom `bottomTrim` points are
+/// left out of the alignment rect: layout ends there and the next view sits that much closer.
+final class MascotImageView: UIImageView {
+    static let side: CGFloat = 160
+    static let bottomTrim: CGFloat = 12
+
+    init(_ illustration: StateIllustration) {
+        super.init(image: illustration.image)
+        contentMode = .scaleAspectFit
+        isAccessibilityElement = false
+        accessibilityIgnoresInvertColors = true
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    var illustration: StateIllustration? {
+        didSet { image = illustration?.image }
+    }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: Self.side, height: Self.side - Self.bottomTrim)
+    }
+
+    override var alignmentRectInsets: UIEdgeInsets {
+        UIEdgeInsets(top: 0, left: 0, bottom: Self.bottomTrim, right: 0)
+    }
+}
+
 struct StateAction {
     let title: String
     let handler: () -> Void
@@ -26,7 +70,7 @@ struct StateContent {
     let message: String?
     let action: StateAction?
     var customTitle: String?
-    var symbolName: String?
+    var illustration: StateIllustration?
 
     private var defaultTitle: String {
         switch kind {
@@ -41,17 +85,21 @@ struct StateContent {
     var title: String { customTitle ?? defaultTitle }
 
     /// Shows a caller-supplied message. The button appears only when `action` is passed.
-    static func empty(message: String, action: StateAction? = nil) -> StateContent {
-        StateContent(kind: .empty, message: message, action: action)
+    static func empty(
+        message: String,
+        action: StateAction? = nil,
+        illustration: StateIllustration? = nil
+    ) -> StateContent {
+        StateContent(kind: .empty, message: message, action: action, illustration: illustration)
     }
 
-    static func empty(title: String, message: String, symbolName: String, action: StateAction?) -> StateContent {
+    static func empty(title: String, message: String, action: StateAction?) -> StateContent {
         StateContent(
             kind: .empty,
             message: message,
             action: action,
             customTitle: title,
-            symbolName: symbolName
+            illustration: .empty
         )
     }
 
@@ -78,7 +126,8 @@ struct StateContent {
         StateContent(
             kind: .error,
             message: nil,
-            action: StateAction(title: String(localized: "state.action.retry"), handler: onRetry)
+            action: StateAction(title: String(localized: "state.action.retry"), handler: onRetry),
+            illustration: .error
         )
     }
 
@@ -156,11 +205,13 @@ final class StateView: UIView {
 
     static func makeConfiguration(for content: StateContent, traits: UITraitCollection) -> UIContentUnavailableConfiguration {
         var configuration = UIContentUnavailableConfiguration.empty()
-        if content.kind == .error {
-            configuration.image = UIImage(systemName: "exclamationmark.triangle.fill")
-        } else if let symbolName = content.symbolName {
-            configuration.image = UIImage(systemName: symbolName)
-            configuration.imageProperties.tintColor = HYUColor.Text.secondary
+        if let illustration = content.illustration {
+            configuration.image = illustration.image
+            configuration.imageProperties.maximumSize = CGSize(width: MascotImageView.side, height: MascotImageView.side)
+            configuration.imageProperties.accessibilityIgnoresInvertColors = true
+            // The content-unavailable view lays out the full 160pt image, transparent bottom included,
+            // so the text sits 12pt lower here than below a `MascotImageView`.
+            configuration.imageToTextPadding = HYUMetrics.Space.large - MascotImageView.bottomTrim
         } else {
             configuration.image = nil
         }

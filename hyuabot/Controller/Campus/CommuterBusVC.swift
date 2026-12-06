@@ -188,10 +188,18 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         errorCard.addGestureRecognizer(errorTap)
         errorLabel.numberOfLines = 0
         errorLabel.textAlignment = .center
+        let mascot = MascotImageView(.error)
+        errorCard.addSubview(mascot)
         errorCard.addSubview(errorLabel)
+        mascot.translatesAutoresizingMaskIntoConstraints = false
         errorLabel.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            errorLabel.topAnchor.constraint(equalTo: errorCard.topAnchor, constant: 24),
+            mascot.topAnchor.constraint(equalTo: errorCard.topAnchor, constant: 24),
+            mascot.centerXAnchor.constraint(equalTo: errorCard.centerXAnchor),
+            errorLabel.topAnchor.constraint(
+                equalTo: mascot.bottomAnchor,
+                constant: HYUMetrics.Space.large - MascotImageView.bottomTrim
+            ),
             errorLabel.leadingAnchor.constraint(equalTo: errorCard.leadingAnchor, constant: 24),
             errorLabel.trailingAnchor.constraint(equalTo: errorCard.trailingAnchor, constant: -24),
             errorLabel.bottomAnchor.constraint(equalTo: errorCard.bottomAnchor, constant: -24)

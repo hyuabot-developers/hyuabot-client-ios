@@ -277,14 +277,9 @@ final class BusTimetableHeaderView: UIView {
         stack.spacing = 4
         card.addSubview(stack)
         stack.snp.makeConstraints { $0.edges.equalTo(card.layoutMarginsGuide) }
-        let icon = UIImageView(image: UIImage(systemName: "calendar"))
-        icon.tintColor = SettingsStyle.Color.commuterFaint
-        icon.backgroundColor = SettingsStyle.Color.segmentBackground
-        icon.contentMode = .center
-        icon.layer.cornerRadius = 22
-        icon.snp.makeConstraints { $0.size.equalTo(44) }
-        stack.addArrangedSubview(icon)
-        stack.addArrangedSubview(spacer(8))
+        let mascot = MascotImageView(.empty)
+        stack.addArrangedSubview(mascot)
+        stack.setCustomSpacing(HYUMetrics.Space.large - MascotImageView.bottomTrim, after: mascot)
         stack.addArrangedSubview(makeStateLabel(title, size: 15, bold: true, color: SettingsStyle.Color.text, line: 20))
         stack.addArrangedSubview(makeStateLabel(detail, size: 13, bold: false, color: SettingsStyle.Color.secondaryText, line: 18))
     }

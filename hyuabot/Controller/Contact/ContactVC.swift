@@ -282,11 +282,10 @@ extension ContactVC: UITableViewDataSource, UITableViewDelegate {
                     message: otherMatches > 0
                         ? String(format: String(localized: "contact.empty.other_departments.%lld"), otherMatches)
                         : String(localized: "contact.empty.message"),
-                    symbolName: "magnifyingglass",
                     action: action
                 ))
             } else {
-                cell.configure(.empty(message: String(localized: "contact.search.empty")))
+                cell.configure(.empty(message: String(localized: "contact.search.empty"), illustration: .empty))
             }
             return cell
         }

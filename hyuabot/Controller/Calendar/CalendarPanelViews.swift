@@ -73,17 +73,7 @@ final class CalendarEmptyStateView: UIView {
         backgroundColor = SettingsStyle.Color.card
         layer.cornerRadius = HYUMetrics.Radius.card
         layer.cornerCurve = .continuous
-        let iconCircle = UIView()
-        iconCircle.backgroundColor = SettingsStyle.Color.segmentBackground
-        iconCircle.layer.cornerRadius = 20
-        let icon = UIImageView(image: UIImage(
-            systemName: "calendar",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)
-        ))
-        icon.tintColor = SettingsStyle.Color.secondaryText
-        iconCircle.addSubview(icon)
-        icon.snp.makeConstraints { $0.center.equalToSuperview() }
-        iconCircle.snp.makeConstraints { $0.size.equalTo(40) }
+        let mascot = MascotImageView(.empty)
         titleLabel.font = SettingsStyle.font(15, bold: true)
         titleLabel.textColor = SettingsStyle.Color.text
         titleLabel.textAlignment = .center
@@ -92,10 +82,11 @@ final class CalendarEmptyStateView: UIView {
         captionLabel.textColor = SettingsStyle.Color.secondaryText
         captionLabel.textAlignment = .center
         captionLabel.numberOfLines = 0
-        let stack = UIStackView(arrangedSubviews: [iconCircle, titleLabel, captionLabel])
+        let stack = UIStackView(arrangedSubviews: [mascot, titleLabel, captionLabel])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 6
+        stack.setCustomSpacing(HYUMetrics.Space.large - MascotImageView.bottomTrim, after: mascot)
         addSubview(stack)
         stack.snp.makeConstraints { make in
             make.edges.equalToSuperview().inset(16)
