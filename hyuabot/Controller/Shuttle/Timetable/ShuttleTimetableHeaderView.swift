@@ -2,19 +2,30 @@
 //  ShuttleTimetableHeaderView.swift
 //  hyuabot
 //
+//  Android ShuttleTimetableScreen.kt header: the route button ("기숙사 → 한대앞" in 30/36 bold, then a 28
+//  primaryContainer circle with a 16 chevron, gap 8, min 44) that opens the filter, the caption
+//  ("학기 중 시간표 · 12/6(일)", bodySmall bold, 2 on top), and the brand capsule day segment
+//  ("평일 88회", 17 on top, 50% opacity until the timetable is ready).
+//
 
 import SnapKit
 import UIKit
 
 @MainActor
 final class ShuttleTimetableHeaderView: UIView {
-    let routeButton = UIButton(type: .system)
-    let daySegment = SubwaySegmentView(buttonIdentifierPrefix: "shuttle.timetable.day")
+    let routeButton: UIButton = ShuttleTimetableRouteButton(type: .custom)
+    let daySegment = HYUCapsuleSegmentView(
+        buttonIdentifierPrefix: "shuttle.timetable.day",
+        tone: SettingsStyle.Android.brandTone
+    )
     var onRouteTap: (() -> Void)?
     var onSelectDay: ((Bool) -> Void)?
 
     private let stack = UIStackView()
-    private let periodLabel = UILabel()
+    private let routeLabel = UILabel()
+    private let chevronCircle = UIView()
+    private let captionLabel = UILabel()
+    private var counts: (weekdays: Int?, weekends: Int?) = (nil, nil)
     private var stackInsetConstraints: (leading: Constraint, trailing: Constraint)?
 
     override init(frame: CGRect) {
@@ -42,75 +53,115 @@ final class ShuttleTimetableHeaderView: UIView {
         stack.alignment = .fill
         addSubview(stack)
         stack.snp.makeConstraints {
-            $0.top.equalToSuperview().inset(8)
+            $0.top.equalToSuperview().inset(4)
             let leading = $0.leading.equalToSuperview().inset(20).constraint
             let trailing = $0.trailing.equalToSuperview().inset(20).constraint
             stackInsetConstraints = (leading, trailing)
             $0.bottom.equalToSuperview()
         }
 
-        var configuration = UIButton.Configuration.plain()
-        configuration.contentInsets = .zero
-        configuration.image = UIImage(
-            systemName: "chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
-        )?.withTintColor(SettingsStyle.Color.text, renderingMode: .alwaysOriginal)
-        configuration.imagePlacement = .trailing
-        configuration.imagePadding = 6
-        routeButton.configuration = configuration
-        routeButton.accessibilityIdentifier = "shuttle.timetable.route"
-        routeButton.accessibilityHint = String(localized: "shuttle.timetable.filter")
-        routeButton.contentHorizontalAlignment = .leading
-        routeButton.addTarget(self, action: #selector(routeTapped), for: .touchUpInside)
+        setupRouteButton()
+        captionLabel.numberOfLines = 0
+        captionLabel.isHidden = true
 
-        periodLabel.numberOfLines = 1
-        stack.addArrangedSubview(routeButton)
-        stack.setCustomSpacing(4, after: routeButton)
-        stack.addArrangedSubview(periodLabel)
-        stack.setCustomSpacing(20, after: periodLabel)
+        let routeRow = UIView()
+        routeRow.addSubview(routeButton)
+        routeButton.snp.makeConstraints { make in
+            make.top.bottom.leading.equalToSuperview()
+            make.trailing.lessThanOrEqualToSuperview()
+        }
+        stack.addArrangedSubview(routeRow)
+        stack.setCustomSpacing(2, after: routeRow)
+        stack.addArrangedSubview(captionLabel)
+        stack.setCustomSpacing(17, after: captionLabel)
         stack.addArrangedSubview(daySegment)
         let bottomSpacing = UIView()
-        bottomSpacing.snp.makeConstraints { $0.height.equalTo(16) }
+        // Scrolled chips clip here, so keep a little air under the pinned day segment.
+        bottomSpacing.snp.makeConstraints { $0.height.equalTo(10) }
         stack.addArrangedSubview(bottomSpacing)
 
-        daySegment.configure(items: [
-            .init(title: String(localized: "shuttle.timetable.weekdays"), dotColors: [], count: nil),
-            .init(title: String(localized: "shuttle.timetable.weekends"), dotColors: [], count: nil)
-        ], selected: 0)
+        applyCounts(selected: 0)
+        daySegment.alpha = 0.5
         daySegment.onSelect = { [weak self] index in
             self?.onSelectDay?(index == 0)
         }
     }
 
-    func configure(start: String, end: String, period: String?, isWeekdays: Bool) {
-        let title = "\(start) → \(end)"
-        let titleText = NSMutableAttributedString(attributedString: SettingsStyle.attributedText(
-            title,
-            font: SettingsStyle.font(24, bold: true),
-            color: SettingsStyle.Color.text,
-            lineHeight: 32
-        ))
-        titleText.addAttribute(.kern, value: -0.4, range: NSRange(location: 0, length: titleText.length))
-        var configuration = routeButton.configuration ?? .plain()
-        configuration.attributedTitle = AttributedString(titleText)
-        routeButton.configuration = configuration
+    private func setupRouteButton() {
+        routeButton.accessibilityIdentifier = "shuttle.timetable.route"
+        routeButton.accessibilityHint = String(localized: "shuttle.timetable.filter")
+        routeButton.addTarget(self, action: #selector(routeTapped), for: .touchUpInside)
 
-        periodLabel.attributedText = period.map { period in
-            let text = NSMutableAttributedString(
-                string: "● ",
-                attributes: [.font: SettingsStyle.font(9), .foregroundColor: SettingsStyle.Color.levelGood, .baselineOffset: 1]
-            )
-            text.append(SettingsStyle.attributedText(
-                String(format: String(localized: "shuttle.timetable.period.%@"), period),
-                font: SettingsStyle.font(13),
-                color: SettingsStyle.Color.secondaryText,
-                lineHeight: 18
-            ))
-            return text
+        routeLabel.numberOfLines = 0
+        routeLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        chevronCircle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        chevronCircle.backgroundColor = SettingsStyle.Android.primaryContainer
+        chevronCircle.layer.cornerRadius = 14
+        let chevron = UIImageView(image: UIImage(
+            systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        ))
+        chevron.tintColor = SettingsStyle.Android.onPrimaryContainer
+        chevron.contentMode = .center
+        chevronCircle.addSubview(chevron)
+        chevron.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+            make.size.equalTo(16)
         }
-        periodLabel.isHidden = period == nil
+        chevronCircle.snp.makeConstraints { $0.size.equalTo(28) }
+
+        let content = UIStackView(arrangedSubviews: [routeLabel, chevronCircle])
+        content.axis = .horizontal
+        content.alignment = .center
+        content.spacing = 8
+        content.isUserInteractionEnabled = false
+        routeButton.addSubview(content)
+        content.snp.makeConstraints { make in
+            make.leading.trailing.equalToSuperview()
+            make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview().inset(4)
+            make.bottom.lessThanOrEqualToSuperview().inset(4)
+        }
+        routeButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
+    }
+
+    func configure(start: String, end: String, isWeekdays: Bool) {
+        let title = String(format: String(localized: "shuttle.c.tt_route"), start, end)
+        routeLabel.attributedText = SettingsStyle.attributedText(
+            title, font: SettingsStyle.font(30, bold: true), color: SettingsStyle.Color.text, lineHeight: 36
+        )
+        routeButton.accessibilityLabel = title
         daySegment.setSelected(isWeekdays ? 0 : 1)
         invalidateIntrinsicContentSize()
+    }
+
+    /// Android caption: nil while loading or failed.
+    func setCaption(_ caption: String?) {
+        captionLabel.attributedText = caption.map {
+            SettingsStyle.attributedText(
+                $0, font: SettingsStyle.font(13, bold: true), color: SettingsStyle.Color.secondaryText, lineHeight: 18
+            )
+        }
+        captionLabel.isHidden = caption == nil
+    }
+
+    /// Trip counts after dedupe ("88회", or "없음" for zero); nil hides the count and dims the segment.
+    func setCounts(weekdays: Int?, weekends: Int?) {
+        counts = (weekdays, weekends)
+        applyCounts(selected: daySegment.selectedIndex)
+        daySegment.alpha = weekdays == nil ? 0.5 : 1
+    }
+
+    private func applyCounts(selected: Int) {
+        func countText(_ count: Int?) -> String? {
+            count.map {
+                $0 == 0 ? String(localized: "shuttle.c.tt_count_none")
+                    : String(format: String(localized: "shuttle.c.tt_count"), $0)
+            }
+        }
+        daySegment.configure(items: [
+            .init(title: String(localized: "shuttle.c.tt_weekdays"), count: countText(counts.weekdays)),
+            .init(title: String(localized: "shuttle.c.tt_weekends"), count: countText(counts.weekends))
+        ], selected: selected)
     }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
@@ -124,5 +175,12 @@ final class ShuttleTimetableHeaderView: UIView {
     @objc
     private func routeTapped() {
         onRouteTap?()
+    }
+}
+
+/// Pill touch area that dims while pressed, like Android's ripple on the route button.
+private final class ShuttleTimetableRouteButton: UIButton {
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.6 : 1 }
     }
 }

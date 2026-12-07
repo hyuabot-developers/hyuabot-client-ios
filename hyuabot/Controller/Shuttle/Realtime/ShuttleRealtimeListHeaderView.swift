@@ -25,11 +25,49 @@ final class ShuttleRealtimeListHeaderView: UIView {
     private let presencePill = UIView()
     private let presenceDot = UIView()
     private let presenceLabel = UILabel()
+    private let locationRow = UIStackView()
+    /// Full row width for the label when the row stacks vertically (otherwise `.leading` gives it no width).
+    private var locationFullWidth: Constraint?
+    private let locationTrailingStack = UIStackView()
+    /// Android ShuttleHero: sits under the location row, above the first direction card.
+    let heroView = ShuttleHeroView()
+    private let heroSkeleton = ShuttleHeroSkeletonView()
+    private(set) var heroState: ShuttleHeroState = .hidden
+    private let stack = UIStackView()
 
     init(stopTitles: [String]) {
         super.init(frame: .zero)
         backgroundColor = SettingsStyle.Color.background
 
+        configureLocationRow()
+
+        favoritesButton.addTarget(self, action: #selector(favoritesTapped), for: .touchUpInside)
+        [noticeBar, segmentView, locationRow, heroSkeleton, heroView].forEach(stack.addArrangedSubview)
+        stack.axis = .vertical
+        stack.alignment = .fill
+        stack.spacing = 12
+        stack.setCustomSpacing(12, after: noticeBar)
+        stack.setCustomSpacing(6, after: segmentView)
+        // Android: the hero is 4 below the location row (its skeleton 16).
+        stack.setCustomSpacing(4, after: locationRow)
+        setHero(.hidden, showsDepartureTime: false)
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16)
+        addSubview(stack)
+        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
+
+        noticeBar.accessibilityIdentifier = "shuttle.notice.bar"
+        segmentView.configure(
+            items: stopTitles.map { SubwaySegmentView.Item(title: $0, dotColors: [], count: nil) },
+            selected: 0
+        )
+        segmentView.setTopRow(favoritesButton, isHidden: true)
+        segmentView.onSelect = { [weak self] index in self?.onSelectStop?(index) }
+        stopInfoButton.addTarget(self, action: #selector(stopInfoTapped), for: .touchUpInside)
+    }
+
+    /// "가장 가까운 정류장", the viewer pill and the stop info button.
+    private func configureLocationRow() {
         locationIcon.image = UIImage(
             systemName: "location.fill",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .regular)
@@ -63,32 +101,33 @@ final class ShuttleRealtimeListHeaderView: UIView {
         locationContainer.addSubview(locationButton)
         locationStack.snp.makeConstraints { $0.edges.equalToSuperview() }
         locationButton.snp.makeConstraints { $0.edges.equalToSuperview() }
-        let locationRow = UIStackView(arrangedSubviews: [locationContainer, presencePill, stopInfoButton])
-        locationRow.axis = .horizontal
-        locationRow.alignment = .center
+        [presencePill, stopInfoButton].forEach(locationTrailingStack.addArrangedSubview)
+        locationTrailingStack.axis = .horizontal
+        locationTrailingStack.alignment = .center
+        locationTrailingStack.spacing = 8
+        [locationContainer, locationTrailingStack].forEach(locationRow.addArrangedSubview)
         locationRow.spacing = 8
-        locationRow.snp.makeConstraints { $0.height.equalTo(36) }
+        locationRow.snp.makeConstraints { $0.height.greaterThanOrEqualTo(36) }
+        locationContainer.snp.makeConstraints { locationFullWidth = $0.width.equalTo(locationRow).constraint }
+        applyLocationRowLayout()
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Self, _: UITraitCollection) in
+            view.applyLocationRowLayout()
+        }
+    }
 
-        favoritesButton.addTarget(self, action: #selector(favoritesTapped), for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [noticeBar, segmentView, locationRow])
-        stack.axis = .vertical
-        stack.alignment = .fill
-        stack.spacing = 12
-        stack.setCustomSpacing(12, after: noticeBar)
-        stack.setCustomSpacing(6, after: segmentView)
-        stack.isLayoutMarginsRelativeArrangement = true
-        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16)
-        addSubview(stack)
-        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
+    /// At accessibility text sizes the pill and the stop info button move under the location label,
+    /// which may then wrap instead of collapsing to a fragment.
+    private func applyLocationRowLayout() {
+        let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        locationRow.axis = isAccessibilitySize ? .vertical : .horizontal
+        locationRow.alignment = isAccessibilitySize ? .leading : .center
+        locationLabel.numberOfLines = isAccessibilitySize ? 0 : 1
+        if isAccessibilitySize { locationFullWidth?.activate() } else { locationFullWidth?.deactivate() }
+    }
 
-        noticeBar.accessibilityIdentifier = "shuttle.notice.bar"
-        segmentView.configure(
-            items: stopTitles.map { SubwaySegmentView.Item(title: $0, dotColors: [], count: nil) },
-            selected: 0
-        )
-        segmentView.setTopRow(favoritesButton, isHidden: true)
-        segmentView.onSelect = { [weak self] index in self?.onSelectStop?(index) }
-        stopInfoButton.addTarget(self, action: #selector(stopInfoTapped), for: .touchUpInside)
+    /// Hides the trailing group with both its controls so the row drops their spacing too.
+    private func updateLocationTrailingVisibility() {
+        locationTrailingStack.isHidden = presencePill.isHidden && stopInfoButton.isHidden
     }
 
     @objc
@@ -125,6 +164,7 @@ final class ShuttleRealtimeListHeaderView: UIView {
             segmentView.clearSelection()
         }
         stopInfoButton.isHidden = isOn
+        updateLocationTrailingVisibility()
         setLocationSource(isManual: isManualLocation)
     }
 
@@ -154,12 +194,32 @@ final class ShuttleRealtimeListHeaderView: UIView {
     func setPresence(text: String?, accessibilityLabel: String?, dotColor: UIColor?) {
         guard let text else {
             presencePill.isHidden = true
+            updateLocationTrailingVisibility()
             return
         }
         presencePill.isHidden = false
+        updateLocationTrailingVisibility()
         presenceLabel.text = text
         presencePill.accessibilityLabel = accessibilityLabel
         presenceDot.backgroundColor = dotColor
+    }
+
+    func setHero(_ state: ShuttleHeroState, showsDepartureTime: Bool) {
+        heroState = state
+        switch state {
+        case .hidden:
+            heroView.isHidden = true
+            heroSkeleton.isHidden = true
+        case .loading:
+            heroView.isHidden = true
+            heroSkeleton.isHidden = false
+        case let .cells(cells):
+            heroSkeleton.isHidden = true
+            heroView.isHidden = cells.isEmpty
+            heroView.configure(cells: cells, showsDepartureTime: showsDepartureTime)
+        }
+        // Android leaves 16 between the hero and the first direction card; without a hero the cards follow the location row.
+        stack.directionalLayoutMargins.bottom = heroView.isHidden && heroSkeleton.isHidden ? 4 : 16
     }
 
     func setNoticeHidden(_ hidden: Bool) {
@@ -190,21 +250,34 @@ final class ShuttleRealtimeListHeaderView: UIView {
         presenceLabel.font = SettingsStyle.monospacedDigitFont(12)
         presenceLabel.textColor = SettingsStyle.Color.secondaryText
         presenceLabel.adjustsFontForContentSizeCategory = true
-        presencePill.snp.makeConstraints { $0.height.equalTo(24) }
+        presencePill.snp.makeConstraints { make in
+            make.height.greaterThanOrEqualTo(24)
+            make.height.equalTo(24).priority(.low)
+        }
         presencePill.isHidden = true
     }
 
     private func configureStopInfoButton() {
-        stopInfoButton.setContentHuggingPriority(.required, for: .horizontal)
+        // Not .required: the button's own (empty) intrinsic width must not win over the title inside it.
+        stopInfoButton.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         stopInfoButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         stopInfoButton.backgroundColor = .clear
-        stopInfoButton.snp.makeConstraints { $0.height.equalTo(32) }
+        stopInfoButton.snp.makeConstraints { make in
+            make.height.greaterThanOrEqualTo(32)
+            make.height.equalTo(32).priority(.low)
+        }
         let capsule = UIView()
         capsule.backgroundColor = SettingsStyle.Color.card
         capsule.layer.cornerRadius = 12
         capsule.isUserInteractionEnabled = false
         stopInfoButton.addSubview(capsule)
-        capsule.snp.makeConstraints { $0.center.equalToSuperview(); $0.height.equalTo(24); $0.leading.trailing.equalToSuperview() }
+        capsule.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+            make.leading.trailing.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview()
+            make.height.greaterThanOrEqualTo(24)
+            make.height.equalTo(24).priority(.low)
+        }
         stopInfoButton.accessibilityIdentifier = "shuttle.stop_info"
         stopInfoButton.accessibilityLabel = String(localized: "shuttle.realtime.stop_info")
         let title = UILabel()
@@ -225,7 +298,11 @@ final class ShuttleRealtimeListHeaderView: UIView {
         content.setContentCompressionResistancePriority(.required, for: .horizontal)
         content.setContentHuggingPriority(.required, for: .horizontal)
         title.setContentCompressionResistancePriority(.required, for: .horizontal)
-        content.snp.makeConstraints { $0.center.equalToSuperview(); $0.leading.trailing.equalToSuperview().inset(10) }
+        content.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+            make.leading.trailing.equalToSuperview().inset(10)
+            make.top.greaterThanOrEqualToSuperview().inset(2)
+        }
         chevron.snp.makeConstraints { $0.size.equalTo(12) }
     }
 

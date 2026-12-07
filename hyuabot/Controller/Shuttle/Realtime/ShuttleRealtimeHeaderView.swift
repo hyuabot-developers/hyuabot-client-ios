@@ -7,7 +7,13 @@ import UIKit
 
 class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
     static let reuseIdentifier = "ShuttleRealtimeHeaderView"
-    static let headerHeight: CGFloat = 48
+    /// Android ShuttleCardHeader: minimum 56.
+    static let headerHeight: CGFloat = 56
+    /// Android ShuttleFavoriteStar: a 20 icon right after the title (48 tap area pulled 6 left).
+    static let starSize: CGFloat = 20
+    static let starSpacing: CGFloat = 8
+    static let starConfiguration = UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)
+    private static let routeButtonSize: CGFloat = 44
 
     var onToggle: ((Bool) -> Void)?
     var onToggleFavorite: (() -> Void)?
@@ -83,8 +89,8 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
             make.edges.equalToSuperview()
         }
 
-        let font = SettingsStyle.font(15, bold: true)
-        titleLabel.attributedText = SettingsStyle.attributedText("", font: font, color: SettingsStyle.Color.text, lineHeight: 20)
+        let font = SettingsStyle.font(17, bold: true)
+        titleLabel.attributedText = SettingsStyle.attributedText("", font: font, color: SettingsStyle.Color.text, lineHeight: 22)
         foldableView.addArrangedSubview(titleRow)
         titleRow.snp.makeConstraints { make in
             make.height.equalTo(Self.headerHeight)
@@ -106,9 +112,9 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
             make.centerY.equalToSuperview()
         }
         routeToggleButton.snp.makeConstraints { make in
-            make.trailing.equalToSuperview().inset(16)
+            make.trailing.equalToSuperview().inset(6)
             make.centerY.equalToSuperview()
-            make.height.greaterThanOrEqualTo(44)
+            make.size.equalTo(Self.routeButtonSize)
         }
 
         routeTopSeparator.backgroundColor = SettingsStyle.Color.separator
@@ -129,9 +135,9 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         titleRow.addSubview(favoriteButton)
         // Same star size and title gap as the favourites tab; the 44pt tap target is centred on the glyph.
         favoriteIcon.snp.makeConstraints { make in
-            make.leading.equalTo(titleLabel.snp.trailing).offset(ShuttleFavoritesTabButton.starSpacing)
+            make.leading.equalTo(titleLabel.snp.trailing).offset(Self.starSpacing)
             make.centerY.equalToSuperview()
-            make.size.equalTo(ShuttleFavoritesTabButton.starSize)
+            make.size.equalTo(Self.starSize)
         }
         favoriteButton.snp.makeConstraints { make in
             make.center.equalTo(favoriteIcon)
@@ -140,21 +146,18 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         }
     }
 
+    /// Android: a Route icon button (20, primary) that gets a brandTint circle while the map is open.
     private func configureRouteToggleButton() {
         var configuration = UIButton.Configuration.plain()
-        configuration.title = String(localized: "shuttle.realtime.route_map")
         configuration.image = UIImage(
-            systemName: "chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+            systemName: "point.topleft.down.to.point.bottomright.curvepath",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
         )
-        configuration.imagePlacement = .trailing
-        configuration.imagePadding = 4
+        configuration.baseForegroundColor = SettingsStyle.Color.link
         configuration.contentInsets = .zero
-        var title = AttributedString(String(localized: "shuttle.realtime.route_map"))
-        title.font = SettingsStyle.font(13, bold: true)
-        title.foregroundColor = SettingsStyle.Color.link
-        configuration.attributedTitle = title
+        configuration.background.cornerRadius = Self.routeButtonSize / 2
         routeToggleButton.configuration = configuration
+        routeToggleButton.accessibilityLabel = String(localized: "shuttle.realtime.route_map")
     }
 
     /// `favoriteName` is the direction as read by VoiceOver; nil hides the star.
@@ -163,9 +166,9 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         favoriteIcon.isHidden = favoriteName == nil
         favoriteIcon.image = UIImage(
             systemName: isOn ? "star.fill" : "star",
-            withConfiguration: ShuttleFavoritesTabButton.starConfiguration
+            withConfiguration: Self.starConfiguration
         )
-        favoriteIcon.tintColor = isOn ? SettingsStyle.Color.link : SettingsStyle.Color.commuterFaint
+        favoriteIcon.tintColor = isOn ? SettingsStyle.Color.link : SettingsStyle.Color.secondaryText
         guard let favoriteName else { return }
         favoriteButton.accessibilityLabel = String(
             format: String(localized: isOn ? "shuttle.favorite.remove.a11y.%@" : "shuttle.favorite.add.a11y.%@"),
@@ -206,9 +209,9 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
         updateToggleImage()
         titleLabel.attributedText = SettingsStyle.attributedText(
             title,
-            font: SettingsStyle.font(15, bold: true),
+            font: SettingsStyle.font(17, bold: true),
             color: SettingsStyle.Color.text,
-            lineHeight: 20,
+            lineHeight: 22,
             lineBreakMode: .byTruncatingTail
         )
     }
@@ -240,9 +243,7 @@ class ShuttleRealtimeHeaderView: UITableViewHeaderFooterView {
     }
 
     private func updateToggleImage() {
-        routeToggleButton.configuration?.image = UIImage(
-            systemName: isExpanded ? "chevron.up" : "chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-        )
+        routeToggleButton.configuration?.background.backgroundColor = isExpanded ? SettingsStyle.Android.brandTint : .clear
+        routeToggleButton.accessibilityTraits = isExpanded ? [.button, .selected] : .button
     }
 }

@@ -16,25 +16,35 @@ class ShuttleStopInfoVC: UIViewController {
 
     private let stop: ShuttleStopEnum
     private let stopInfo: BehaviorRelay<ShuttleStopDialogQuery.Data.Shuttle.Stop?> = BehaviorRelay(value: nil)
-    private let timetable: BehaviorRelay<[ShuttleStopDialogQuery.Data.Shuttle.Stop.Timetable.Destination]> = BehaviorRelay(value: [])
     private let disposeBag = DisposeBag()
-    private let titleLabel = UILabel().then {
-        $0.font = SettingsStyle.font(20, bold: true)
-        $0.textColor = .white
-        $0.backgroundColor = SettingsStyle.Color.accent
-        $0.textAlignment = .center
-    }
+    /// Opens the full timetable of the direction at `section` (the card order); set by the presenter.
+    var onOpenTimetable: ((_ section: Int) -> Void)?
 
-    private lazy var sheetView = HYUSheetView(title: String(localized: "shuttle.destination"))
+    private let sheetView = BusSheetFrameView(
+        title: String(localized: "shuttle.c.stop_title"),
+        titleIdentifier: "shuttle.stop.title",
+        closeIdentifier: "shuttle.stop.close"
+    )
 
     private let stopMapView = MKMapView().then {
         $0.isZoomEnabled = false
         $0.isScrollEnabled = false
         $0.isRotateEnabled = false
         $0.isPitchEnabled = false
+        $0.isUserInteractionEnabled = false
+        $0.layer.cornerRadius = 16
+        $0.layer.cornerCurve = .continuous
+        $0.clipsToBounds = true
     }
 
-    private let rowsCard = HYUSheetView.card()
+    private let stopNameLabel = UILabel()
+    private let sectionLabel = UILabel()
+    /// Loading placeholders, the error block, or one card per direction.
+    private let bodyStack = UIStackView().then {
+        $0.axis = .vertical
+        $0.spacing = 12
+    }
+
     private var destinations: [StopDestination] {
         switch stop {
         case .dormiotryOut, .shuttlecockOut: [.station, .terminal, .jungang]
@@ -56,13 +66,17 @@ class ShuttleStopInfoVC: UIViewController {
         }
 
         var title: String {
-            switch self {
-            case .campus: String(localized: "shuttle.destination.shorten.campus")
-            case .station: String(localized: "shuttle.destination.shorten.station")
-            case .terminal: String(localized: "shuttle.destination.shorten.terminal")
-            case .jungang: String(localized: "shuttle.destination.shorten.jungang_station")
-            }
+            String(
+                format: String(localized: "shuttle.bus.alternative.direction.%@"),
+                ShuttleDisplayLogic.directionName(destinationKey: apiKey)
+            )
         }
+    }
+
+    private enum LoadState {
+        case loading
+        case failed
+        case ready([StopTimetableDestination])
     }
 
     init(stop: ShuttleStopEnum) {
@@ -101,59 +115,90 @@ class ShuttleStopInfoVC: UIViewController {
 
     var sheetHeight: CGFloat {
         view.layoutIfNeeded()
-        return sheetView.contentHeight
+        let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        let content = sheetView.contentStack.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        ).height
+        // Header: 10 top + 56.
+        return view.safeAreaInsets.top + 66 + content
     }
 
     private func setupUI() {
-        view.backgroundColor = SettingsStyle.Color.sheet
+        view.backgroundColor = SettingsStyle.Color.busSheetBackground
         view.addSubview(sheetView)
-        stopMapView.delegate = self
-        stopMapView.layer.cornerRadius = 16
-        stopMapView.layer.cornerCurve = .continuous
-        stopMapView.clipsToBounds = true
-        titleLabel.text = stopTitle
-        sheetView.setTitle(String(format: String(localized: "shuttle.stop.info.title.%@"), stopTitle))
-        sheetView.contentStack.addArrangedSubview(stopMapView)
-        stopMapView.snp.makeConstraints { $0.height.equalTo(184) }
-        sheetView.contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: stopMapView)
-        sheetView.contentStack.addArrangedSubview(rowsCard)
-        renderRows([])
         sheetView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        sheetView.closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        stopMapView.delegate = self
+        stopMapView.accessibilityLabel = stopTitle
+        stopMapView.snp.makeConstraints { $0.height.equalTo(184) }
+        sheetView.contentStack.addArrangedSubview(stopMapView)
+        // Android: the stop name in titleLarge (16 above, 4 side padding), then the 13/18 bold section header.
+        stopNameLabel.numberOfLines = 0
+        stopNameLabel.accessibilityTraits = .header
+        stopNameLabel.attributedText = SettingsStyle.attributedText(
+            stopTitle, font: SettingsStyle.font(22, bold: true), color: SettingsStyle.Color.text, lineHeight: 28
+        )
+        sectionLabel.accessibilityTraits = .header
+        sectionLabel.attributedText = SettingsStyle.attributedText(
+            String(localized: "shuttle.c.stop_section"),
+            font: SettingsStyle.font(13, bold: true),
+            color: SettingsStyle.Color.secondaryText,
+            lineHeight: 18
+        )
+        let nameRow = Self.padded(stopNameLabel, top: 16, bottom: 0)
+        let sectionRow = Self.padded(sectionLabel, top: 6, bottom: 6)
+        sheetView.contentStack.addArrangedSubview(nameRow)
+        sheetView.contentStack.addArrangedSubview(sectionRow)
+        sheetView.contentStack.addArrangedSubview(bodyStack)
+        render(.loading)
+    }
+
+    private static func padded(_ label: UILabel, top: CGFloat, bottom: CGFloat) -> UIView {
+        let container = UIView()
+        container.addSubview(label)
+        label.snp.makeConstraints { make in
+            make.top.equalToSuperview().inset(top)
+            make.bottom.equalToSuperview().inset(bottom)
+            make.leading.trailing.equalToSuperview().inset(4)
+        }
+        return container
+    }
+
+    @objc
+    private func closeTapped() {
+        dismissOrClearDuoDetail()
     }
 
     private func fetchStopInfo() {
-        let stopID = if stop == .dormiotryOut {
-            "dormitory_o"
-        } else if stop == .shuttlecockOut {
-            "shuttlecock_o"
-        } else if stop == .station {
-            "station"
-        } else if stop == .terminal {
-            "terminal"
-        } else if stop == .jungangStation {
-            "jungang_stn"
-        } else if stop == .shuttlecockIn {
-            "shuttlecock_i"
-        } else {
-            "dormitory_o"
-        }
+        let stopID = ShuttleDisplayLogic.stopKey(stop)
         let dateFormatter = DateFormatter().then {
             $0.dateFormat = "yyyy-MM-dd"
         }
-        ShuttleTimetableData.shared.isLoading.accept(true)
+        render(.loading)
         Task {
             var stop: ShuttleStopDialogQuery.Data.Shuttle.Stop?
             var merged: [StopTimetableDestination] = []
+            var failed = false
             for date in Self.sampleDates() {
                 let response = try? await Network.shared.client.fetch(query: ShuttleStopDialogQuery(
                     date: dateFormatter.string(from: date),
                     stopID: stopID
                 ))
-                guard let fetched = response?.data?.shuttle.stops.first else { continue }
+                guard let data = response?.data else {
+                    failed = true
+                    continue
+                }
+                guard let fetched = data.shuttle.stops.first else { continue }
                 stop = stop ?? fetched
                 merged.append(contentsOf: fetched.timetable.destination)
             }
-            publishStopInfo(stop, timetable: merged)
+            let result = failed && stop == nil ? LoadState.failed : LoadState.ready(merged)
+            await MainActor.run { [weak self] in
+                self?.stopInfo.accept(stop)
+                self?.render(result)
+            }
         }
     }
 
@@ -176,16 +221,6 @@ class ShuttleStopInfoVC: UIViewController {
         return [weekday, weekend].compactMap(\.self)
     }
 
-    private func publishStopInfo(
-        _ stop: ShuttleStopDialogQuery.Data.Shuttle.Stop?,
-        timetable: [ShuttleStopDialogQuery.Data.Shuttle.Stop.Timetable.Destination]
-    ) {
-        DispatchQueue.main.async { [weak self] in
-            self?.stopInfo.accept(stop)
-            self?.timetable.accept(timetable)
-        }
-    }
-
     private func observeSubjects() {
         stopInfo.subscribe(onNext: { [weak self] stop in
             guard let self, let stop else { return }
@@ -193,7 +228,7 @@ class ShuttleStopInfoVC: UIViewController {
                 $0.removeAnnotations($0.annotations)
                 $0.addAnnotation(MKPointAnnotation().with {
                     $0.coordinate = CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude)
-                    $0.title = self.titleLabel.text
+                    $0.title = self.stopTitle
                 })
                 $0.camera = MKMapCamera(
                     lookingAtCenter: CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude),
@@ -203,76 +238,55 @@ class ShuttleStopInfoVC: UIViewController {
                 )
             }
         }).disposed(by: disposeBag)
-        timetable.subscribe(onNext: { [weak self] items in
-            self?.renderRows(items)
-            self?.sheetPresentationController?.invalidateDetents()
-        }).disposed(by: disposeBag)
     }
 
-    private func renderRows(_ items: [StopTimetableDestination]) {
-        rowsCard.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (index, destination) in destinations.enumerated() {
-            if index > 0 {
-                rowsCard.addArrangedSubview(HYUSheetView.separator())
+    private func render(_ state: LoadState) {
+        bodyStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        switch state {
+        case .loading:
+            // Android StopSkeleton: three 132 blocks, radius 16.
+            for _ in 0 ..< 3 {
+                let block = UIView()
+                block.backgroundColor = SettingsStyle.Color.separator
+                block.layer.cornerRadius = 16
+                block.layer.cornerCurve = .continuous
+                block.snp.makeConstraints { $0.height.equalTo(132) }
+                bodyStack.addArrangedSubview(block)
             }
-            let entries = items.filter { $0.destination == destination.apiKey }.flatMap(\.entries)
-            rowsCard.addArrangedSubview(makeRow(
-                title: destination.title,
-                weekday: spanText(entries.filter(\.weekday)),
-                weekend: spanText(entries.filter { !$0.weekday })
-            ))
+        case .failed:
+            let error = BusErrorBlockView(title: String(localized: "shuttle.c.stop_error"))
+            error.onRetry = { [weak self] in self?.fetchStopInfo() }
+            bodyStack.addArrangedSubview(error)
+        case let .ready(items):
+            for (section, destination) in destinations.enumerated() {
+                let entries = items.filter { $0.destination == destination.apiKey }.flatMap(\.entries)
+                let card = ShuttleStopDirectionCardView(
+                    title: destination.title,
+                    weekday: Self.span(entries.filter(\.weekday)),
+                    weekend: Self.span(entries.filter { !$0.weekday })
+                )
+                card.onTimetable = { [weak self] in self?.onOpenTimetable?(section) }
+                bodyStack.addArrangedSubview(card)
+            }
         }
-        HYUSheetView.insertTitle(String(localized: "shuttle.stop.info.section"), into: rowsCard)
+        sheetPresentationController?.invalidateDetents()
     }
 
-    private func spanText(_ entries: [StopTimetableEntry]) -> String {
-        let times = entries.map(\.time).sorted()
-        guard let first = times.first, let last = times.last else { return "—" }
-        return "\(first.substring(from: 0, to: 4))–\(last.substring(from: 0, to: 4))"
-    }
-
-    private func makeRow(title: String, weekday: String, weekend: String) -> UIView {
-        let titleLabel = UILabel().then {
-            $0.font = SettingsStyle.font(15, bold: true)
-            $0.textColor = SettingsStyle.Color.text
-            $0.text = title
+    /// First and last departure by service time (trips before 04:00 count after 23:59), as "07:30 – 22:05".
+    private static func span(_ entries: [StopTimetableEntry]) -> String? {
+        let times = entries.map(\.time).sorted {
+            (ShuttleDisplayLogic.serviceMinutes(time: $0) ?? Int.max) < (ShuttleDisplayLogic.serviceMinutes(time: $1) ?? Int.max)
         }
-        return UIStackView(arrangedSubviews: [
-            titleLabel,
-            makeSpan(String(localized: "shuttle.stop.info.weekdays"), weekday),
-            makeSpan(String(localized: "shuttle.stop.info.weekends"), weekend)
-        ]).then {
-            $0.axis = .vertical
-            $0.alignment = .leading
-            $0.spacing = 4
-            $0.isLayoutMarginsRelativeArrangement = true
-            $0.layoutMargins = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
-        }
-    }
-
-    private func makeSpan(_ day: String, _ span: String) -> UIView {
-        let dayLabel = UILabel().then {
-            $0.font = SettingsStyle.font(14)
-            $0.textColor = SettingsStyle.Color.secondaryText
-            $0.text = day
-            $0.setContentHuggingPriority(.required, for: .horizontal)
-        }
-        let spanLabel = UILabel().then {
-            $0.font = SettingsStyle.monospacedDigitFont(14)
-            $0.textColor = span == "—" ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.text
-            $0.text = span
-        }
-        return UIStackView(arrangedSubviews: [dayLabel, spanLabel]).then {
-            $0.axis = .horizontal
-            $0.spacing = 8
-        }
+        guard let first = times.first.flatMap(ShuttleDisplayLogic.clock(time:)),
+              let last = times.last.flatMap(ShuttleDisplayLogic.clock(time:)) else { return nil }
+        return "\(first) – \(last)"
     }
 }
 
 extension ShuttleStopInfoVC: MKMapViewDelegate {
     func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
         let annotationView = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: "shuttleStopAnnotation")
-        annotationView.markerTintColor = SettingsStyle.Color.accent
+        annotationView.markerTintColor = SettingsStyle.Android.brandDeep
         annotationView.glyphImage = UIImage(systemName: "bus.fill")
         return annotationView
     }

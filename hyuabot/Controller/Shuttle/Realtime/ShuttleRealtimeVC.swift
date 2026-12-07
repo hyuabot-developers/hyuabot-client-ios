@@ -247,7 +247,7 @@ class ShuttleRealtimeVC: UIViewController {
         coachMarkRetryWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            guard coachMarkOverlayIsAbsent else { return }
+            guard !isShowingFavorites, coachMarkOverlayIsAbsent else { return }
             if !showCoachMarksIfNeeded(), attempt < 8 {
                 scheduleCoachMarksIfNeeded(attempt: attempt + 1)
             }
@@ -280,6 +280,7 @@ class ShuttleRealtimeVC: UIViewController {
 
     @discardableResult
     private func showCoachMarksIfNeeded() -> Bool { // swiftlint:disable:this function_body_length
+        guard !isShowingFavorites else { return false }
         guard CoachMarkManager.shared.shouldShowPage("shuttle.realtime") else { return false }
         guard view.window != nil else { return false }
         view.layoutIfNeeded()
@@ -629,6 +630,10 @@ class ShuttleRealtimeVC: UIViewController {
                 guard let self, tab === installedTab else { return }
                 resetScrollToTop()
             }
+            tab.onHeroChanged = { [weak self, weak tab] in
+                guard let self, tab === installedTab else { return }
+                updateHero()
+            }
         }
         listHeader.setLocationSource(isManual: initialStopID != nil)
         settingsButton.accessibilityLabel = String(localized: "shuttle.quick_settings.title")
@@ -675,11 +680,21 @@ class ShuttleRealtimeVC: UIViewController {
         ShuttleRealtimeData.shared.showArrivalByTime.accept(showArrivalByTime)
     }
 
+    /// Android ShuttleHero: re-read from the visible stop's rows whenever they, the stop or the display settings change.
+    func updateHero() {
+        guard let tab = installedTab else { return }
+        listHeader.setHero(tab.heroState(), showsDepartureTime: !ShuttleRealtimeData.shared.showRemainingTime.value)
+        tab.layoutHeader()
+    }
+
     // swiftlint:disable:next function_body_length
     private func observeSubjects() {
+        ShuttleRealtimeData.shared.showRemainingTime.skip(1).subscribe(onNext: { [weak self] _ in
+            self?.updateHero()
+        }).disposed(by: disposeBag)
         ShuttleRealtimeData.shared.arrival.subscribe(onNext: { [weak self] data in
             guard let self else { return }
-            let currentTime = Self.arrivalTimeFormatter.string(from: Date.now)
+            let currentTime = Self.arrivalTimeFormatter.string(from: ShuttleDisplayLogic.now)
             let shared = ShuttleRealtimeData.shared
             typealias Entry = ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
             typealias Order = ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order
@@ -1027,6 +1042,12 @@ class ShuttleRealtimeVC: UIViewController {
 
     private func openShuttleStopVC(_ stop: ShuttleStopEnum) {
         let vc = ShuttleStopInfoVC(stop: stop)
+        vc.onOpenTimetable = { [weak self, weak vc] section in
+            guard let self else { return }
+            // Android: "시간표 ›" closes the sheet and opens that direction's full timetable.
+            guard let vc else { return }
+            vc.dismissOrClearDuoDetail { [weak self] in self?.moveToEntireTimetable(stop, section) }
+        }
         HYUSheet.configure(vc, detents: [.custom(resolver: { context in
             min(vc.sheetHeight, context.maximumDetentValue)
         })])
@@ -1466,6 +1487,7 @@ extension ShuttleRealtimeVC {
             installedTab = next
             next.setBottomInset(max(appliedBottomInset, 0))
             next.attachHeader(headerHost)
+            listHeader.setHero(next.heroState(), showsDepartureTime: !ShuttleRealtimeData.shared.showRemainingTime.value)
             containerView.layoutIfNeeded()
             next.layoutHeader()
             resetScrollToTop()
@@ -1513,6 +1535,9 @@ extension ShuttleRealtimeVC {
     private func showFavorites() {
         guard !isShowingFavorites, !ShuttleFavoriteStore.shared.favorites.isEmpty else { return }
         isShowingFavorites = true
+        // A pending tour would select a stop under favourites; it is rescheduled on leaving.
+        coachMarkRetryWorkItem?.cancel()
+        coachMarkRetryWorkItem = nil
         Self.lastFavoritesMode = true
         listHeader.setFavoritesMode(true)
         install(favoritesTabVC)

@@ -23,27 +23,12 @@ final class ShuttleCompactTransferRowView: UIView {
     }
 
     private let arrivalLabel = UILabel().then {
-        $0.font = SettingsStyle.monospacedDigitFont(15, bold: true)
-        $0.textColor = SettingsStyle.Color.text
+        // Android ShuttleTransferBox trailing text: titleSmall (15, regular), one wait text such as "3분 대기".
+        $0.font = SettingsStyle.monospacedDigitFont(15)
         $0.textAlignment = .right
         $0.numberOfLines = 1
         $0.adjustsFontSizeToFitWidth = true
         $0.minimumScaleFactor = 0.65
-    }
-
-    private let secondaryArrivalLabel = UILabel().then {
-        $0.font = SettingsStyle.monospacedDigitFont(12)
-        $0.textColor = SettingsStyle.Color.secondaryText
-        $0.textAlignment = .right
-        $0.numberOfLines = 1
-        $0.adjustsFontSizeToFitWidth = true
-        $0.minimumScaleFactor = 0.65
-    }
-
-    private let arrivalStack = UIStackView().then {
-        $0.axis = .vertical
-        $0.alignment = .trailing
-        $0.spacing = 2
     }
 
     var hidesDivider = false {
@@ -56,16 +41,15 @@ final class ShuttleCompactTransferRowView: UIView {
         badge.configure(text: row.name, fill: row.color)
         routeLabel.text = Self.routeText(row: row)
         arrivalLabel.text = Self.arrivalText(row: row)
-        let secondaryText = Self.secondaryArrivalText(row: row)
-        secondaryArrivalLabel.text = secondaryText
-        secondaryArrivalLabel.isHidden = secondaryText == nil
-        arrivalStack.addArrangedSubview(arrivalLabel)
-        arrivalStack.addArrangedSubview(secondaryArrivalLabel)
+        // Realtime arrivals in the primary text colour, timetable or log based ones muted (Android isRealtime).
+        arrivalLabel.textColor = row.timeline.first?.source == .realtime
+            ? SettingsStyle.Color.text
+            : SettingsStyle.Color.secondaryText
 
         addSubview(dividerView)
         addSubview(badge)
         addSubview(routeLabel)
-        addSubview(arrivalStack)
+        addSubview(arrivalLabel)
         dividerView.snp.makeConstraints { make in
             make.top.leading.trailing.equalToSuperview()
             make.height.equalTo(1 / UIScreen.main.scale)
@@ -79,20 +63,16 @@ final class ShuttleCompactTransferRowView: UIView {
             make.leading.equalTo(badge.snp.trailing).offset(10)
             make.centerY.equalToSuperview()
         }
-        arrivalStack.snp.makeConstraints { make in
+        arrivalLabel.snp.makeConstraints { make in
             make.leading.greaterThanOrEqualTo(routeLabel.snp.trailing).offset(10)
             make.trailing.equalToSuperview().inset(12)
             make.centerY.equalToSuperview()
         }
         arrivalLabel.setContentHuggingPriority(.required, for: .horizontal)
         arrivalLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-        secondaryArrivalLabel.setContentHuggingPriority(.required, for: .horizontal)
-        secondaryArrivalLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-        arrivalStack.setContentHuggingPriority(.required, for: .horizontal)
-        arrivalStack.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         isAccessibilityElement = true
-        accessibilityLabel = [row.name, routeLabel.text, arrivalLabel.text, secondaryArrivalLabel.text]
+        accessibilityLabel = [row.name, routeLabel.text, arrivalLabel.text]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
@@ -142,12 +122,6 @@ final class ShuttleCompactTransferRowView: UIView {
             ))
         }
         return components.joined(separator: " · ")
-    }
-
-    private static func secondaryArrivalText(row: TransferRow) -> String? {
-        guard row.vehicleType == .bus, row.timeline.count > 1 else { return nil }
-        let text = entryText(row.timeline[1], vehicleType: .bus)
-        return text.isEmpty ? nil : text
     }
 
     private static func routeText(row: TransferRow) -> String {

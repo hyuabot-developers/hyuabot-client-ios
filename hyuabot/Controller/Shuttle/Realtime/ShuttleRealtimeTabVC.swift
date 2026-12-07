@@ -36,6 +36,8 @@ class ShuttleRealtimeTabVC: UIViewController {
     private var topPinToken = 0
     /// Fires when the toggle swaps which table is visible so the parent can re-point the large title.
     var onActiveTableChanged: (() -> Void)?
+    /// Fires when the rows behind the hero may have changed (data, loading state, list mode).
+    var onHeroChanged: (() -> Void)?
     private(set) var transferInfoView: ShuttleTransferInfoView?
     private var transferInfoViewsByIndexPath: [IndexPath: ShuttleTransferInfoView] = [:]
     private var transferInfoViewsByOrderSeq: [String: ShuttleTransferInfoView] = [:]
@@ -47,12 +49,12 @@ class ShuttleRealtimeTabVC: UIViewController {
     private let busAlternativeEmptyGraceInterval: TimeInterval = 60
     private var activeBoardingAlarmKeys: Set<String> = []
     private var showsInitialSkeleton = true
-    lazy var tableFooterView1 = ShuttleRealtimeTableFooterView(parentView: self.view)
-    lazy var tableFooterView2 = ShuttleRealtimeTableFooterView2(
-        parentView: self.view,
-        stopID: self.stopID,
-        showEntireTimetable: showEntireTimetable
-    )
+    /// The "시간표 기준 · 줄을 누르면…" note under the list was removed (user feedback); this empty footer only stops
+    /// the grouped table from adding its default bottom padding.
+    private static func makeEmptyTableFooter() -> UIView {
+        UIView(frame: CGRect(x: 0, y: 0, width: 0, height: CGFloat.leastNonzeroMagnitude))
+    }
+
     private lazy var shuttleRealtimeTableView: UITableView = .init(frame: .zero, style: .grouped).then {
         $0.backgroundColor = SettingsStyle.Color.background
         $0.separatorStyle = .none
@@ -63,7 +65,7 @@ class ShuttleRealtimeTabVC: UIViewController {
         $0.sectionHeaderTopPadding = 0
         $0.refreshControl = destinationRefreshControl
         $0.refreshControl?.addTarget(self, action: #selector(refreshTableView(_:)), for: .valueChanged)
-        $0.tableFooterView = self.tableFooterView1
+        $0.tableFooterView = Self.makeEmptyTableFooter()
         $0.rowHeight = ShuttleRealtimeCellView.informationRowHeight
         $0.estimatedRowHeight = ShuttleRealtimeCellView.informationRowHeight
         $0.showsVerticalScrollIndicator = false
@@ -89,9 +91,11 @@ class ShuttleRealtimeTabVC: UIViewController {
         $0.delegate = self.timetableDelegate
         $0.dataSource = self.timetableDelegate
         $0.sectionHeaderTopPadding = 0
-        $0.tableFooterView = self.tableFooterView2
+        $0.tableFooterView = Self.makeEmptyTableFooter()
         $0.rowHeight = ShuttleRealtimeCellView.informationRowHeight
         $0.estimatedRowHeight = ShuttleRealtimeCellView.informationRowHeight
+        $0.register(ShuttleOrderCardHeaderView.self, forHeaderFooterViewReuseIdentifier: ShuttleOrderCardHeaderView.reuseIdentifier)
+        $0.register(ShuttleOrderCardFooterView.self, forHeaderFooterViewReuseIdentifier: ShuttleOrderCardFooterView.reuseIdentifier)
         $0.refreshControl = timetableRefreshControl
         $0.refreshControl?.addTarget(self, action: #selector(refreshTableView(_:)), for: .valueChanged)
         $0.showsVerticalScrollIndicator = false
@@ -138,6 +142,7 @@ class ShuttleRealtimeTabVC: UIViewController {
             },
             stopID: self.stopID
         )
+        timetableDelegate.showEntireTimetable = showEntireTimetable
         super.init(nibName: nil, bundle: nil)
         timetableDelegate.transferViewProvider = { [weak self] item in self?.orderTransferViews(for: item) ?? [] }
     }
@@ -207,6 +212,7 @@ class ShuttleRealtimeTabVC: UIViewController {
             self?.shuttleRealtimeTableTimeView.isHidden = !showArrivalByTime
             self?.applyHeader()
             self?.onActiveTableChanged?()
+            self?.onHeroChanged?()
         }).disposed(by: disposeBag)
 
         ShuttleRealtimeData.shared.isLoading
@@ -223,6 +229,7 @@ class ShuttleRealtimeTabVC: UIViewController {
                     self.shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
                     self.shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
                 }
+                onHeroChanged?()
             }).disposed(by: disposeBag)
 
         ShuttleRealtimeData.shared.nextDayTimetable.skip(1).subscribe(onNext: { [weak self] _ in
@@ -555,6 +562,7 @@ class ShuttleRealtimeTabVC: UIViewController {
         shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
         destinationRefreshControl.endRefreshing()
         timetableRefreshControl.endRefreshing()
+        onHeroChanged?()
     }
 
     func reloadTransferDisplaySettings() {
@@ -1053,7 +1061,11 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         ) as? ShuttleRealtimeCellView else {
             fatalError("Unable to dequeue ShuttleRealtimeCellView")
         }
-        cell.showsTopSeparator = (dataIndexPath(for: indexPath)?.row ?? indexPath.row) > 0
+        // Android draws a divider above every departure row, the first one included (under the card header).
+        cell.showsTopSeparator = true
+        cell.onBoardingCheck = { [weak self] in
+            self?.present(ShuttleRealtimeCellView.makeBoardingCheckAlert(), animated: true)
+        }
         return cell
     }
 
@@ -1239,8 +1251,7 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         } else {
             0
         }
-        return ShuttleRealtimeFooterView.cardGap + ShuttleRealtimeFooterView.timetableButtonHeight
-            + ShuttleRealtimeCellView.informationRowHeight * CGFloat(effectiveAlternativesCount)
+        return ShuttleRealtimeFooterView.height(alternativeCount: effectiveAlternativesCount)
     }
 
     static func emptyRowHeight(
@@ -1331,6 +1342,47 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
             "jungang_dormitory"
         default:
             ""
+        }
+    }
+
+    /// Android ShuttleHero for this tab: hidden on favourites, a skeleton while loading, otherwise the first row of each
+    /// running direction (or the next shuttle overall in departure-order mode). Built from the same rows the cards show.
+    func heroState() -> ShuttleHeroState {
+        if isFavorites { return .hidden }
+        if showsInitialSkeleton { return .loading }
+        if ShuttleRealtimeData.shared.showArrivalByTime.value {
+            guard let item = timetableDelegate.timetableData?.first,
+                  let departure = item.time.toLocalTimeOrNil() else { return .cells([]) }
+            return .cells([ShuttleHeroCell(
+                label: String(localized: "shuttle.c.hero_next"),
+                direction: "",
+                route: ShuttleRouteText.orderName(stopID: stopID, item: item) ?? "",
+                departure: departure
+            )])
+        }
+        let selected = ShuttleHeroLogic.selectCells(directions: sectionRefs.indices.map { destinationEntries(section: $0) })
+        let cells: [ShuttleHeroCell] = selected.compactMap { section, item in
+            guard let ref = sectionRef(section), let departure = item.time.toLocalTimeOrNil() else { return nil }
+            let title = String(localized: ref.titleKey)
+            return ShuttleHeroCell(
+                label: ShuttleHeroLogic.label(
+                    cellCount: selected.count, title: title, shortTitle: Self.heroDirectionName(ref)
+                ),
+                direction: title,
+                route: ShuttleRouteText.name(stopID: ref.stop, section: ref.section, item: item) ?? "",
+                departure: departure
+            )
+        }
+        return .cells(cells)
+    }
+
+    /// Android `ShuttleDirection.displayName()`: "한대앞" / "예술인" / "중앙역" / "캠퍼스".
+    private static func heroDirectionName(_ ref: ShuttleStopDirection) -> String {
+        switch ref.destination {
+        case "STATION": String(localized: "shuttle.c.dir_station")
+        case "TERMINAL": String(localized: "shuttle.c.dir_terminal")
+        case "JUNGANG": String(localized: "shuttle.c.dir_jungang")
+        default: String(localized: "shuttle.c.dir_campus")
         }
     }
 

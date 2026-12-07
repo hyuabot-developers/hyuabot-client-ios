@@ -15,12 +15,20 @@ class BusAlternativeStopVC: UIViewController {
     private let busStop: StopPoint
     private let routeCacheKey: BusAlternativeRouteCache.Key
     private var fallbackPolyline: MKPolyline?
+    /// The rect the map should show; re-applied once per map size, since a fit while the map is still
+    /// zero-sized (before the first layout) lands on the wrong region.
+    private var targetMapRect: MKMapRect?
+    private var fittedMapSize: CGSize = .zero
+    private static let mapEdgePadding = UIEdgeInsets(top: 90, left: 40, bottom: 70, right: 40)
 
+    /// A static preview: the sheet only shows where the two stops are, so the map can't be panned, zoomed,
+    /// rotated or tilted (it would otherwise fight the sheet's drag-to-dismiss gesture).
     private let mapView = MKMapView().then {
-        $0.isZoomEnabled = true
-        $0.isScrollEnabled = true
+        $0.isZoomEnabled = false
+        $0.isScrollEnabled = false
+        $0.isRotateEnabled = false
         $0.isPitchEnabled = false
-        $0.showsCompass = true
+        $0.showsCompass = false
         $0.showsUserLocation = true
     }
 
@@ -59,6 +67,11 @@ class BusAlternativeStopVC: UIViewController {
         super.viewDidLoad()
         setupUI()
         renderStops()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        applyTargetMapRectIfResized()
     }
 
     private let sheetView = HYUSheetView(title: String(localized: "coach.shuttle.footer.title"))
@@ -104,12 +117,6 @@ class BusAlternativeStopVC: UIViewController {
         }
         fitMapToStopCoordinates()
         drawWalkingRoute()
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self else { return }
-            mapView.selectAnnotation(shuttleStop, animated: true)
-            mapView.selectAnnotation(busStop, animated: true)
-        }
     }
 
     private func drawWalkingRoute() {
@@ -147,11 +154,7 @@ class BusAlternativeStopVC: UIViewController {
         }
         let polyline = MKPolyline(coordinates: coordinates, count: coordinates.count)
         mapView.addOverlay(polyline)
-        mapView.setVisibleMapRect(
-            polyline.boundingMapRect,
-            edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 70, right: 40),
-            animated: false
-        )
+        fitMap(to: polyline.boundingMapRect)
     }
 
     private func drawFallbackRoute() {
@@ -168,11 +171,20 @@ class BusAlternativeStopVC: UIViewController {
         let minY = min(shuttlePoint.y, busPoint.y)
         let width = max(abs(shuttlePoint.x - busPoint.x), 200)
         let height = max(abs(shuttlePoint.y - busPoint.y), 200)
-        mapView.setVisibleMapRect(
-            MKMapRect(x: minX, y: minY, width: width, height: height),
-            edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 70, right: 40),
-            animated: false
-        )
+        fitMap(to: MKMapRect(x: minX, y: minY, width: width, height: height))
+    }
+
+    private func fitMap(to rect: MKMapRect) {
+        targetMapRect = rect
+        fittedMapSize = .zero
+        applyTargetMapRectIfResized()
+    }
+
+    private func applyTargetMapRectIfResized() {
+        let size = mapView.bounds.size
+        guard let targetMapRect, size.width > 0, size.height > 0, size != fittedMapSize else { return }
+        fittedMapSize = size
+        mapView.setVisibleMapRect(targetMapRect, edgePadding: Self.mapEdgePadding, animated: false)
     }
 }
 
@@ -183,7 +195,13 @@ extension BusAlternativeStopVC: MKMapViewDelegate {
         let annotationView = mapView.dequeueReusableAnnotationView(withIdentifier: reuseIdentifier) as? MKMarkerAnnotationView
             ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: reuseIdentifier)
         annotationView.annotation = annotation
-        annotationView.canShowCallout = true
+        // Both markers stay in the small (unselected, ~28pt) state with their name and kind shown under them;
+        // selecting one would blow it up to the large balloon, so selection is off.
+        annotationView.canShowCallout = false
+        annotationView.isEnabled = false
+        annotationView.titleVisibility = .visible
+        annotationView.subtitleVisibility = .visible
+        annotationView.displayPriority = .required
         annotationView.markerTintColor = stopPoint.kind == .shuttle ? .hanyangBlue : .busGreen
         annotationView.glyphImage = UIImage(systemName: stopPoint.kind == .shuttle ? "bus.doubledecker.fill" : "bus.fill")
         return annotationView

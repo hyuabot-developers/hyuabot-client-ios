@@ -47,7 +47,8 @@ final class ShuttleComponentTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(badge.intrinsicContentSize.width, 44)
     }
 
-    func testCompactBusTransferRowShowsRealtimeThenLog() throws {
+    // Android ShuttleTransferBox shows one trailing text per row; later arrivals are not listed.
+    func testCompactBusTransferRowShowsOnlyFirstArrival() throws {
         let realtime = transferEntry(minutes: 3, stops: 2, source: .realtime, clockTime: nil)
         let log = transferEntry(
             minutes: nil,
@@ -57,12 +58,11 @@ final class ShuttleComponentTests: XCTestCase {
         )
         let view = ShuttleCompactTransferRowView(row: transferRow(timeline: [realtime, log]))
         let texts = visibleTexts(view)
-        XCTAssertTrue(texts.contains(try XCTUnwrap(log.scheduledArrivalText)))
         XCTAssertTrue(texts.contains { $0.contains(minuteText(3)) })
-        XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).contains(try XCTUnwrap(log.scheduledArrivalText)))
+        XCTAssertFalse(texts.contains(try XCTUnwrap(log.scheduledArrivalText)))
     }
 
-    func testCompactBusTransferRowShowsLogOnly() throws {
+    func testCompactBusTransferRowShowsLogArrivalWhenNoRealtime() throws {
         let first = transferEntry(
             minutes: nil, stops: nil, source: .arrivalLog,
             clockTime: Foundation.Date(timeIntervalSince1970: 1_794_456_000)
@@ -74,18 +74,22 @@ final class ShuttleComponentTests: XCTestCase {
         let view = ShuttleCompactTransferRowView(row: transferRow(timeline: [first, second]))
         let texts = visibleTexts(view)
         XCTAssertTrue(texts.contains(try XCTUnwrap(first.scheduledArrivalText)))
-        XCTAssertTrue(texts.contains(try XCTUnwrap(second.scheduledArrivalText)))
+        XCTAssertFalse(texts.contains(try XCTUnwrap(second.scheduledArrivalText)))
         XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).contains(try XCTUnwrap(first.scheduledArrivalText)))
-        XCTAssertTrue(try XCTUnwrap(view.accessibilityLabel).contains(try XCTUnwrap(second.scheduledArrivalText)))
     }
 
-    func testCompactBusTransferRowShowsTwoRealtimeArrivals() {
+    func testRealtimeRowHeightIsSizedFromValueColumn() {
+        // 10 top + 22 time + 1 gap + 16 subtitle + 10 bottom (was a fixed 64).
+        XCTAssertEqual(ShuttleRealtimeCellView.informationRowHeight, 59)
+    }
+
+    func testCompactBusTransferRowShowsFirstOfTwoRealtimeArrivals() {
         let first = transferEntry(minutes: 3, stops: 2, source: .realtime, clockTime: nil)
         let second = transferEntry(minutes: 7, stops: 4, source: .realtime, clockTime: nil)
         let view = ShuttleCompactTransferRowView(row: transferRow(timeline: [first, second]))
         let texts = visibleTexts(view)
         XCTAssertTrue(texts.contains { $0.contains(minuteText(3)) })
-        XCTAssertTrue(texts.contains { $0.contains(minuteText(7)) })
+        XCTAssertFalse(texts.contains { $0.contains(minuteText(7)) })
     }
 
     func testCompactBusTransferRowHandlesEmptyTimeline() {

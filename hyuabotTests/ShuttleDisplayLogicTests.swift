@@ -41,15 +41,34 @@ final class ShuttleDisplayLogicTests: XCTestCase {
         let now = try date(hour: 8, minute: 30)
         let departure = now.addingTimeInterval(5 * 60)
         let remaining = ShuttleDisplayLogic.rowTimes(departure: departure, now: now, showsRemainingTime: true, calendar: calendar)
-        XCTAssertEqual(remaining.trailing, String(format: String(localized: "shuttle.realtime.duration.format.%lld"), 5))
+        // Android row value: "5분" over "08:35 출발"; the clock mode shows "08:35" over "5분 후".
+        XCTAssertEqual(remaining.trailing, String(format: String(localized: "shuttle.c.minutes_value"), 5))
+        XCTAssertEqual(remaining.detail, String(format: String(localized: "shuttle.c.departs_at"), "08:35"))
         XCTAssertFalse(remaining.isSoon)
         let clock = ShuttleDisplayLogic.rowTimes(departure: departure, now: now, showsRemainingTime: false, calendar: calendar)
         XCTAssertEqual(clock.trailing, "08:35")
+        XCTAssertEqual(clock.detail, String(format: String(localized: "shuttle.c.after_minutes"), 5))
         let soon = ShuttleDisplayLogic.rowTimes(
             departure: now.addingTimeInterval(60), now: now, showsRemainingTime: true, calendar: calendar
         )
         XCTAssertTrue(soon.isSoon)
-        XCTAssertEqual(soon.trailing, String(format: String(localized: "shuttle.realtime.duration.format.%lld"), 1))
+        XCTAssertEqual(soon.trailing, String(format: String(localized: "shuttle.c.minutes_value"), 1))
+    }
+
+    func testDedupedTimetableIndicesDropRepeatsAndPutAfterMidnightLast() {
+        // Android dedupe: one trip per day type and clock time, ordered by service time (00:10 after 23:30).
+        let indices = ShuttleDisplayLogic.dedupedTimetableIndices(
+            times: ["08:00:00", "00:10:00", "08:00:00", "08:00:00", "23:30:00"],
+            weekdays: [true, true, true, false, true]
+        )
+        XCTAssertEqual(indices, [0, 3, 4, 1])
+    }
+
+    func testTimetableChipStationToTerminalIsCircular() {
+        let chip = ShuttleDisplayLogic.timetableChip(
+            stopID: "station", destinationKey: "TERMINAL", routeTag: "DY", routeName: "DHDY"
+        )
+        XCTAssertEqual(chip.label, String(localized: "shuttle.type.circular"))
     }
 
     func testMinutesUntilTruncatesAndClamps() throws {

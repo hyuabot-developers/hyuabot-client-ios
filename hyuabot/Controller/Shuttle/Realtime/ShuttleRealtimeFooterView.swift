@@ -21,6 +21,18 @@ private final class ExtendedHitAreaButton: UIButton {
 class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
     static let reuseIdentifier = "ShuttleRealtimeFooterView"
     static let timetableButtonHeight: CGFloat = 44
+    /// Android ShuttleAltRowView: minimum 60.
+    static let alternativeRowHeight: CGFloat = 60
+    /// Divider (1) plus the "다른 교통편" label: 12 top, 13/18 text, 4 bottom.
+    static let alternativeSectionLabelHeight: CGFloat = 1 + 12 + 18 + 4
+
+    /// Footer height: the "다른 교통편" block (label and rows, when there are rows), the link divider and the link.
+    static func height(alternativeCount: Int) -> CGFloat {
+        let alternatives = alternativeCount > 0
+            ? alternativeSectionLabelHeight + alternativeRowHeight * CGFloat(alternativeCount)
+            : 0
+        return cardGap + alternatives + 1 + timetableButtonHeight
+    }
     static let cardGap: CGFloat = HYUMetrics.Layout.cardGap
     static let connectorSpacing: CGFloat = 8
     private var showEntireTimetable: ((_ stop: ShuttleStopEnum, _ section: Int) -> Void)?
@@ -42,6 +54,8 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
     let showEntireTimeTableButton = UIButton(type: .system)
     private let cardContainer = UIView()
     private let timetableSeparator = UIView()
+    private let alternativeSectionDivider = UIView()
+    private let alternativeSectionLabel = UILabel()
 
     override init(reuseIdentifier: String?) {
         super.init(reuseIdentifier: reuseIdentifier)
@@ -60,10 +74,7 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         contentView.clipsToBounds = false
         transferContainer.backgroundColor = .clear
         busAlternativeContainer.backgroundColor = .clear
-        busAlternativeContainer.addSubview(busAlternativeStackView)
-        busAlternativeStackView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
+        setupAlternativeSection()
         showEntireTimeTableButton.snp.makeConstraints { make in
             make.height.equalTo(Self.timetableButtonHeight)
         }
@@ -72,7 +83,44 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         }
 
         configureTimetableButton()
+        setupCard()
+        showEntireTimeTableButton.addTarget(self, action: #selector(showEntireTimeTable), for: .touchUpInside)
+        transferContainer.isHidden = true
+        busAlternativeContainer.isHidden = true
+        transferConnectorSpacer.isHidden = true
+    }
 
+    /// The "other ways" section: a divider, its title, then the alternative rows.
+    private func setupAlternativeSection() {
+        busAlternativeContainer.addSubview(alternativeSectionDivider)
+        busAlternativeContainer.addSubview(alternativeSectionLabel)
+        busAlternativeContainer.addSubview(busAlternativeStackView)
+        alternativeSectionDivider.backgroundColor = SettingsStyle.Color.separator
+        alternativeSectionDivider.snp.makeConstraints { make in
+            make.top.trailing.equalToSuperview()
+            make.leading.equalToSuperview().inset(16)
+            make.height.equalTo(1)
+        }
+        alternativeSectionLabel.attributedText = SettingsStyle.attributedText(
+            String(localized: "shuttle.c.other_title"),
+            font: SettingsStyle.font(13, bold: true),
+            color: SettingsStyle.Color.secondaryText,
+            lineHeight: 18
+        )
+        alternativeSectionLabel.accessibilityTraits = .header
+        alternativeSectionLabel.snp.makeConstraints { make in
+            make.top.equalTo(alternativeSectionDivider.snp.bottom).offset(12)
+            make.leading.trailing.equalToSuperview().inset(16)
+            make.height.equalTo(18)
+        }
+        busAlternativeStackView.snp.makeConstraints { make in
+            make.top.equalTo(alternativeSectionLabel.snp.bottom).offset(4)
+            make.leading.trailing.bottom.equalToSuperview()
+        }
+    }
+
+    /// The card's bottom half: alternatives, transfers, then the full-timetable link.
+    private func setupCard() {
         cardContainer.backgroundColor = SettingsStyle.Color.card
         cardContainer.layer.cornerRadius = 16
         cardContainer.layer.cornerCurve = .continuous
@@ -85,17 +133,17 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
             make.bottom.equalToSuperview().offset(-Self.cardGap)
         }
 
+        // Android ShuttleCardLink: a full-width divider right above the link.
         timetableSeparator.backgroundColor = SettingsStyle.Color.separator
-        cardContainer.addSubview(timetableSeparator)
         timetableSeparator.snp.makeConstraints { make in
-            make.leading.trailing.top.equalToSuperview()
-            make.height.equalTo(1 / UIScreen.main.scale)
+            make.height.equalTo(1)
         }
 
         let stackView = UIStackView(arrangedSubviews: [
             busAlternativeContainer,
             transferConnectorSpacer,
             transferContainer,
+            timetableSeparator,
             showEntireTimeTableButton
         ]).then {
             $0.axis = .vertical
@@ -106,24 +154,15 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         stackView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
-        showEntireTimeTableButton.addTarget(self, action: #selector(showEntireTimeTable), for: .touchUpInside)
-        transferContainer.isHidden = true
-        busAlternativeContainer.isHidden = true
-        transferConnectorSpacer.isHidden = true
     }
 
     private func configureTimetableButton() {
         var configuration = UIButton.Configuration.plain()
-        var title = AttributedString(String(localized: "shuttle.show.entire.timetable"))
+        var title = AttributedString(String(localized: "shuttle.c.timetable"))
         title.font = SettingsStyle.font(14, bold: true)
         title.foregroundColor = SettingsStyle.Color.link
         configuration.attributedTitle = title
-        configuration.image = UIImage(
-            systemName: "calendar",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
-        )
-        configuration.imagePlacement = .leading
-        configuration.imagePadding = 6
+        configuration.baseForegroundColor = SettingsStyle.Color.link
         configuration.contentInsets = .zero
         showEntireTimeTableButton.configuration = configuration
     }
@@ -174,11 +213,12 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
             return
         }
 
+        let numberWidth = Self.routeNumberWidth(alternatives)
         for (index, alternative) in alternatives.enumerated() {
-            let row = makeAlternativeRow(alternative: alternative, index: index)
+            let row = makeAlternativeRow(alternative: alternative, index: index, numberWidth: numberWidth)
             busAlternativeStackView.addArrangedSubview(row)
             row.snp.makeConstraints { make in
-                make.height.equalTo(ShuttleRealtimeCellView.informationRowHeight)
+                make.height.equalTo(Self.alternativeRowHeight)
             }
         }
         busAlternativeContainer.isHidden = false
@@ -202,17 +242,51 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         transferContainer.isHidden = false
     }
 
+    /// Android: "%d분" at 20/24 — bold `onSurface` when realtime, regular `onSurfaceVariant` when not —
+    /// or "도착 정보 없음" in bodySmall when there is no arrival.
     private func makeAlternativeTimeLabel(_ alternative: ShuttleBusAlternativeDisplayData) -> UILabel {
         UILabel().then {
-            $0.font = SettingsStyle.monospacedDigitFont(17, bold: true)
-            $0.textColor = alternative.isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.commuterFaint
-            $0.textAlignment = .right
-            if let minutes = alternative.minutes {
-                $0.text = String(format: String(localized: "shuttle.bus.alternative.minutes.%lld"), minutes)
-            } else {
-                $0.text = String(localized: "shuttle.bus.alternative.no.data")
+            $0.numberOfLines = 1
+            guard let minutes = alternative.minutes else {
+                $0.attributedText = SettingsStyle.attributedText(
+                    String(localized: "shuttle.c.alt_none"), font: SettingsStyle.font(13),
+                    color: SettingsStyle.Color.secondaryText, lineHeight: 18, alignment: .right
+                )
+                return
             }
+            $0.attributedText = SettingsStyle.attributedText(
+                String(format: String(localized: "shuttle.c.minutes_value"), minutes),
+                font: SettingsStyle.monospacedDigitFont(20, bold: alternative.isRealtime),
+                color: alternative.isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText,
+                lineHeight: 24,
+                alignment: .right
+            )
         }
+    }
+
+    private static func routeNumber(_ alternative: ShuttleBusAlternativeDisplayData) -> String {
+        alternative.routeName.components(separatedBy: " (").first ?? alternative.routeName
+    }
+
+    private static var routeNumberFont: UIFont {
+        SettingsStyle.monospacedDigitFont(17, bold: true)
+    }
+
+    /// Android sizes the number column to the widest number so the text columns line up.
+    private static func routeNumberWidth(_ alternatives: [ShuttleBusAlternativeDisplayData]) -> CGFloat {
+        let widths = alternatives.map {
+            ceil((routeNumber($0) as NSString).size(withAttributes: [.font: routeNumberFont]).width)
+        }
+        return max(widths.max() ?? 0, 36)
+    }
+
+    /// Android ShuttleAltTone ink: trunk (blue) or general (green) bus number as text.
+    private static func routeInk(_ alternative: ShuttleBusAlternativeDisplayData) -> UIColor {
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let blue = (UIColor(named: "busBlue") ?? .systemBlue).resolvedColor(with: light)
+        return alternative.color.resolvedColor(with: light) == blue
+            ? SettingsStyle.Android.shuttleAltInkTrunk
+            : SettingsStyle.Android.shuttleAltInkGeneral
     }
 
     private func addAlternativeSeparator(to row: UIView) {
@@ -220,9 +294,9 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         separator.backgroundColor = SettingsStyle.Color.separator
         row.addSubview(separator)
         separator.snp.makeConstraints { make in
-            make.leading.trailing.equalToSuperview().inset(16)
-            make.top.equalToSuperview()
-            make.height.equalTo(1 / UIScreen.main.scale)
+            make.leading.equalToSuperview().inset(16)
+            make.trailing.top.equalToSuperview()
+            make.height.equalTo(1)
         }
     }
 
@@ -243,20 +317,65 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         return hasPrefix ? prefix + raw.dropFirst(prefix.count) : raw
     }
 
-    private func makeAlternativeRow(alternative: ShuttleBusAlternativeDisplayData, index: Int) -> UIView {
+    /// Android ShuttleAltRowView: number as coloured text, the bus stop (titleSmall) over the direction (bodySmall),
+    /// minutes, then a primary ⓘ.
+    private func makeAlternativeRow(alternative: ShuttleBusAlternativeDisplayData, index: Int, numberWidth: CGFloat) -> UIView {
         let row = UIView()
         row.backgroundColor = .clear
-        let routeBadge = BusRouteBadgeView(size: .shuttle)
         let nameParts = alternative.routeName.components(separatedBy: " (")
-        let routeNumber = nameParts.first ?? alternative.routeName
+        let routeNumber = Self.routeNumber(alternative)
         let direction = nameParts.count > 1 ? nameParts[1].trimmingCharacters(in: CharacterSet(charactersIn: ")")) : nil
         let directionText = direction.map(Self.directionText(for:))
         let stopText = alternative.busStopName.isEmpty ? nil : alternative.busStopName
-        let titleText = directionText ?? stopText ?? alternative.routeName
-        let subtitleText = directionText == nil ? nil : stopText
-        routeBadge.configure(text: routeNumber, fill: alternative.color)
-        routeBadge.setContentHuggingPriority(.required, for: .horizontal)
-        routeBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let titleText = stopText ?? directionText ?? alternative.routeName
+        let subtitleText = stopText == nil ? nil : directionText
+        let number = UILabel().then {
+            $0.attributedText = SettingsStyle.attributedText(
+                routeNumber, font: Self.routeNumberFont, color: Self.routeInk(alternative), lineHeight: 22
+            )
+            $0.numberOfLines = 1
+            $0.setContentHuggingPriority(.required, for: .horizontal)
+            $0.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        let textStack = makeAlternativeTextStack(title: titleText, subtitle: subtitleText)
+        let time = makeAlternativeTimeLabel(alternative)
+        time.setContentHuggingPriority(.required, for: .horizontal)
+        time.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let infoButton = makeAlternativeInfoButton(alternative: alternative, index: index)
+
+        row.addSubview(number)
+        row.addSubview(textStack)
+        row.addSubview(time)
+        row.addSubview(infoButton)
+        if index > 0 {
+            addAlternativeSeparator(to: row)
+        }
+        row.isAccessibilityElement = false
+        number.snp.makeConstraints { make in
+            make.leading.equalToSuperview().inset(16)
+            make.centerY.equalToSuperview()
+            make.width.greaterThanOrEqualTo(numberWidth)
+        }
+        textStack.snp.makeConstraints { make in
+            make.leading.equalTo(number.snp.trailing).offset(12)
+            make.centerY.equalToSuperview()
+        }
+        infoButton.snp.makeConstraints { make in
+            make.trailing.equalToSuperview().inset(4)
+            make.centerY.equalToSuperview()
+            make.size.equalTo(44)
+        }
+        time.snp.makeConstraints { make in
+            make.trailing.equalTo(infoButton.snp.leading).offset(-4)
+            make.centerY.equalToSuperview()
+            make.leading.greaterThanOrEqualTo(textStack.snp.trailing).offset(12)
+            make.width.greaterThanOrEqualTo(alternative.minutes == nil ? 0 : 52)
+        }
+        return row
+    }
+
+    /// The bus stop (titleSmall) over the direction (bodySmall); the subtitle hides when there is none.
+    private func makeAlternativeTextStack(title titleText: String, subtitle subtitleText: String?) -> UIStackView {
         let title = UILabel().then {
             $0.attributedText = SettingsStyle.attributedText(
                 titleText,
@@ -270,9 +389,9 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         let subtitle = UILabel().then {
             $0.attributedText = SettingsStyle.attributedText(
                 subtitleText ?? "",
-                font: SettingsStyle.font(12),
+                font: SettingsStyle.font(13),
                 color: SettingsStyle.Color.secondaryText,
-                lineHeight: 16,
+                lineHeight: 18,
                 lineBreakMode: .byTruncatingTail
             )
             $0.numberOfLines = 1
@@ -280,67 +399,23 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         }
         let textStack = UIStackView(arrangedSubviews: [title, subtitle]).then {
             $0.axis = .vertical
-            $0.spacing = 2
+            $0.spacing = 4
         }
-        let time = makeAlternativeTimeLabel(alternative)
-        time.setContentHuggingPriority(.required, for: .horizontal)
-        time.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let infoButton = makeAlternativeInfoButton(alternative: alternative, index: index)
-
-        row.addSubview(routeBadge)
-        row.addSubview(textStack)
-        row.addSubview(time)
-        row.addSubview(infoButton)
-        if index > 0 {
-            addAlternativeSeparator(to: row)
-        }
-        setupAlternativeRowConstraints(
-            routeBadge: routeBadge,
-            textStack: textStack,
-            time: time,
-            infoButton: infoButton
-        )
-        return row
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return textStack
     }
 
     private func makeAlternativeInfoButton(alternative: ShuttleBusAlternativeDisplayData, index: Int) -> UIButton {
         ExtendedHitAreaButton(type: .system).then {
             $0.tag = index
-            let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+            let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
             $0.setImage(UIImage(systemName: "info.circle", withConfiguration: symbolConfiguration), for: .normal)
-            $0.tintColor = alternative.color
-            $0.accessibilityLabel = String(localized: "coach.shuttle.footer.title")
+            $0.tintColor = SettingsStyle.Color.link
+            $0.accessibilityLabel = String(format: String(localized: "shuttle.c.alt_info_a11y"), Self.routeNumber(alternative))
             $0.addTarget(self, action: #selector(showAlternativeStop(_:)), for: .touchUpInside)
             let hasStopInfo = alternative.busStopLatitude != 0 && alternative.busStopLongitude != 0
             $0.isEnabled = hasStopInfo
             $0.alpha = hasStopInfo ? 1 : 0.38
-        }
-    }
-
-    private func setupAlternativeRowConstraints(
-        routeBadge: BusRouteBadgeView,
-        textStack: UIStackView,
-        time: UILabel,
-        infoButton: UIButton
-    ) {
-        routeBadge.snp.makeConstraints { make in
-            make.leading.equalToSuperview().inset(16)
-            make.centerY.equalToSuperview()
-        }
-        textStack.snp.makeConstraints { make in
-            make.leading.equalTo(routeBadge.snp.trailing).offset(12)
-            make.centerY.equalToSuperview()
-            make.trailing.lessThanOrEqualTo(time.snp.leading).offset(-8)
-        }
-        infoButton.snp.makeConstraints { make in
-            make.trailing.equalToSuperview().inset(16)
-            make.centerY.equalToSuperview()
-            make.width.height.equalTo(20)
-        }
-        time.snp.makeConstraints { make in
-            make.trailing.equalTo(infoButton.snp.leading).offset(-8)
-            make.centerY.equalToSuperview()
-            make.leading.greaterThanOrEqualTo(textStack.snp.trailing).offset(8)
         }
     }
 

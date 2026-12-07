@@ -200,13 +200,15 @@ extension ShuttleQuickSettingsVC {
         showAlternativeSwitch.onTintColor = SettingsStyle.Color.accent
         showAlternativeSwitch.isOn = alternativeDisplayMode != .hidden
         showAlternativeSwitch.addTarget(self, action: #selector(onChangeAlternative), for: .valueChanged)
+        // Same value style as the Settings dropdown rows: grey regular value + chevron.up.chevron.down.
         var menuConfig = UIButton.Configuration.plain()
+        menuConfig.baseForegroundColor = SettingsStyle.Color.secondaryText
         menuConfig.image = UIImage(
             systemName: "chevron.up.chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
         )
         menuConfig.imagePlacement = .trailing
-        menuConfig.imagePadding = 6
+        menuConfig.imagePadding = 4
         // Same hit target as the bus sheet's menus: ≥44pt tall, label still flush with the trailing edge.
         menuConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 0)
         subwayDestinationButton.configuration = menuConfig
@@ -214,7 +216,7 @@ extension ShuttleQuickSettingsVC {
             $0.height.greaterThanOrEqualTo(HYUMetrics.Layout.headerButtonHitHeight)
         }
         subwayDestinationButton.setContentHuggingPriority(.required, for: .horizontal)
-        subwayDestinationButton.tintColor = SettingsStyle.Color.link
+        subwayDestinationButton.tintColor = SettingsStyle.Color.secondaryText
         subwayDestinationButton.showsMenuAsPrimaryAction = true
     }
 
@@ -348,7 +350,8 @@ extension ShuttleQuickSettingsVC {
     private func updateMenuButtonTitle(_ button: UIButton, title: String) {
         var config = button.configuration
         config?.attributedTitle = AttributedString(title, attributes: AttributeContainer([
-            .font: SettingsStyle.font(15, bold: true)
+            .font: SettingsStyle.font(16),
+            .foregroundColor: SettingsStyle.Color.secondaryText
         ]))
         button.configuration = config
         button.accessibilityValue = title

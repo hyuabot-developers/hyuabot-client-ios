@@ -8,6 +8,24 @@ enum ShuttleDisplayLogic {
     struct RowTimes: Equatable {
         let trailing: String
         let isSoon: Bool
+        /// Android's second line under the value: "22:05 출발", or "%d분 후" when the clock time is the value.
+        var detail: String = ""
+    }
+
+    /// "Now" for the realtime and timetable render path. DEBUG builds accept `-shuttleDebugNow HH:mm`
+    /// so late-night captures still show today's departures.
+    static var now: Date {
+        #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            if let index = arguments.firstIndex(of: "-shuttleDebugNow"), arguments.indices.contains(index + 1) {
+                let parts = arguments[index + 1].split(separator: ":").compactMap { Int($0) }
+                if parts.count == 2,
+                   let date = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date()) {
+                    return date
+                }
+            }
+        #endif
+        return Date()
     }
 
     static func minutesUntil(_ departure: Date, now: Date) -> Int {
@@ -33,11 +51,14 @@ enum ShuttleDisplayLogic {
     ) -> RowTimes {
         let minutes = minutesUntil(departure, now: now)
         let isSoon = minutes <= 1
+        let clock = clockText(departure, calendar: calendar)
+        let soon = String(localized: "shuttle.c.soon")
         guard showsRemainingTime else {
-            return RowTimes(trailing: clockText(departure, calendar: calendar), isSoon: isSoon)
+            let after = minutes == 0 ? soon : String(format: String(localized: "shuttle.c.after_minutes"), minutes)
+            return RowTimes(trailing: clock, isSoon: isSoon, detail: after)
         }
-        let remaining = String(format: String(localized: "shuttle.realtime.duration.format.%lld"), minutes)
-        return RowTimes(trailing: remaining, isSoon: isSoon)
+        let remaining = minutes == 0 ? soon : String(format: String(localized: "shuttle.c.minutes_value"), minutes)
+        return RowTimes(trailing: remaining, isSoon: isSoon, detail: String(format: String(localized: "shuttle.c.departs_at"), clock))
     }
 
     static func serviceMinutes(hour: Int, minute: Int) -> Int {
@@ -227,109 +248,6 @@ enum ShuttleDisplayLogic {
             return .direct
         }
         return .fallback
-    }
-
-    enum TimetableRowState: Equatable {
-        case past, next, upcoming
-    }
-
-    static func timetableStates(departureMinutes: [Int], nowMinutes: Int?) -> [TimetableRowState] {
-        guard let nowMinutes else { return Array(repeating: .upcoming, count: departureMinutes.count) }
-        var foundNext = false
-        return departureMinutes.map { minutes in
-            if minutes < nowMinutes {
-                return .past
-            }
-            if !foundNext {
-                foundNext = true
-                return .next
-            }
-            return .upcoming
-        }
-    }
-
-    struct HourSection: Equatable {
-        let hour: Int
-        let rows: Range<Int>
-    }
-
-    static func hourSections(departureMinutes: [Int]) -> [HourSection] {
-        guard let firstMinutes = departureMinutes.first else { return [] }
-        var sections: [HourSection] = []
-        var startIndex = 0
-        var hour = (firstMinutes / 60) % 24
-        for index in 1 ... departureMinutes.count {
-            if index == departureMinutes.count || (departureMinutes[index] / 60) % 24 != hour {
-                sections.append(HourSection(hour: hour, rows: startIndex ..< index))
-                if index < departureMinutes.count {
-                    startIndex = index
-                    hour = (departureMinutes[index] / 60) % 24
-                }
-            }
-        }
-        return sections
-    }
-
-    static func isServiceDayMatch(isWeekdays: Bool, selectedDate: Date?, now: Date, calendar: Calendar) -> Bool {
-        if let selectedDate, !calendar.isDate(selectedDate, inSameDayAs: now) {
-            return false
-        }
-        let shifted = calendar.date(byAdding: .hour, value: -4, to: now) ?? now
-        let weekday = calendar.component(.weekday, from: shifted)
-        let isWeekend = weekday == 1 || weekday == 7
-        return isWeekdays ? !isWeekend : isWeekend
-    }
-
-    struct TimetableProjection: Equatable {
-        // Section belongs to the projection API required by its consumers.
-        // swiftlint:disable:next nesting
-        struct Section: Equatable {
-            let hour: Int
-            let itemIndices: [Int]
-        }
-
-        let sections: [Section]
-        let hiddenPastCount: Int
-        let states: [TimetableRowState]
-        let scrollTargetItem: Int?
-
-        func itemIndex(at indexPath: IndexPath) -> Int? {
-            guard sections.indices.contains(indexPath.section),
-                  sections[indexPath.section].itemIndices.indices.contains(indexPath.row) else { return nil }
-            return sections[indexPath.section].itemIndices[indexPath.row]
-        }
-
-        func indexPath(ofItem item: Int) -> IndexPath? {
-            for (sectionIndex, section) in sections.enumerated() {
-                if let row = section.itemIndices.firstIndex(of: item) {
-                    return IndexPath(row: row, section: sectionIndex)
-                }
-            }
-            return nil
-        }
-    }
-
-    static func timetableProjection(
-        departureMinutes: [Int],
-        nowMinutes: Int?,
-        scrollNowMinutes: Int,
-        showsPastRows: Bool
-    ) -> TimetableProjection {
-        let states = timetableStates(departureMinutes: departureMinutes, nowMinutes: nowMinutes)
-        let pastCount = states.prefix(while: { $0 == .past }).count
-        let foldsPastRows = !showsPastRows && pastCount > 0 && pastCount < departureMinutes.count
-        let visibleIndices = Array((foldsPastRows ? pastCount : 0) ..< departureMinutes.count)
-        let sections = hourSections(departureMinutes: visibleIndices.map { departureMinutes[$0] }).map { section in
-            TimetableProjection.Section(hour: section.hour, itemIndices: Array(visibleIndices[section.rows]))
-        }
-        let nextItem = departureMinutes.firstIndex { $0 > scrollNowMinutes }
-        let scrollTarget = nextItem.flatMap { visibleIndices.contains($0) ? $0 : nil } ?? visibleIndices.first
-        return TimetableProjection(
-            sections: sections,
-            hiddenPastCount: foldsPastRows ? pastCount : 0,
-            states: states,
-            scrollTargetItem: scrollTarget
-        )
     }
 }
 
