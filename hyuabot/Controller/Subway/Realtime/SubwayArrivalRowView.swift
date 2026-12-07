@@ -6,6 +6,10 @@ import SnapKit
 import UIKit
 
 final class SubwayArrivalRowView: UIView {
+    /// 16 side padding, the content 10 from top and bottom; min height 52 (user feedback: tighter rows than
+    /// Android's 60).
+    static let minimumHeight: CGFloat = 52
+
     private let destinationLabel = UILabel()
     private let lastTrainLabel = HYUPaddedLabel()
     private let subtitleLabel = UILabel()
@@ -32,6 +36,7 @@ final class SubwayArrivalRowView: UIView {
             lineHeight: 22,
             lineBreakMode: .byTruncatingTail
         )
+        destinationLabel.numberOfLines = 2
         destinationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         lastTrainLabel.text = String(localized: "subway.chip.last")
@@ -47,7 +52,7 @@ final class SubwayArrivalRowView: UIView {
                 $0,
                 font: SettingsStyle.font(13),
                 color: SettingsStyle.Color.secondaryText,
-                lineHeight: 18,
+                lineHeight: 16,
                 alignment: .right,
                 lineBreakMode: .byTruncatingTail
             )
@@ -57,14 +62,15 @@ final class SubwayArrivalRowView: UIView {
         minutesLabel.text = model.minutesText
         minutesLabel.textAlignment = .right
         minutesLabel.font = SettingsStyle.monospacedDigitFont(20, bold: model.isRealtime)
+        // Android: "곧 도착" in accentText; realtime bold onSurface; timetable-sourced regular onSurfaceVariant.
         minutesLabel.textColor = model.isSoon
-            ? SettingsStyle.Color.subwaySoon
-            : (model.isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.commuterFaint)
+            ? SettingsStyle.Android.accentText
+            : (model.isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText)
         minutesLabel.attributedText = SettingsStyle.attributedText(
             model.minutesText,
-            font: SettingsStyle.monospacedDigitFont(20, bold: model.isRealtime),
+            font: model.isSoon ? SettingsStyle.font(20, bold: true) : SettingsStyle.monospacedDigitFont(20, bold: model.isRealtime),
             color: minutesLabel.textColor,
-            lineHeight: 24,
+            lineHeight: 22,
             alignment: .right
         )
         minutesLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -74,13 +80,14 @@ final class SubwayArrivalRowView: UIView {
     }
 
     private func buildView() {
-        lastTrainLabel.padding = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+        // Android SubwayCardLastBadge: the page colour behind error-colour text, 22 high, radius 11, 8 padding.
+        lastTrainLabel.padding = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         lastTrainLabel.font = SettingsStyle.font(12, bold: true)
-        lastTrainLabel.textColor = SettingsStyle.Color.subwayLastText
-        lastTrainLabel.backgroundColor = SettingsStyle.Color.subwayLastFill
-        lastTrainLabel.layer.cornerRadius = 6
+        lastTrainLabel.textColor = SettingsStyle.Android.error
+        lastTrainLabel.backgroundColor = SettingsStyle.Color.background
+        lastTrainLabel.layer.cornerRadius = 11
         lastTrainLabel.clipsToBounds = true
-        lastTrainLabel.snp.makeConstraints { $0.height.equalTo(20) }
+        lastTrainLabel.snp.makeConstraints { $0.height.greaterThanOrEqualTo(22) }
         lastTrainLabel.setContentHuggingPriority(.required, for: .horizontal)
         lastTrainLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -95,7 +102,7 @@ final class SubwayArrivalRowView: UIView {
         let rightColumn = UIStackView(arrangedSubviews: [minutesLabel, subtitleLabel])
         rightColumn.axis = .vertical
         rightColumn.alignment = .trailing
-        rightColumn.spacing = 2
+        rightColumn.spacing = 1
         rightColumn.setContentHuggingPriority(.required, for: .horizontal)
         rightColumn.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -109,12 +116,9 @@ final class SubwayArrivalRowView: UIView {
         addSubview(separator)
         content.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(16)
-            make.top.greaterThanOrEqualToSuperview().inset(12)
-            make.bottom.lessThanOrEqualToSuperview().inset(12)
+            make.top.greaterThanOrEqualToSuperview().inset(10)
+            make.bottom.lessThanOrEqualToSuperview().inset(10)
             make.centerY.equalToSuperview()
-        }
-        minutesLabel.snp.makeConstraints { make in
-            make.width.greaterThanOrEqualTo(52)
         }
         separator.snp.makeConstraints { make in
             make.top.equalToSuperview()
@@ -123,7 +127,7 @@ final class SubwayArrivalRowView: UIView {
             make.height.equalTo(1)
         }
         snp.makeConstraints { make in
-            make.height.greaterThanOrEqualTo(64)
+            make.height.greaterThanOrEqualTo(Self.minimumHeight)
         }
     }
 

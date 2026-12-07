@@ -65,6 +65,8 @@ struct SubwayArrivalRowModel: Equatable {
     let isSoon: Bool
     let isLast: Bool
     let accessibilityLabel: String
+    /// Raw minutes, for the hero's big number.
+    var minutes: Int = 0
 }
 
 struct SubwayTransferLegInfo: Equatable {
@@ -99,7 +101,11 @@ struct SubwayTransferRouteModel: Equatable {
     let accessibilityLabel: String
 }
 
-enum SubwaySectionBadge: Equatable { case line(SubwayRouteLine); case transfer }
+enum SubwaySectionBadge: Equatable {
+    case line(SubwayRouteLine)
+    /// Android SubwayTransferIcon: the line you board, then the line you change to.
+    case transfer(from: SubwayRouteLine, to: SubwayRouteLine)
+}
 
 struct SubwayTimetableTarget: Equatable {
     let line: SubwayLine
@@ -142,6 +148,11 @@ struct SubwayTimetableRowModel: Equatable {
     let isFirst: Bool
     let isLast: Bool
     let accessibilityLabel: String
+    /// Destination without the "행" suffix, for the narrow timetable grid cell.
+    var terminalName: String = ""
+
+    /// "%02d" minute shown in the grid cell.
+    var minuteText: String { String(timeText.suffix(2)) }
 }
 
 struct SubwayTimetableHourGroup: Equatable {
@@ -149,12 +160,18 @@ struct SubwayTimetableHourGroup: Equatable {
     let title: String
     let accessibilityLabel: String
     let rows: [SubwayTimetableRowModel]
+
+    /// Hour shown in the hour column: after-midnight blocks read as "00시" (Android hour % 24).
+    var displayHour: Int { hour % 24 }
+    var hasNext: Bool { rows.contains(where: \.isNext) }
 }
 
 struct SubwayTimetableLayout: Equatable { let hiddenPastCount: Int; let groups: [SubwayTimetableHourGroup] }
 
 enum SubwayDisplayLogic {
     static let maxTransferRoutesPerSection = 4
+    /// Android directionRows: at most four trains per direction card.
+    static let maxArrivalsPerSection = 4
 
     static func routeLine(_ line: SubwayLine) -> SubwayRouteLine {
         line == .line4 ? .line4 : .suin
@@ -190,8 +207,10 @@ enum SubwayDisplayLogic {
         let isSoon = info.isRealtime && (info.status == 3 || info.minutes <= 1)
         let minutesText = isSoon ? String(localized: "subway.realtime.soon") :
             String(format: String(localized: "subway.realtime.minutes.%lld"), info.minutes)
-        let subtitle = info.isRealtime ? positionText(location: info.location, status: info.status) : nil
-        let suffix = subtitle.map { ", \($0)" } ?? (info.isRealtime ? "" : ", " + String(localized: "subway.realtime.a11y.timetable"))
+        // Android subtitleText: the position when realtime, "시간표 기준" when from the timetable.
+        let subtitle = info.isRealtime ? positionText(location: info.location, status: info.status) :
+            String(localized: "subway.realtime.a11y.timetable")
+        let suffix = subtitle.map { ", \($0)" } ?? ""
         let last = info.isLast ? ", " + String(localized: "subway.chip.last") : ""
         return SubwayArrivalRowModel(
             destination: destination,
@@ -200,7 +219,8 @@ enum SubwayDisplayLogic {
             isRealtime: info.isRealtime,
             isSoon: isSoon,
             isLast: info.isLast,
-            accessibilityLabel: "\(destination) \(minutesText)\(suffix)\(last)"
+            accessibilityLabel: "\(destination) \(minutesText)\(suffix)\(last)",
+            minutes: info.minutes
         )
     }
 
@@ -208,7 +228,8 @@ enum SubwayDisplayLogic {
         let first = info.first
         let position = positionText(location: first.location, status: first.status)
         let firstDestination = String(format: String(localized: "subway.transfer.destination.%@"), first.terminalName)
-        let firstSoon = position == nil && first.minutes <= 1
+        // Android: a number while a minute or more is left, "곧 출발" only under a minute.
+        let firstSoon = position == nil && first.minutes <= 0
         let firstTrailing = position ?? (firstSoon ? String(localized: "subway.transfer.soon") :
             String(format: String(localized: "subway.minutes.after.%lld"), first.minutes))
         let firstModel = SubwayTransferLegModel(
@@ -232,7 +253,7 @@ enum SubwayDisplayLogic {
             )
         }
         let wait = info.second == nil ? nil : info.waitMinutes.map {
-            String(format: String(localized: "subway.transfer.wait.dot.%lld"), $0)
+            String(format: String(localized: "subway.c.wait_minutes"), $0)
         }
         let firstA11y = position.map { String(format: String(localized: "subway.transfer.a11y.current.%@"), $0) } ?? firstTrailing
         let transferA11y = if let second {
@@ -264,26 +285,24 @@ enum SubwayDisplayLogic {
         now: Date,
         calendar: Calendar = .current
     ) -> [SubwaySectionContent] {
-        let upDestination = String(localized: "subway.transfer.destination.up")
-        let downDestination = String(localized: "subway.transfer.destination.down")
-        return [
+        [
             SubwaySectionContent(
-                badge: .transfer,
-                title: String(localized: "subway.direction.transfer.up"),
+                badge: .transfer(from: .line4, to: .suin),
+                title: String(localized: "subway.c.transfer_from_hanyang"),
                 timetable: nil,
                 rows: .transfers(Array(toIncheon.prefix(maxTransferRoutesPerSection)).map {
                     transferRoute($0, now: now, calendar: calendar)
                 }),
-                emptyMessage: String(format: String(localized: "subway.realtime.empty.transfer.%@"), upDestination)
+                emptyMessage: String(localized: "subway.c.empty_transfer")
             ),
             SubwaySectionContent(
-                badge: .transfer,
-                title: String(localized: "subway.direction.transfer.down"),
+                badge: .transfer(from: .suin, to: .line4),
+                title: String(localized: "subway.c.transfer_from_incheon"),
                 timetable: nil,
                 rows: .transfers(Array(toHanyang.prefix(maxTransferRoutesPerSection)).map {
                     transferRoute($0, now: now, calendar: calendar)
                 }),
-                emptyMessage: String(format: String(localized: "subway.realtime.empty.transfer.%@"), downDestination)
+                emptyMessage: String(localized: "subway.c.empty_transfer")
             )
         ]
     }
@@ -362,7 +381,8 @@ enum SubwayDisplayLogic {
                     format: String(localized: "subway.timetable.a11y.next.%lld"),
                     max(0, departure.minutes - (nowMinutes ?? departure.minutes))
                 ) : "") +
-                (departure.isLast ? ", " + String(localized: "subway.chip.last") : "")
+                (departure.isLast ? ", " + String(localized: "subway.chip.last") : "") +
+                (departure.isFirst ? ", " + String(localized: "subway.chip.first") : "")
             let row = SubwayTimetableRowModel(
                 timeText: timeText,
                 destination: destination,
@@ -372,7 +392,8 @@ enum SubwayDisplayLogic {
                 nextText: nextText,
                 isFirst: departure.isFirst,
                 isLast: departure.isLast,
-                accessibilityLabel: label
+                accessibilityLabel: label,
+                terminalName: departure.terminalName
             )
             let title = hour >= 24 ? String(
                 format: String(localized: "subway.timetable.hour.after.midnight.%@"),
@@ -398,14 +419,14 @@ enum SubwayDisplayLogic {
     private static func section(line: SubwayLine, heading: SubwayHeadingEnum, arrivals: [SubwayArrivalInfo]) -> SubwaySectionContent {
         let route = routeLine(line)
         let title = title(line: line, heading: heading)
-        let label = String(format: String(localized: "subway.realtime.timetable.a11y.%@.%@"), route.name, title)
+        let label = String(format: String(localized: "subway.c.timetable_link_a11y"), route.name, title)
         let target = SubwayTimetableTarget(line: line, heading: heading, accessibilityLabel: label)
         return SubwaySectionContent(
             badge: .line(route),
             title: title,
             timetable: target,
-            rows: .arrivals(arrivals.map(arrivalRow)),
-            emptyMessage: String(localized: "subway.realtime.empty.message")
+            rows: .arrivals(arrivals.prefix(maxArrivalsPerSection).map(arrivalRow)),
+            emptyMessage: String(localized: "subway.c.empty_ended")
         )
     }
 

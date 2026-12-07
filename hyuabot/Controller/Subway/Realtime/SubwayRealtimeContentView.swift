@@ -5,18 +5,45 @@
 import SnapKit
 import UIKit
 
+/// What sits between the segment and the cards (Android SubwayUiState + hero slot).
+enum SubwayRealtimeTopState: Equatable {
+    case loading
+    case hero(SubwayHeroContent)
+    /// Both directions ended: the service-ended card takes the hero slot.
+    case serviceEnded
+    /// The transfer tab has no hero.
+    case none
+    /// The latest request failed and nothing is loaded for the current language: only the error block shows.
+    case failed
+
+    /// Android SubwayUiState: a failed request shows the error block (with a retry) only while there is no data for the
+    /// current keys (first launch, or after a language change cleared it); otherwise the last arrivals stay on screen,
+    /// rather than an empty list reading as "service ended".
+    static func resolve(
+        lastRequestFailed: Bool, hasData: Bool, isTransfer: Bool, hero: SubwayHeroContent?
+    ) -> SubwayRealtimeTopState {
+        if lastRequestFailed, !hasData { return .failed }
+        guard !isTransfer, let hero else { return .none }
+        return hero.isServiceEnded ? .serviceEnded : .hero(hero)
+    }
+}
+
 final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
     var onSelectTab: ((SubwayTabType) -> Void)?
     var onRefresh: (() -> Void)?
     var onTimetableTap: ((SubwayTimetableTarget) -> Void)?
+    var onRetry: (() -> Void)?
 
     let scrollView = UIScrollView()
     private let contentStack = UIStackView()
-    let segmentView = SubwaySegmentView(buttonIdentifierPrefix: "viewpager.tab")
+    let segmentView = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: SettingsStyle.Android.line4Tone)
     private let skeletonList = SubwayRealtimeSkeletonListView()
     private let cardsStack = UIStackView()
-    private let footnoteContainer = UIView()
-    private let footnoteLabel = UILabel()
+    private let heroSlot = UIStackView()
+    private let heroView = SubwayHeroView()
+    private let serviceEndedCard = SubwayServiceEndedCardView()
+    private let heroSkeleton = UIView()
+    let errorBlock = SubwayErrorBlockView(title: String(localized: "subway.c.error_title"))
     private let refreshControl = UIRefreshControl()
     /// Unfolded Duo layout: the second direction's card continues in the right-hand pane.
     let duoColumn = DuoSecondaryColumnView(spacing: HYUMetrics.Layout.cardGap)
@@ -34,14 +61,28 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func render(tab: SubwayTabType, isLoading: Bool, sections: [SubwaySectionContent], splitSecond: Bool = false) {
+    func render(
+        tab: SubwayTabType, isLoading: Bool, sections: [SubwaySectionContent], top: SubwayRealtimeTopState = .none,
+        splitSecond: Bool = false
+    ) {
         let selected = tab == .line4 ? 0 : tab == .lineSuin ? 1 : 2
+        // The tone follows the tab (SubwayScreen.kt): Line 4 blue, Suin yellow-brown, transfer brand.
+        segmentView.tone = switch tab {
+        case .line4: SettingsStyle.Android.line4Tone
+        case .lineSuin: SettingsStyle.Android.suinTone
+        case .transfer: SettingsStyle.Android.brandTone
+        }
         segmentView.configure(items: segmentItems, selected: selected)
+        // Android disables the segment while loading and draws it at 50%.
+        segmentView.isUserInteractionEnabled = !isLoading
+        segmentView.alpha = isLoading ? 0.5 : 1
+        let failed = top == .failed && !isLoading
+        errorBlock.isHidden = !failed
+        renderTop(isLoading ? (tab == .transfer ? .none : .loading) : top)
         skeletonList.isHidden = !isLoading
         skeletonList.setAnimating(isLoading)
-        cardsStack.isHidden = isLoading
-        footnoteContainer.isHidden = isLoading
-        secondCard.isHidden = isLoading || !splitSecond || sections.count < 2
+        cardsStack.isHidden = isLoading || failed
+        secondCard.isHidden = isLoading || failed || !splitSecond || sections.count < 2
         if !secondCard.isHidden { secondCard.configure(sections[1]) }
         if !isLoading {
             for (index, card) in cardsStack.arrangedSubviews.enumerated() {
@@ -54,16 +95,29 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
                     card.isHidden = true
                 }
             }
-            footnoteLabel.numberOfLines = tab == .transfer ? 1 : 0
-            footnoteLabel.text = String(localized: tab == .transfer ? "subway.realtime.footnote.transfer" : "subway.realtime.footnote")
         }
+    }
+
+    private func renderTop(_ top: SubwayRealtimeTopState) {
+        heroView.isHidden = true
+        serviceEndedCard.isHidden = true
+        heroSkeleton.isHidden = true
+        switch top {
+        case .loading: heroSkeleton.isHidden = false
+        case let .hero(content):
+            heroView.configure(content)
+            heroView.isHidden = false
+        case .serviceEnded: serviceEndedCard.isHidden = false
+        case .none, .failed: break
+        }
+        heroSlot.isHidden = heroView.isHidden && serviceEndedCard.isHidden && heroSkeleton.isHidden
     }
 
     /// Aligns the right-hand card with the first card on the left.
     func updateDuoTopInset() {
         guard !cardsStack.isHidden else { return }
         // Derived from the segment (always first) rather than cardsStack.frame, which is stale while the skeleton collapses.
-        let firstCardY = segmentView.frame.maxY + HYUMetrics.Layout.controlToContent
+        let firstCardY = (heroSlot.isHidden ? segmentView.frame.maxY : heroSlot.frame.maxY) + 16
         duoColumn.setTopInset(scrollView.adjustedContentInset.top + 8 + firstCardY)
     }
 
@@ -71,16 +125,8 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         refreshControl.endRefreshing()
     }
 
-    private var segmentItems: [SubwaySegmentView.Item] {
-        [
-            .init(title: String(localized: "subway.tab.blue"), dotColors: [SubwayRouteLine.line4.color], count: nil),
-            .init(title: String(localized: "subway.tab.yellow"), dotColors: [SubwayRouteLine.suin.color], count: nil),
-            .init(
-                title: String(localized: "subway.tab.transfer"),
-                dotColors: [SubwayRouteLine.line4.color, SubwayRouteLine.suin.color],
-                count: nil
-            )
-        ]
+    private var segmentItems: [HYUCapsuleSegmentView.Item] {
+        ["subway.tab.blue", "subway.tab.yellow", "subway.tab.transfer"].map { .init(title: String(localized: $0)) }
     }
 
     private func setupUI() {
@@ -102,14 +148,25 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         contentStack.snp.makeConstraints {
             $0.top.equalTo(scrollView.contentLayoutGuide).offset(8)
             $0.bottom.equalTo(scrollView.contentLayoutGuide).offset(-HYUMetrics.Layout.screenBottom)
-            $0.leading.trailing.equalTo(scrollView.frameLayoutGuide).inset(16)
+            // Android SubwayGutter: 20 on both sides.
+            $0.leading.trailing.equalTo(scrollView.frameLayoutGuide).inset(20)
         }
+        segmentView.accessibilityLabel = String(localized: "subway.c.segment_group")
         contentStack.addArrangedSubview(segmentView)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: segmentView)
+        // Android: every block has 16 on top (hero, cards, skeleton).
+        contentStack.setCustomSpacing(16, after: segmentView)
+        heroSlot.axis = .vertical
+        [heroView, serviceEndedCard, heroSkeleton].forEach(heroSlot.addArrangedSubview)
+        heroSkeleton.backgroundColor = SettingsStyle.Color.segmentBackground
+        heroSkeleton.layer.cornerRadius = 20
+        heroSkeleton.layer.cornerCurve = .continuous
+        heroSkeleton.snp.makeConstraints { $0.height.equalTo(194) }
+        contentStack.addArrangedSubview(heroSlot)
+        contentStack.setCustomSpacing(16, after: heroSlot)
         contentStack.addArrangedSubview(skeletonList)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: skeletonList)
+        contentStack.setCustomSpacing(16, after: skeletonList)
         cardsStack.axis = .vertical
-        cardsStack.spacing = HYUMetrics.Layout.cardGap
+        cardsStack.spacing = 16
         for _ in 0 ..< 2 {
             let card = SubwaySectionCardView()
             card.onTimetableTap = { [weak self] in self?.onTimetableTap?($0) }
@@ -119,13 +176,9 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         secondCard.onTimetableTap = { [weak self] in self?.onTimetableTap?($0) }
         secondCard.isHidden = true
         duoColumn.stack.addArrangedSubview(secondCard)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.contentToFootnote, after: cardsStack)
-        footnoteLabel.font = SettingsStyle.font(12)
-        footnoteLabel.textColor = SettingsStyle.Color.commuterFaint
-        footnoteLabel.numberOfLines = 0
-        footnoteContainer.addSubview(footnoteLabel)
-        footnoteLabel.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)) }
-        contentStack.addArrangedSubview(footnoteContainer)
+        errorBlock.isHidden = true
+        errorBlock.onRetry = { [weak self] in self?.onRetry?() }
+        contentStack.addArrangedSubview(errorBlock)
         let fade = CafeteriaBottomFadeView()
         addSubview(fade)
         fade.snp.makeConstraints { $0.bottom.equalToSuperview(); $0.leading.trailing.equalTo(safeAreaLayoutGuide); $0.height.equalTo(120) }

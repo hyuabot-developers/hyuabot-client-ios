@@ -2,181 +2,169 @@
 //  SubwaySectionCardView.swift
 //  hyuabot
 //
+//  Android SubwayCard + SubwayDirectionHeader / SubwayTransferHeader + SubwayTimetableFooter:
+//  a 48-high header with no divider under it, rows that each start with an inset divider,
+//  and a "전체 시간표" footer link with a clock icon. iOS keeps its white card on the grey page.
+//
 import SnapKit
 import UIKit
 
 final class SubwaySectionCardView: UIView {
+    static let headerHeight: CGFloat = 48
+    static let footerHeight: CGFloat = 44
+    static let emptyLineHeight: CGFloat = 60
+
     var onTimetableTap: ((SubwayTimetableTarget) -> Void)?
     private let badgeView = SubwayLineBadgeView(size: .regular)
+    private let transferIcon = SubwayTransferIconView()
     private let titleLabel = UILabel()
     private let header = UIView()
-    private let separator = UIView()
     private let bodyStack = UIStackView()
+    private let footer = UIView()
+    private let footerButton = UIButton(type: .system)
     private var timetableTarget: SubwayTimetableTarget?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = SettingsStyle.Color.card
-        layer.cornerRadius = SettingsStyle.Metric.cardRadius
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
         clipsToBounds = true
-        titleLabel.font = SettingsStyle.font(15, bold: true)
-        titleLabel.textColor = SettingsStyle.Color.text
-        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.numberOfLines = 2
+        titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.accessibilityTraits = .header
-        separator.backgroundColor = SettingsStyle.Color.separator
         bodyStack.axis = .vertical
         bodyStack.spacing = 0
-        [header, separator, bodyStack].forEach(addSubview)
-        header.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.equalTo(48) }
-        separator.snp.makeConstraints { $0.top.equalTo(header.snp.bottom); $0.leading.trailing.equalToSuperview(); $0.height.equalTo(1) }
-        bodyStack.snp.makeConstraints { $0.top.equalTo(separator.snp.bottom); $0.leading.trailing.bottom.equalToSuperview() }
-        header.addSubview(badgeView)
+        let stack = UIStackView(arrangedSubviews: [header, bodyStack, footer])
+        stack.axis = .vertical
+        addSubview(stack)
+        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
+        header.snp.makeConstraints { $0.height.greaterThanOrEqualTo(Self.headerHeight) }
+        let leading = UIStackView(arrangedSubviews: [badgeView, transferIcon])
+        leading.axis = .horizontal
+        leading.alignment = .center
+        header.addSubview(leading)
         header.addSubview(titleLabel)
-        badgeView.snp.makeConstraints { $0.leading.equalToSuperview().inset(16); $0.centerY.equalToSuperview() }
-        titleLabel.snp
-            .makeConstraints {
-                $0.leading.equalTo(badgeView.snp.trailing).offset(10); $0.centerY.equalToSuperview(); $0.trailing
-                    .lessThanOrEqualToSuperview()
-                    .inset(16)
-            }
+        leading.snp.makeConstraints { $0.leading.equalToSuperview().inset(16); $0.centerY.equalToSuperview() }
+        titleLabel.snp.makeConstraints { make in
+            make.leading.equalTo(leading.snp.trailing).offset(10)
+            make.trailing.lessThanOrEqualToSuperview().inset(16)
+            make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview().inset(8)
+            make.bottom.lessThanOrEqualToSuperview().inset(8)
+        }
+        setupFooter()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 
     func configure(_ content: SubwaySectionContent) {
-        badgeView.configure(content.badge)
-        titleLabel.text = content.title
+        switch content.badge {
+        case let .line(route):
+            badgeView.isHidden = false
+            transferIcon.isHidden = true
+            badgeView.configure(.line(route))
+        case let .transfer(from, to):
+            badgeView.isHidden = true
+            transferIcon.isHidden = false
+            transferIcon.colors = (Self.railColor(from), Self.railColor(to))
+        }
         titleLabel.attributedText = SettingsStyle.attributedText(
-            content.title,
-            font: SettingsStyle.font(15, bold: true),
-            color: SettingsStyle.Color.text,
-            lineHeight: 20,
-            lineBreakMode: .byTruncatingTail
+            content.title, font: SettingsStyle.font(17, bold: true), color: SettingsStyle.Color.text,
+            lineHeight: 22, lineBreakMode: .byTruncatingTail
         )
         timetableTarget = content.timetable
-        header.subviews.filter { $0 is UIButton }.forEach { $0.removeFromSuperview() }
-        if let target = content.timetable {
-            let button = timetableButton(target)
-            header.addSubview(button)
-            button.snp.makeConstraints { make in
-                make.trailing.equalToSuperview().inset(8)
-                make.centerY.equalToSuperview()
-                make.height.equalTo(44)
-            }
-            titleLabel.snp.remakeConstraints { make in
-                make.leading.equalTo(badgeView.snp.trailing).offset(10)
-                make.centerY.equalToSuperview()
-                make.trailing.lessThanOrEqualTo(button.snp.leading).offset(-10)
-            }
-        } else {
-            titleLabel.snp.remakeConstraints { make in
-                make.leading.equalTo(badgeView.snp.trailing).offset(10)
-                make.centerY.equalToSuperview()
-                make.trailing.lessThanOrEqualToSuperview().inset(16)
-            }
-        }
+        footer.isHidden = content.timetable == nil
+        footerButton.accessibilityLabel = content.timetable?.accessibilityLabel
         for view in bodyStack.arrangedSubviews {
             bodyStack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
         if content.isEmpty {
-            bodyStack.addArrangedSubview(emptyView(message: content.emptyMessage))
+            bodyStack.addArrangedSubview(Self.emptyLine(content.emptyMessage))
             return
         }
         switch content.rows {
         case let .arrivals(rows):
-            for (index, model) in rows.enumerated() {
+            for model in rows {
                 let row = SubwayArrivalRowView()
-                row.configure(model, showsSeparator: index > 0)
+                row.configure(model, showsSeparator: true)
                 bodyStack.addArrangedSubview(row)
             }
+            // A lone train that is not the last one: say no later train is known yet.
+            if rows.count == 1, rows.first?.isLast == false {
+                bodyStack.addArrangedSubview(Self.emptyLine(String(localized: "subway.c.empty_no_more")))
+            }
         case let .transfers(rows):
-            for (index, model) in rows.enumerated() {
+            for model in rows {
                 let row = SubwayTransferRouteView()
-                row.configure(model, showsSeparator: index > 0)
+                row.configure(model, showsSeparator: true)
                 bodyStack.addArrangedSubview(row)
             }
         }
     }
 
-    private func timetableButton(_ target: SubwayTimetableTarget) -> UIButton {
-        var config = UIButton.Configuration.plain()
-        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
-        config.title = String(localized: "subway.realtime.timetable")
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var attributes = incoming
-            attributes.font = SettingsStyle.font(13, bold: true)
-            return attributes
+    static func railColor(_ line: SubwayRouteLine) -> UIColor {
+        line == .line4 ? SettingsStyle.Android.line4 : SettingsStyle.Android.suin
+    }
+
+    /// Android SubwayEmptyRow: an inset divider, then one centred bodySmall line at least 60 high.
+    static func emptyLine(_ text: String) -> UIView {
+        let container = UIView()
+        let divider = UIView()
+        divider.backgroundColor = SettingsStyle.Color.separator
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.adjustsFontForContentSizeCategory = true
+        label.attributedText = SettingsStyle.attributedText(
+            text, font: SettingsStyle.font(13), color: SettingsStyle.Color.secondaryText, lineHeight: 18, alignment: .center
+        )
+        container.addSubview(divider)
+        container.addSubview(label)
+        divider.snp.makeConstraints { make in
+            make.top.trailing.equalToSuperview()
+            make.leading.equalToSuperview().inset(16)
+            make.height.equalTo(1)
         }
-        config.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
-        config.imagePlacement = .trailing
-        config.imagePadding = 2
+        label.snp.makeConstraints { make in
+            make.leading.trailing.equalToSuperview().inset(16)
+            make.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview().inset(10)
+            make.bottom.lessThanOrEqualToSuperview().inset(10)
+        }
+        container.snp.makeConstraints { $0.height.greaterThanOrEqualTo(emptyLineHeight) }
+        return container
+    }
+
+    private func setupFooter() {
+        let divider = UIView()
+        divider.backgroundColor = SettingsStyle.Color.separator
+        footer.addSubview(divider)
+        footer.addSubview(footerButton)
+        divider.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.equalTo(1) }
+        footerButton.snp.makeConstraints { make in
+            make.top.equalTo(divider.snp.bottom)
+            make.leading.trailing.bottom.equalToSuperview()
+            make.height.greaterThanOrEqualTo(Self.footerHeight)
+        }
+        var config = UIButton.Configuration.plain()
+        config.attributedTitle = AttributedString(
+            String(localized: "subway.c.full_timetable"),
+            attributes: AttributeContainer([.font: SettingsStyle.font(14, bold: true)])
+        )
         config.baseForegroundColor = SettingsStyle.Color.link
-        let button = UIButton(configuration: config)
-        button.accessibilityLabel = target.accessibilityLabel
-        button.addTarget(self, action: #selector(timetableTapped), for: .touchUpInside)
-        return button
+        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+        footerButton.configuration = config
+        footerButton.accessibilityIdentifier = "subway.card.timetable"
+        footerButton.addTarget(self, action: #selector(timetableTapped), for: .touchUpInside)
     }
 
     @objc
     private func timetableTapped() {
         guard let timetableTarget else { return }
         onTimetableTap?(timetableTarget)
-    }
-
-    private func emptyView(message: String) -> UIView {
-        let container = UIView()
-        let icon = UIImageView(image: UIImage(
-            systemName: "moon.stars",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
-        ))
-        icon.tintColor = SettingsStyle.Color.commuterFaint
-        icon.contentMode = .center
-        icon.backgroundColor = SettingsStyle.Color.segmentBackground
-        icon.layer.cornerRadius = 22
-        let title = UILabel()
-        let emptyTitle = String(localized: "subway.realtime.empty.title")
-        title.text = emptyTitle
-        title.font = SettingsStyle.font(15, bold: true)
-        title.textColor = SettingsStyle.Color.text
-        title.textAlignment = .center
-        title.attributedText = SettingsStyle.attributedText(
-            emptyTitle,
-            font: SettingsStyle.font(15, bold: true),
-            color: SettingsStyle.Color.text,
-            lineHeight: 20,
-            alignment: .center
-        )
-        title.numberOfLines = 0
-        title.setContentCompressionResistancePriority(.required, for: .vertical)
-        let detail = UILabel()
-        detail.text = message
-        detail.font = SettingsStyle.font(13)
-        detail.textColor = SettingsStyle.Color.secondaryText
-        detail.textAlignment = .center
-        detail.attributedText = SettingsStyle.attributedText(
-            message,
-            font: SettingsStyle.font(13),
-            color: SettingsStyle.Color.secondaryText,
-            lineHeight: 18,
-            alignment: .center
-        )
-        detail.numberOfLines = 0
-        detail.setContentCompressionResistancePriority(.required, for: .vertical)
-        let stack = UIStackView(arrangedSubviews: [icon, title, detail])
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 0
-        stack.setCustomSpacing(12, after: icon)
-        stack.setCustomSpacing(4, after: title)
-        container.addSubview(stack)
-        stack.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 24, left: 24, bottom: 28, right: 24)) }
-        icon.snp.makeConstraints { $0.size.equalTo(44) }
-        title.snp.makeConstraints { $0.leading.trailing.equalToSuperview() }
-        detail.snp.makeConstraints { $0.leading.trailing.equalToSuperview() }
-        return container
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
     }
 }

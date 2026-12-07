@@ -61,7 +61,8 @@ final class SubwayDisplayLogicTests: XCTestCase {
             route.second?.trailingText,
             String(format: String(localized: "subway.transfer.departure.%@"), "14:21")
         )
-        XCTAssertEqual(route.waitText, String(format: String(localized: "subway.transfer.wait.dot.%lld"), 5))
+        // Android transfer rows show "N분 대기" (subway.c.wait_minutes) instead of the dotted station + wait text.
+        XCTAssertEqual(route.waitText, String(format: String(localized: "subway.c.wait_minutes"), 5))
         let direct = SubwayDisplayLogic.transferRoute(
             SubwayTransferRouteInfo(
                 first: .init(line: .line4, terminalName: "Terminal", minutes: 0),
@@ -114,7 +115,9 @@ final class SubwayDisplayLogicTests: XCTestCase {
         )
         let transfers = SubwayDisplayLogic.transferSections(toIncheon: Array(repeating: route, count: 5), toHanyang: [], now: now)
         XCTAssertEqual(transfers.count, 2)
-        XCTAssertEqual(transfers[0].title, String(localized: "subway.direction.transfer.up"))
+        // Android transfer cards are titled by the boarding station ("한대앞 출발").
+        XCTAssertEqual(transfers[0].title, String(localized: "subway.c.transfer_from_hanyang"))
+        XCTAssertEqual(transfers[0].badge, .transfer(from: .line4, to: .suin))
         XCTAssertFalse(transfers[0].isEmpty)
         XCTAssertTrue(transfers[1].isEmpty)
         if case let .transfers(rows) = transfers[0].rows {

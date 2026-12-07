@@ -16,14 +16,14 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     private var day: SubwayDayType
     private var expanded = false
     private var isLoading = true
+    private var isFailed = false
     private var weekdays: [SubwayTimetableDeparture] = []
     private var weekends: [SubwayTimetableDeparture] = []
     private var layout = SubwayTimetableLayout(hiddenPastCount: 0, groups: [])
     private var lastTableWidth: CGFloat = 0
     private let tableView = UITableView(frame: .zero, style: .grouped)
     private let header = SubwayTimetableHeaderView()
-    private let footer = SubwayTimetableCardFooterView()
-    private let compactBar = SubwayCompactBarView(maxTitleWidth: 200, titleCenterFromBottom: 22)
+    private let footer = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: 40))
 
     init(line: SubwayLine, heading: SubwayHeadingEnum) {
         self.line = line
@@ -50,7 +50,13 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         super.viewDidLoad()
         setupUI()
         setupCallbacks()
+        // Show the skeleton header and the disabled day segment while the first fetch is in flight.
+        render()
         fetchSubwayTimetable()
+        // The minute grid's column count depends on the text size, so rebuild the blocks when it changes.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: Self, _: UITraitCollection) in
+            controller.render()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -67,11 +73,6 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if let navBar = navigationController?.navigationBar {
-            // Center the title on the back button: the button occupies the top 44pt of the navigation bar.
-            compactBar.setTitleCenterFromBottom(view.safeAreaInsets.top - (navBar.frame.minY + 22))
-        }
-
         // Wide (Duo unfolded): the pane is already clear of the rail, so rows use the full width.
         let wideWidth = view.window?.bounds.width ?? view.bounds.width
         let isWide = DuoLayout.isWide(width: wideWidth, idiom: traitCollection.userInterfaceIdiom)
@@ -91,27 +92,26 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         tableView.sectionHeaderTopPadding = 0
         tableView.showsVerticalScrollIndicator = false
         tableView.contentInsetAdjustmentBehavior = .automatic
-        tableView.estimatedRowHeight = 44
+        tableView.estimatedRowHeight = 76
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.sectionHeaderHeight = 0
         tableView.sectionFooterHeight = 0
         tableView.delegate = self
         tableView.dataSource = self
-        tableView.register(SubwayTimetableRowCell.self, forCellReuseIdentifier: SubwayTimetableRowCell.reuseIdentifier)
-        tableView.register(SubwayTimetableHourHeaderView.self, forHeaderFooterViewReuseIdentifier: "SubwayTimetableHourHeaderView")
+        tableView.register(SubwayTimetableHourBlockCell.self, forCellReuseIdentifier: SubwayTimetableHourBlockCell.reuseIdentifier)
         tableView.tableHeaderView = header
+        // Android: 40 bottom padding (plus the navigation bar, which the inset already covers).
         tableView.tableFooterView = footer
-        tableView.accessibilityLabel = String(
-            format: String(localized: "subway.timetable.a11y.section.%@.%@"),
-            merged ? String(localized: "subway.line.name.line4.suin") : SubwayDisplayLogic.routeLine(line).name,
-            SubwayDisplayLogic.title(line: line, heading: heading)
-        )
+        // Title + day segment stay pinned (as in the shuttle timetable); the hour blocks scroll below them.
+        view.addSubview(header.pinnedView)
+        header.pinnedView.snp.makeConstraints {
+            $0.leading.trailing.equalToSuperview()
+            $0.top.equalTo(view.safeAreaLayoutGuide.snp.top)
+        }
         view.addSubview(tableView)
-        tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
-        compactBar.setTitle(SubwayDisplayLogic.title(line: line, heading: heading))
-        view.addSubview(compactBar)
-        compactBar.snp.makeConstraints {
-            $0.leading.trailing.top.equalToSuperview()
-            // The safe-area top is the navigation bar bottom; its back button is 22pt above it.
-            $0.bottom.equalTo(view.safeAreaLayoutGuide.snp.top)
+        tableView.snp.makeConstraints {
+            $0.top.equalTo(header.pinnedView.snp.bottom)
+            $0.leading.trailing.bottom.equalToSuperview()
         }
     }
 
@@ -138,12 +138,22 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
             self?.expanded = true
             self?.render()
         }
+        header.onRetry = { [weak self] in
+            guard let self else { return }
+            isFailed = false
+            isLoading = true
+            render()
+            fetchSubwayTimetable()
+        }
     }
 
     private func fetchSubwayTimetable() {
         #if DEBUG
             if let mode = SubwayDebugFixture.activeMode {
-                if mode != .loading {
+                if mode == .error {
+                    isLoading = false
+                    isFailed = true
+                } else if mode != .loading {
                     weekdays = fixtureDepartures(day: .weekdays)
                     weekends = fixtureDepartures(day: .weekends)
                     isLoading = false
@@ -156,12 +166,19 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         let direction = heading == .up ? "up" : "down"
         Task {
             async let primary = fetchTimetable(station: station, direction: direction)
-            async let suin = merged ? fetchTimetable(station: "K251", direction: "down") : []
-            let (primaryRows, suinRows) = await (primary, suin)
+            async let suin = merged ? fetchTimetable(station: "K251", direction: "down") : .some([])
+            let (primaryResult, suinResult) = await (primary, suin)
             await MainActor.run {
+                isLoading = false
+                guard let primaryRows = primaryResult, let suinRows = suinResult else {
+                    // Android SubwayTimetableLoad.Failed: the error block with a retry.
+                    isFailed = true
+                    render()
+                    return
+                }
+                isFailed = false
                 weekdays = self.departures(primaryRows, suinRows: suinRows, day: .weekdays)
                 weekends = self.departures(primaryRows, suinRows: suinRows, day: .weekends)
-                isLoading = false
                 render()
             }
         }
@@ -170,7 +187,7 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     private func fetchTimetable(
         station: String,
         direction: String
-    ) async -> [SubwayTimetablePageQuery.Data.Subway.Timetable] {
+    ) async -> [SubwayTimetablePageQuery.Data.Subway.Timetable]? {
         let response = try? await Network.shared.client.fetch(
             query: SubwayTimetablePageQuery(
                 station: station,
@@ -179,7 +196,8 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
             ),
             cachePolicy: .networkOnly
         )
-        return response?.data?.subway.first?.timetable ?? []
+        guard let data = response?.data else { return nil }
+        return data.subway.first?.timetable ?? []
     }
 
     private func departures(
@@ -217,14 +235,15 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
             merged: merged
         )
         header.configure(
-            line: line,
-            heading: heading,
-            day: day,
-            counts: (weekday: isLoading ? nil : weekdays.count, weekend: isLoading ? nil : weekends.count),
-            isLoading: isLoading,
-            layout: layout
+            line: line, heading: heading, day: day, isLoading: isLoading, isFailed: isFailed,
+            hiddenPastCount: layout.hiddenPastCount
         )
-        footer.configure(showsFootnote: !isLoading)
+        tableView.accessibilityLabel = String(
+            format: String(localized: "subway.c.timetable_grid_a11y"),
+            merged ? String(localized: "subway.line.name.line4.suin") : SubwayDisplayLogic.routeLine(line).name,
+            SubwayDisplayLogic.title(line: line, heading: heading),
+            String(localized: day == .weekdays ? "subway.timetable.weekdays" : "subway.timetable.weekends.holidays")
+        )
         resizeTableSupplementaryViews()
         tableView.reloadData()
     }
@@ -234,17 +253,15 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         guard width > 0 else { return }
         lastTableWidth = width
         header.frame = CGRect(x: 0, y: 0, width: width, height: header.fittingHeight(width: width))
-        footer.frame = CGRect(x: 0, y: 0, width: width, height: footer.fittingHeight(width: width))
+        footer.frame = CGRect(x: 0, y: 0, width: width, height: 40)
         tableView.tableHeaderView = header
         tableView.tableFooterView = footer
     }
 
-    func numberOfSections(in tableView: UITableView) -> Int {
-        isLoading ? 0 : layout.groups.count
-    }
+    func numberOfSections(in tableView: UITableView) -> Int { 1 }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        layout.groups[section].rows.count
+        isLoading || isFailed ? 0 : layout.groups.count
     }
 
     func tableView(
@@ -252,42 +269,19 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         cellForRowAt indexPath: IndexPath
     ) -> UITableViewCell {
         guard let cell = tableView.dequeueReusableCell(
-            withIdentifier: SubwayTimetableRowCell.reuseIdentifier,
+            withIdentifier: SubwayTimetableHourBlockCell.reuseIdentifier,
             for: indexPath
-        ) as? SubwayTimetableRowCell else { return UITableViewCell() }
-        cell.configure(layout.groups[indexPath.section].rows[indexPath.row], merged: merged)
-        let isLastRow = indexPath.section == layout.groups.count - 1
-            && indexPath.row == layout.groups[indexPath.section].rows.count - 1
-        cell.setRoundsBottom(isLastRow)
+        ) as? SubwayTimetableHourBlockCell else { return UITableViewCell() }
+        cell.configure(layout.groups[indexPath.row], showsDivider: indexPath.row > 0, merged: merged)
         return cell
     }
 
-    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        guard let headerView = tableView.dequeueReusableHeaderFooterView(
-            withIdentifier: "SubwayTimetableHourHeaderView"
-        ) as? SubwayTimetableHourHeaderView else { return nil }
-        headerView.configure(layout.groups[section], isFirst: section == 0, roundsTop: section == 0 && layout.hiddenPastCount == 0)
-        return headerView
-    }
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat { .leastNonzeroMagnitude }
 
-    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        UITableView.automaticDimension
-    }
-
-    func tableView(_ tableView: UITableView, estimatedHeightForHeaderInSection section: Int) -> CGFloat {
-        28
-    }
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? { nil }
 
     func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat { .leastNonzeroMagnitude }
 
-    func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? { UIView() }
+    func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? { nil }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        compactBar.setRevealProgress(
-            SubwayCompactBarView.revealProgress(
-                contentOffsetY: tableView.contentOffset.y,
-                adjustedTopInset: tableView.adjustedContentInset.top
-            )
-        )
-    }
 }
