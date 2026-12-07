@@ -97,20 +97,10 @@ class RootVC: UITabBarController {
         }
     }
 
+    /// Android shows this mark on the Campus screen itself, on the tools grid; the tab-bar pointer is gone.
     func showCampusCoachMarkIfNeeded() {
-        presentCoachMarks(pageId: "root.campus", items: [
-            CoachMarkItem(
-                id: "root.campus",
-                targetViewProvider: { [weak self] in self?.campusButtonView },
-                title: String(localized: "coach.root.campus.title"),
-                message: String(localized: "coach.root.more.message")
-            )
-        ])
-    }
-
-    private var campusButtonView: UIView? {
-        guard floatingTabBar.window != nil, !floatingTabBar.isHidden else { return nil }
-        return floatingTabBar.button(at: 4)
+        guard selectedViewController === campusNC, let campusVC = campusNC.topViewController as? CampusVC else { return }
+        campusVC.showCoachMarkIfNeeded()
     }
 
     override func viewDidLoad() {

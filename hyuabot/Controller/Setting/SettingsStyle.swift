@@ -76,9 +76,6 @@ enum SettingsStyle {
         static let sunday = adaptive(light: 0xC62828, dark: 0xFF8A80)
         static let weekSaturday = adaptive(light: 0x1D5FB8, dark: 0x8AB4F8)
         static let cafeteriaGrabber = HYUColor.Sheet.grabber
-        static let subwaySoon = adaptive(light: 0xC2410C, dark: 0xFDBA74)
-        static let subwayLastFill = adaptive(light: 0xFEE2E2, dark: 0x3A1616)
-        static let subwayLastText = adaptive(light: 0xB91C1C, dark: 0xFCA5A5)
         static let subwayPast = adaptive(light: 0x8A93A1, dark: 0x6B7480)
         static let subwayCompactBar = UIColor { traits in
             traits.userInterfaceStyle == .dark
@@ -155,13 +152,6 @@ enum SettingsStyle {
         }
     }
 
-    enum Tile {
-        static let blue = UIColor(red: 0x0E / 255, green: 0x4A / 255, blue: 0x84 / 255, alpha: 1)
-        static let indigo = UIColor(red: 0x4F / 255, green: 0x46 / 255, blue: 0xE5 / 255, alpha: 1)
-        static let teal = UIColor(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255, alpha: 1)
-        static let slate = UIColor(red: 0x47 / 255, green: 0x55 / 255, blue: 0x69 / 255, alpha: 1)
-    }
-
     enum Metric {
         static let cardRadius: CGFloat = HYUMetrics.Radius.card
         static let cardInset: CGFloat = 16
@@ -212,6 +202,8 @@ enum SettingsStyle {
         paragraphStyle.maximumLineHeight = scaled
         paragraphStyle.alignment = alignment
         paragraphStyle.lineBreakMode = lineBreakMode
+        // Wrap Korean at word boundaries (a paragraph style otherwise overrides the label's own strategy).
+        paragraphStyle.lineBreakStrategy = .hangulWordPriority
         return NSAttributedString(
             string: text,
             attributes: [

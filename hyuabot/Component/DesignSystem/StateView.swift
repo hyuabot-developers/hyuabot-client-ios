@@ -35,6 +35,8 @@ final class MascotImageView: UIImageView {
 
     init(_ illustration: StateIllustration) {
         super.init(image: illustration.image)
+        // didSet does not run inside init; the image is already set above.
+        self.illustration = illustration
         contentMode = .scaleAspectFit
         isAccessibilityElement = false
         accessibilityIgnoresInvertColors = true

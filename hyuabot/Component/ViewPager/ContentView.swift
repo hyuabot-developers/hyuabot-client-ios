@@ -66,7 +66,23 @@ class ContentView: UIView {
             setNeedsLayout()
             return
         }
-        collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: animated)
+        // scrollToItem is a no-op on a paging collection view (UIKit, iOS 14+), so set the offset directly.
+        scrollToPageOffset(index, animated: animated)
+    }
+
+    /// Re-sizes the pages to the pager's current bounds. `layoutSubviews` only does this when the width changes, so a
+    /// screen whose pager gets shorter (e.g. a header above it that grows once data arrives) calls this; otherwise the
+    /// pages keep their old, taller size and slide up under the header.
+    func relayoutPages() {
+        collectionView.collectionViewLayout.invalidateLayout()
+        collectionView.layoutIfNeeded()
+        scrollToPageOffset(currentIndex, animated: false)
+    }
+
+    private func scrollToPageOffset(_ index: Int, animated: Bool) {
+        let width = collectionView.bounds.width
+        guard width > 0 else { return }
+        collectionView.setContentOffset(CGPoint(x: width * CGFloat(index), y: 0), animated: animated)
     }
 
     override func layoutSubviews() {
@@ -77,14 +93,15 @@ class ContentView: UIView {
             lastCollectionViewWidth = width
             collectionView.collectionViewLayout.invalidateLayout()
             if width > 0, pages.indices.contains(currentIndex) {
-                collectionView.scrollToItem(at: IndexPath(item: currentIndex, section: 0), at: .centeredHorizontally, animated: false)
+                collectionView.layoutIfNeeded()
+                scrollToPageOffset(currentIndex, animated: false)
             }
         }
 
         if let pendingIndex, width > 0 {
             self.pendingIndex = nil
             collectionView.layoutIfNeeded()
-            collectionView.scrollToItem(at: IndexPath(item: pendingIndex, section: 0), at: .centeredHorizontally, animated: false)
+            scrollToPageOffset(pendingIndex, animated: false)
         }
     }
 }

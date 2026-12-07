@@ -77,7 +77,7 @@ final class HYUSheetView: UIView {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
         )
         closeConfig.baseForegroundColor = SettingsStyle.Color.secondaryText
-        closeConfig.background.backgroundColor = SettingsStyle.Color.inset
+        closeConfig.background.backgroundColor = SettingsStyle.Color.segmentBackground
         closeConfig.background.cornerRadius = 15
         closeButton.configuration = closeConfig
         closeButton.isHidden = true
