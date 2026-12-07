@@ -34,6 +34,7 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
     private let panelHeaderView = CalendarPanelHeaderView()
     private let eventListCard = UIView()
     private let emptyStateView = CalendarEmptyStateView()
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .calendar)
     private let skeletonView = CalendarSkeletonListView()
     private var filterHeightConstraint: Constraint?
     private var filterTopConstraint: Constraint?
@@ -581,8 +582,9 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
 
     private func updateEventVersion() {
         isLoading.accept(true)
+        showLoadFailure(false)
         Task {
-            let response = try? await Network.shared.client.fetch(query: CalendarPageVersionQuery())
+            let response = try? await Network.shared.client.fetch(query: CalendarPageVersionQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let prev = UserDefaults.standard.string(forKey: "calendarVersion") ?? ""
                 let isEmpty = Database.shared.database.objects(Event.self).isEmpty
@@ -593,20 +595,32 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
                 }
             } else {
                 isLoading.accept(false)
+                showLoadFailure(true)
             }
         }
     }
 
     private func updateEvent() {
         Task {
-            let response = try? await Network.shared.client.fetch(query: CalendarPageQuery())
+            let response = try? await Network.shared.client.fetch(query: CalendarPageQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let events = await Event.transformTranslated(from: data.calendar.categories)
                 await Event.replaceAll(with: events)
                 UserDefaults.standard.set(data.calendar.version, forKey: "calendarVersion")
             }
             isLoading.accept(false)
+            showLoadFailure(response?.data == nil)
         }
+    }
+
+    /// Events are cached in the database, so a failure only shows the error state when nothing is stored yet.
+    private func showLoadFailure(_ failed: Bool) {
+        let hasData = !Database.shared.database.objects(Event.self).isEmpty
+        loadFailureOverlay.update(
+            visible: LoadFailurePolicy.showsError(requestFailed: failed, hasData: hasData),
+            in: view,
+            onRetry: { [weak self] in self?.updateEventVersion() }
+        )
     }
 
     // MARK: - Coach marks

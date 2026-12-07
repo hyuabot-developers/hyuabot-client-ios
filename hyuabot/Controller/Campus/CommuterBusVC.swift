@@ -128,6 +128,11 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        logScreenView(.commuterBus)
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         SettingsNavigationStyle.screenWillDisappear(self)
@@ -227,6 +232,7 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
         resetButton.accessibilityIdentifier = "commuter.reset_nearest"
         resetButton.accessibilityLabel = String(localized: "commuter.c.route_reset_nearest")
         resetButton.addAction(UIAction { [weak self] _ in
+            AnalyticsManager.logSelect(.commuterResetNearest)
             self?.selection = .auto
             self?.render()
         }, for: .touchUpInside)
@@ -254,10 +260,12 @@ final class CommuterBusVC: UIViewController, SettingsStyledScreen {
     private func bindActions() {
         segments.onSelect = { [weak self] index in
             guard let self, segmentNames.indices.contains(index) else { return }
+            AnalyticsManager.logSelect(.commuterSelectRoute, name: segmentNames[index])
             selection = CommuterSelection(routeName: segmentNames[index])
             render()
         }
         timeline.onExpand = { [weak self] in
+            AnalyticsManager.logSelect(.commuterExpandStops)
             self?.selection.expanded = true
             self?.render()
         }

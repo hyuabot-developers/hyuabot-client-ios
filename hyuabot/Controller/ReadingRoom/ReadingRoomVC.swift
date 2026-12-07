@@ -14,6 +14,7 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     let disposeBag = DisposeBag()
     private var subscription: Disposable?
     private let isLoading = BehaviorRelay<Bool>(value: false)
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .readingRoom)
     private var showsSkeleton = false
     private let refreshControl = UIRefreshControl()
     let roomSubject = BehaviorRelay<[ReadingRoomPageQuery.Data.ReadingRoom]>(value: [])
@@ -167,14 +168,26 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
                     self.isLoading.accept(false)
                 }
             }
-            let response = try? await Network.shared.client.fetch(query: ReadingRoomPageQuery())
-            if let data = response?.data {
-                await MainActor.run {
+            let response = try? await Network.shared.client.fetch(query: ReadingRoomPageQuery(), cachePolicy: .networkOnly)
+            await MainActor.run {
+                if let data = response?.data {
                     let filtered = data.readingRoom.filter { $0.campus == self.campusID }
                     self.roomSubject.accept(filtered)
                 }
+                // A failed poll keeps the rooms already shown; only a failed first load shows the error.
+                self.loadFailureOverlay.update(
+                    visible: LoadFailurePolicy.showsError(requestFailed: response?.data == nil, hasData: !self.roomSubject.value.isEmpty),
+                    in: self.view,
+                    onRetry: { [weak self] in self?.retryLoad() }
+                )
             }
         }
+    }
+
+    private func retryLoad() {
+        loadFailureOverlay.update(visible: false, in: view, onRetry: {})
+        isLoading.accept(true)
+        fetchReadingRoomData()
     }
 
     private func observeSubjects() {
@@ -249,6 +262,10 @@ extension ReadingRoomVC: UITableViewDelegate, UITableViewDataSource {
                     name
                 )
                 SettingsToastView.show(message: message, in: self.toastContainer, icon: .bell)
+            },
+            showFailureMessage: { [weak self] message in
+                guard let self else { return }
+                SettingsToastView.show(message: message, in: self.toastContainer, icon: .none)
             }
         )
         return cell

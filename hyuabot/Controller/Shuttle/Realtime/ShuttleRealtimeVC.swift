@@ -24,8 +24,6 @@ private struct ShuttleBusRouteOption {
 
 // swiftlint:disable:next type_body_length
 class ShuttleRealtimeVC: UIViewController {
-    private static let arrivalTimeFormatter = DateFormatter().then { $0.dateFormat = "HH:mm:ss" }
-
     private static let presenceStopIds = [
         "dormitory_o",
         "shuttlecock_o",
@@ -605,9 +603,7 @@ class ShuttleRealtimeVC: UIViewController {
 
     private func nextRouteStopIDs(for stopID: String) -> [String]? {
         guard let stop = ShuttleRealtimeData.shared.arrival.value.first(where: { $0.name == stopID }) else { return nil }
-        let timeFormatter = DateFormatter().then { $0.dateFormat = "HH:mm:ss" }
-        let now = timeFormatter.string(from: .now)
-        return stop.timetable.order.first(where: { $0.time > now })?.stops.map(\.stop)
+        return ShuttleDisplayLogic.upcoming(stop.timetable.order, now: ShuttleDisplayLogic.now, time: \.time).first?.stops.map(\.stop)
     }
 
     @objc
@@ -694,8 +690,10 @@ class ShuttleRealtimeVC: UIViewController {
         }).disposed(by: disposeBag)
         ShuttleRealtimeData.shared.arrival.subscribe(onNext: { [weak self] data in
             guard let self else { return }
-            let currentTime = Self.arrivalTimeFormatter.string(from: ShuttleDisplayLogic.now)
+            let now = ShuttleDisplayLogic.now
             let shared = ShuttleRealtimeData.shared
+            // On a halt day (holiday.type == "halt") no stop has service even if runs are returned.
+            let isHalted = shared.isHalted.value
             typealias Entry = ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
             typealias Order = ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order
             // Publish every stop from the shared response and omit destination departures that have already passed.
@@ -704,14 +702,18 @@ class ShuttleRealtimeVC: UIViewController {
                 order: BehaviorRelay<[Order]>,
                 destinations: [(String, BehaviorRelay<[Entry]>)]
             ) {
-                let stop = data.first(where: { $0.name == stopName })
-                // The query fetches the full day; hide departures before the current minute.
-                order.accept(stop?.timetable.order.filter { $0.time >= String(currentTime.prefix(5)) } ?? [])
+                func boardable(_ stops: [String]) -> Bool {
+                    ShuttleDisplayLogic.isBoardable(stopID: stopName, routeStops: stops)
+                }
+                let stop = isHalted ? nil : data.first(where: { $0.name == stopName })
+                // The query fetches the whole service day; hide departures that already left, comparing
+                // with the 04:00 rule so runs after midnight stay after 23:59.
+                let orders = stop?.timetable.order.filter { boardable($0.stops.map(\.stop)) } ?? []
+                order.accept(ShuttleDisplayLogic.upcoming(orders, now: now, includesCurrentMinute: true, time: \.time))
                 for (destination, subject) in destinations {
-                    subject.accept(
-                        stop?.timetable.destination.first(where: { $0.destination == destination })?.entries
-                            .filter { $0.time > currentTime } ?? []
-                    )
+                    let entries = stop?.timetable.destination.first(where: { $0.destination == destination })?.entries
+                        .filter { boardable($0.stops.map(\.stop)) } ?? []
+                    subject.accept(ShuttleDisplayLogic.upcoming(entries, now: now, time: \.time))
                 }
             }
             publish("dormitory_o", order: shared.shuttleDormitoryData, destinations: [
@@ -807,6 +809,7 @@ class ShuttleRealtimeVC: UIViewController {
                     language: noticeLanguage,
                     subwayLanguage: currentLanguage,
                     after: nil,
+                    date: .some(ShuttleDisplayLogic.timetableQueryDateString(ShuttleDisplayLogic.serviceDate(now: now))),
                     shuttleStops: Self.presenceStopIds.map {
                         ShuttleStopInput(name: $0, limit: ShuttleLimitInput(order: 1000, destination: 1000))
                     },
@@ -851,6 +854,7 @@ class ShuttleRealtimeVC: UIViewController {
                     dataDelegate.transferData.accept(data)
                     self.hasLoadedInitialNotices = true
                     dataDelegate.notices.accept(data.notices.flatMap(\.notices))
+                    dataDelegate.isHalted.accept(ShuttleDisplayLogic.isHalted(holidayType: data.shuttle.holiday?.type))
                     dataDelegate.arrival.accept(data.shuttle.stops)
                     dataDelegate.busAlternatives.accept(Self.buildBusAlternatives(data.alternativeBus))
                 }
@@ -1138,22 +1142,6 @@ class ShuttleRealtimeVC: UIViewController {
         }
     }
 
-    private func isAfterNow(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) -> Bool {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "HH:mm:ss"
-        let now = Date.now
-        let nowString = dateFormatter.string(from: now)
-        return nowString < item.time
-    }
-
-    private func isAfterNow(item: ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry) -> Bool {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "HH:mm:ss"
-        let now = Date.now
-        let nowString = dateFormatter.string(from: now)
-        return nowString < item.time
-    }
-
     private func checkUserDeviceLocationServiceAuthorization() {
         guard !hasCompletedInitialLocationSelection, !hasManualStopSelection else { return }
         let isAuthorized = locationManager.authorizationStatus == .authorizedWhenInUse ||
@@ -1173,12 +1161,9 @@ class ShuttleRealtimeVC: UIViewController {
 
     private func checkBirthdayDialog() {
         // Open Birthday Dialog on Dec 12
-        let now = Date.now
-        let dateTimeFormatter = DateFormatter().then {
-            $0.timeZone = TimeZone(identifier: "Asia/Seoul")
-            $0.dateFormat = "MM/dd"
-        }
-        if dateTimeFormatter.string(from: now) == "12/12" {
+        // Compare Gregorian components in Seoul; a formatter would follow the device calendar.
+        let today = BusDisplayLogic.serviceCalendar.dateComponents([.month, .day], from: .now)
+        if today.month == 12, today.day == 12 {
             guard let nc = navigationController as? ShuttleNC else { return }
             nc.openBirthdayDialog()
         }

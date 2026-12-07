@@ -89,3 +89,13 @@ final class InquiryChatModelTests: XCTestCase {
         InquiryMessageDTO(id: id, senderType: sender, body: body, readAt: readAt, createdAt: createdAt)
     }
 }
+
+extension InquiryChatModelTests {
+    func testFailedRefreshDoesNotWipeTheConversation() {
+        let existing = [InquiryMessageDTO(id: 1, senderType: "USER", body: "hi", readAt: nil, createdAt: "2026-11-11T09:00:00+09:00")]
+        XCTAssertFalse(InquiryChatModel.shouldReplace(current: existing, with: []))
+        XCTAssertTrue(InquiryChatModel.shouldReplace(current: [], with: []))
+        XCTAssertTrue(InquiryChatModel.shouldReplace(current: [], with: existing))
+        XCTAssertTrue(InquiryChatModel.shouldReplace(current: existing, with: existing))
+    }
+}

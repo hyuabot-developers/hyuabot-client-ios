@@ -14,6 +14,7 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     var selectedDepartment: String?
     var sections: [ContactSection] = []
     var isLoading = false
+    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .contact)
     var pendingItemCoachMark = false
     var loadsContactsOnLoad = true
     private var notificationToken: NotificationToken?
@@ -188,7 +189,7 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     func updateContactVersion() {
         setLoading(true, message: String(localized: "contact.loading.checking"))
         Task {
-            let response = try? await Network.shared.client.fetch(query: ContactPageVersionQuery())
+            let response = try? await Network.shared.client.fetch(query: ContactPageVersionQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let isEmpty = Database.shared.database.objects(Contact.self).isEmpty
                 if isEmpty || data.phonebook.version != UserDefaults.standard.string(forKey: "contactVersion") {
@@ -198,20 +199,35 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
                 }
             } else {
                 setLoading(false, message: "")
+                showLoadFailure(true)
             }
         }
+    }
+
+    /// Contacts are cached in the database, so a failure only shows the error state when nothing is stored yet.
+    private func showLoadFailure(_ failed: Bool) {
+        let hasData = !Database.shared.database.objects(Contact.self).isEmpty
+        loadFailureOverlay.update(
+            visible: LoadFailurePolicy.showsError(requestFailed: failed, hasData: hasData),
+            in: view,
+            onRetry: { [weak self] in
+                self?.showLoadFailure(false)
+                self?.updateContactVersion()
+            }
+        )
     }
 
     func updateContact(version: String) {
         setLoading(true, message: String(format: String(localized: "contact.loading.downloading.%@"), version))
         Task {
-            let response = try? await Network.shared.client.fetch(query: ContactPageQuery())
+            let response = try? await Network.shared.client.fetch(query: ContactPageQuery(), cachePolicy: .networkOnly)
             if let data = response?.data {
                 let contacts = await Contact.transformTranslated(from: data.phonebook.categories)
                 await Contact.replaceAll(with: contacts)
                 UserDefaults.standard.set(data.phonebook.version, forKey: "contactVersion")
             }
             setLoading(false, message: "")
+            showLoadFailure(response?.data == nil)
             applyFilter()
         }
     }

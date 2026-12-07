@@ -47,6 +47,7 @@ enum AnalyticsScreen: String, CaseIterable {
     case mapBuilding = "map_building"
     // Others
     case campus
+    case commuterBus = "commuter_bus"
     case readingRoom = "reading_room"
     case contact
     case calendar
@@ -143,6 +144,12 @@ enum AnalyticsItem: String, CaseIterable {
 
     /// Contact
     case contactSelectRow = "contact_select_row"
+
+    // Commuter bus
+    case commuterSelectRoute = "commuter_select_route"
+    case commuterResetNearest = "commuter_reset_nearest"
+    case commuterExpandStops = "commuter_expand_stops"
+    case commuterSelectMapApp = "commuter_select_map_app"
 
     /// Map
     case mapSelectSearchResult = "map_select_search_result"

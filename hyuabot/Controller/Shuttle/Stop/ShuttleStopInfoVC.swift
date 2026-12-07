@@ -173,9 +173,6 @@ class ShuttleStopInfoVC: UIViewController {
 
     private func fetchStopInfo() {
         let stopID = ShuttleDisplayLogic.stopKey(stop)
-        let dateFormatter = DateFormatter().then {
-            $0.dateFormat = "yyyy-MM-dd"
-        }
         render(.loading)
         Task {
             var stop: ShuttleStopDialogQuery.Data.Shuttle.Stop?
@@ -183,7 +180,7 @@ class ShuttleStopInfoVC: UIViewController {
             var failed = false
             for date in Self.sampleDates() {
                 let response = try? await Network.shared.client.fetch(query: ShuttleStopDialogQuery(
-                    date: dateFormatter.string(from: date),
+                    date: ShuttleDisplayLogic.timetableQueryDateString(date),
                     stopID: stopID
                 ))
                 guard let data = response?.data else {
@@ -204,7 +201,7 @@ class ShuttleStopInfoVC: UIViewController {
 
     /// The API only returns the schedule of the requested day, so sample one weekday and one weekend day.
     private static func sampleDates() -> [Foundation.Date] {
-        let calendar = Calendar.current
+        let calendar = BusDisplayLogic.serviceCalendar
         let today = Foundation.Date.now
         var weekday: Foundation.Date?
         var weekend: Foundation.Date?

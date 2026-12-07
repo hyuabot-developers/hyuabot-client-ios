@@ -95,7 +95,8 @@ struct ShuttleStopDirection: Hashable {
 final class ShuttleFavoriteStore {
     static let shared = ShuttleFavoriteStore()
     static let didChange = Notification.Name("ShuttleFavoriteStore.didChange")
-    static let storageKey = "shuttleFavorites"
+    /// The key main's favourites store used, so favourites saved there carry over.
+    static let storageKey = "shuttle.favorites"
 
     private let defaults: UserDefaults
 

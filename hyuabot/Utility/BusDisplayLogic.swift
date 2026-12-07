@@ -294,16 +294,25 @@ enum BusDisplayLogic {
         return merged ? [.weekdays, .weekends] : [.weekdays, .saturday, .sunday]
     }
 
-    static func today(date: Foundation.Date, tabs: [BusTimetableDay], calendar: Calendar = serviceCalendar) -> BusTimetableDay {
+    /// The tab for the current service day. Times before 04:00 belong to the previous day,
+    /// and public holidays (`yyyy-MM-dd` in Seoul) open the Sunday timetable.
+    static func today(
+        date: Foundation.Date,
+        tabs: [BusTimetableDay],
+        holidays: Set<String> = [],
+        calendar: Calendar = serviceCalendar
+    ) -> BusTimetableDay {
         let serviceDate = calendar.component(.hour, from: date) < 4
             ? (calendar.date(byAdding: .day, value: -1, to: date) ?? date) : date
-        switch calendar.component(.weekday, from: serviceDate) {
-        case 7: return tabs.contains(.weekends) ? .weekends : .saturday
-        case 1: return tabs.contains(.weekends) ? .weekends : .sunday
-        default: return .weekdays
+        switch BusRecentDates.dayType(of: serviceDate, holidays: holidays, calendar: calendar) {
+        case .saturday: return tabs.contains(.weekends) ? .weekends : .saturday
+        case .sunday: return tabs.contains(.weekends) ? .weekends : .sunday
+        case .weekdays: return .weekdays
         }
     }
 
+    /// The day's departures in service-day order. Runs after midnight are dropped (Android BusDisplayLogic.entries),
+    /// so the first and last flags refer to the 04:00-23:59 timetable.
     static func entries(items: [BusTimetableItem], day: BusTimetableDay, routeFilter: String?, calendar: Calendar = serviceCalendar) -> [BusTimetableEntry] {
         let source: String
         switch day {
@@ -314,7 +323,7 @@ enum BusDisplayLogic {
         let selected = items.filter { $0.weekdays == source && (routeFilter == nil || $0.route == routeFilter) }
         let departures: [(route: String, minutes: Int)] = selected.map { item in
             (route: item.route, minutes: serviceMinutes(of: item.time, calendar: calendar))
-        }
+        }.filter { $0.minutes < 1440 }
         let sorted = departures.sorted { lhs, rhs in
             lhs.minutes == rhs.minutes ? lhs.route < rhs.route : lhs.minutes < rhs.minutes
         }

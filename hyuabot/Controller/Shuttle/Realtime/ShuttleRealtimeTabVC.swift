@@ -1352,7 +1352,8 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         if showsInitialSkeleton { return .loading }
         if ShuttleRealtimeData.shared.showArrivalByTime.value {
             guard let item = timetableDelegate.timetableData?.first,
-                  let departure = item.time.toLocalTimeOrNil() else { return .cells([]) }
+                  let departure = ShuttleDisplayLogic.departureDate(time: item.time, now: ShuttleDisplayLogic.now)
+            else { return .cells([]) }
             return .cells([ShuttleHeroCell(
                 label: String(localized: "shuttle.c.hero_next"),
                 direction: "",
@@ -1362,7 +1363,9 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         }
         let selected = ShuttleHeroLogic.selectCells(directions: sectionRefs.indices.map { destinationEntries(section: $0) })
         let cells: [ShuttleHeroCell] = selected.compactMap { section, item in
-            guard let ref = sectionRef(section), let departure = item.time.toLocalTimeOrNil() else { return nil }
+            guard let ref = sectionRef(section),
+                  let departure = ShuttleDisplayLogic.departureDate(time: item.time, now: ShuttleDisplayLogic.now)
+            else { return nil }
             let title = String(localized: ref.titleKey)
             return ShuttleHeroCell(
                 label: ShuttleHeroLogic.label(
