@@ -156,10 +156,10 @@ final class ScreenshotCaptureUITests: XCTestCase {
 
     private func timetableButtonLabel(for language: String) -> String {
         switch language {
-        case "en": "Show Entire Timetable"
-        case "zh-Hans": "查看完整时刻表"
-        case "ja": "全時刻表を表示"
-        default: "전체 시간표 보기"
+        case "en": "Full timetable"
+        case "zh-Hans": "完整时刻表"
+        case "ja": "全時刻表"
+        default: "전체 시간표"
         }
     }
 
@@ -170,7 +170,9 @@ final class ScreenshotCaptureUITests: XCTestCase {
     }
 
     private func saveScreenshot(name: String, to dir: String) {
-        let screenshot = XCUIScreen.main.screenshot()
+        // Foldable simulators (iPhone Duo) expose several displays; capture the largest active one.
+        let screen = XCUIScreen.screens.max { $0.screenshot().image.size.width < $1.screenshot().image.size.width } ?? XCUIScreen.main
+        let screenshot = screen.screenshot()
         let data = screenshot.pngRepresentation
         let path = (dir as NSString).appendingPathComponent("\(name).png")
         let success = FileManager.default.createFile(atPath: path, contents: data)
