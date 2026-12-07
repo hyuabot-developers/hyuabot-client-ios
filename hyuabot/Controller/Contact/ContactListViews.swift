@@ -209,33 +209,6 @@ final class ContactLoadingView: UIView {
     }
 }
 
-final class ContactSummaryView: UIView {
-    private let label = UILabel()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        label.font = SettingsStyle.font(12)
-        label.textColor = SettingsStyle.Color.commuterFaint
-        label.numberOfLines = 0
-        label.adjustsFontForContentSizeCategory = true
-        addSubview(label)
-        label.snp.makeConstraints { make in
-            make.top.equalToSuperview()
-            make.bottom.equalToSuperview()
-            make.leading.trailing.equalToSuperview().inset(24)
-        }
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func setText(_ text: String) {
-        label.text = text
-    }
-}
-
 final class ContactListFooterView: UIView {
     private let label = UILabel()
 
@@ -251,22 +224,11 @@ final class ContactListFooterView: UIView {
             make.bottom.equalToSuperview().inset(40)
             make.leading.trailing.equalToSuperview().inset(24)
         }
-        setVersion(nil)
+        label.attributedText = footerText(String(localized: "contact.footer.hint"))
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    func setVersion(_ version: String?) {
-        let hint = String(localized: "contact.footer.hint")
-        if let version, !version.isEmpty {
-            let updated = String(format: String(localized: "contact.footer.updated.%@"), version)
-            label.text = "\(updated)\n\(hint)"
-        } else {
-            label.text = hint
-        }
-        label.attributedText = footerText(label.text ?? "")
     }
 
     private func footerText(_ text: String) -> NSAttributedString {

@@ -90,7 +90,9 @@ extension ReadingRoomVC {
         presentCoachMarks(pageId: "readingroom", items: [
             CoachMarkItem(
                 id: "readingroom.list",
-                targetView: statusRow,
+                targetViewProvider: { [weak self] in
+                    self?.readingRoomView.cellForRow(at: IndexPath(row: 0, section: 0))
+                },
                 title: String(localized: "coach.readingroom.list.title"),
                 message: String(localized: "coach.readingroom.list.message")
             ),

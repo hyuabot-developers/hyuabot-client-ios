@@ -46,7 +46,7 @@ final class CafeteriaMenuCardView: UIView {
         timeLabel.textColor = SettingsStyle.Color.secondaryText
         timeLabel.numberOfLines = 1
         infoButton.setImage(
-            UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)),
+            UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)),
             for: .normal
         )
         infoButton.tintColor = SettingsStyle.Color.commuterFaint

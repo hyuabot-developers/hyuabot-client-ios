@@ -194,28 +194,3 @@ final class CalendarSkeletonListView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 }
-
-final class CalendarHintLabel: UILabel {
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        numberOfLines = 1
-        lineBreakMode = .byTruncatingTail
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.minimumLineHeight = 17
-        paragraphStyle.maximumLineHeight = 17
-        paragraphStyle.lineBreakMode = .byTruncatingTail
-        attributedText = NSAttributedString(
-            string: String(localized: "calendar.swipe.hint"),
-            attributes: [
-                .font: SettingsStyle.font(12),
-                .foregroundColor: SettingsStyle.Color.commuterFaint,
-                .paragraphStyle: paragraphStyle
-            ]
-        )
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}

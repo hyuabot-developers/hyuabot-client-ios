@@ -24,6 +24,19 @@ final class CalendarComponentTests: XCTestCase {
         XCTAssertEqual(blue, 0xFF / 255, accuracy: 0.01)
     }
 
+    // The month nav hangs 12pt outside the grid card; taps on that outer strip must still reach the buttons.
+    func testCalendarCardAcceptsTouchesOnOutsetMonthNav() {
+        let card = CalendarCardHitView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        let nav = UIView(frame: CGRect(x: -12, y: 0, width: 324, height: 48))
+        card.addSubview(nav)
+        XCTAssertFalse(card.point(inside: CGPoint(x: -6, y: 20), with: nil))
+        card.outsetHitView = nav
+        XCTAssertTrue(card.point(inside: CGPoint(x: -6, y: 20), with: nil))
+        XCTAssertTrue(card.point(inside: CGPoint(x: 306, y: 20), with: nil))
+        XCTAssertFalse(card.point(inside: CGPoint(x: -6, y: 100), with: nil))
+        XCTAssertTrue(card.hitTest(CGPoint(x: -6, y: 20), with: nil) === nav)
+    }
+
     func testCalendarEventBarColorsUseCategoryColorsUnlessDimmed() {
         let light = UITraitCollection(userInterfaceStyle: .light)
         let standard = SettingsStyle.Color.calendarEventBarColors(categoryID: 2, dimmed: false)
@@ -82,9 +95,6 @@ final class CalendarComponentTests: XCTestCase {
         header.configure(title: "x", count: 2, showsClear: true)
         XCTAssertFalse(header.clearButton.isHidden)
 
-        let hint = CalendarHintLabel()
-        XCTAssertEqual(hint.numberOfLines, 1)
-
         let cell = CalendarGridCell(frame: .zero)
         cell.configure(CalendarDayConfiguration(
             day: 24, weekdayIndex: 2, isCurrentMonth: true, isToday: false,
@@ -92,7 +102,8 @@ final class CalendarComponentTests: XCTestCase {
         ))
         XCTAssertEqual(cell.accessibilityLabel, "x")
         XCTAssertTrue(cell.accessibilityTraits.contains(.selected))
-        XCTAssertEqual(CalendarGridCell.rowHeight, 71)
+        XCTAssertEqual(CalendarGridCell.weekHeight(rows: 1), 58)
+        XCTAssertEqual(CalendarGridCell.weekHeight(rows: 3), 92)
     }
 
     func testCalendarLocalizationKeysResolveAndFormatCounts() {
@@ -100,7 +111,7 @@ final class CalendarComponentTests: XCTestCase {
                     "calendar.next_month.accessibility", "calendar.filter.accessibility", "calendar.clear_selection",
                     "calendar.count", "calendar.loading", "calendar.empty.selected.title",
                     "calendar.empty.selected.caption", "calendar.empty.upcoming.caption",
-                    "calendar.empty.hidden.caption", "calendar.swipe.hint", "calendar.day.events_count",
+                    "calendar.empty.hidden.caption", "calendar.day.events_count",
                     "calendar.day.no_events"]
         for key in keys {
             XCTAssertNotEqual(String(localized: String.LocalizationValue(key)), key, "Missing localization: \(key)")

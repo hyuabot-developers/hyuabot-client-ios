@@ -6,23 +6,6 @@
 import SnapKit
 import UIKit
 
-final class ContactCampusPillView: HYUHeaderButton {
-    init() {
-        super.init(style: .capsule, symbolName: "graduationcap", title: nil)
-        accessibilityIdentifier = "contact.campus_pill"
-    }
-
-    func setCampusName(_ name: String) {
-        setTitle(name)
-        accessibilityLabel = String(format: String(localized: "contact.campus.accessibility.%@"), name)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
 final class ContactSearchFieldView: UIView, UITextFieldDelegate {
     let textField = UITextField()
     var onTextChange: ((String) -> Void)?

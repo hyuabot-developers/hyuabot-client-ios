@@ -20,34 +20,24 @@ final class CalendarEventOverlayView: UIView {
     func render(weeks: [CalendarWeekLayout], titlesByID: [Int: String], width: CGFloat) {
         subviews.forEach { $0.removeFromSuperview() }
         let columnWidth = width / 7
-        for (row, week) in weeks.enumerated() {
+        var weekTop: CGFloat = 0
+        for week in weeks {
             for segment in week.bars {
-                let bar = makeBar(segment, title: titlesByID[segment.spanID] ?? "", columnWidth: columnWidth, row: row)
+                let bar = makeBar(segment, title: titlesByID[segment.spanID] ?? "", columnWidth: columnWidth, weekTop: weekTop)
                 addSubview(bar)
             }
-            for (column, count) in week.overflow {
-                let label = UILabel(frame: CGRect(
-                    x: CGFloat(column) * columnWidth, y: CGFloat(row) * CalendarGridCell.rowHeight + 50,
-                    width: columnWidth, height: 15
-                ))
-                label.text = "+\(count)"
-                label.font = SettingsStyle.monospacedDigitFont(10, bold: true)
-                label.textColor = SettingsStyle.Color.secondaryText
-                label.textAlignment = .center
-                label.isAccessibilityElement = false
-                addSubview(label)
-            }
+            weekTop += CalendarGridCell.weekHeight(rows: week.rows)
         }
     }
 
-    private func makeBar(_ segment: CalendarBarSegment, title: String, columnWidth: CGFloat, row: Int) -> UIView {
+    private func makeBar(_ segment: CalendarBarSegment, title: String, columnWidth: CGFloat, weekTop: CGFloat) -> UIView {
         let colors = SettingsStyle.Color.calendarEventBarColors(categoryID: segment.categoryID, dimmed: segment.dimmed)
         let left: CGFloat = segment.roundLeft ? 2 : 0
         let right: CGFloat = segment.roundRight ? 2 : 0
         let width = CGFloat(segment.endCol - segment.startCol + 1) * columnWidth - left - right
         let bar = UIView(frame: CGRect(
             x: CGFloat(segment.startCol) * columnWidth + left,
-            y: CGFloat(row) * CalendarGridCell.rowHeight + 33 + CGFloat(segment.slot) * 17,
+            y: weekTop + CalendarGridCell.barTop + CGFloat(segment.slot) * CalendarGridCell.barStep,
             width: width, height: 15
         ))
         bar.backgroundColor = colors.fill

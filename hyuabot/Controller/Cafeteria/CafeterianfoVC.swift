@@ -15,6 +15,8 @@ class CafeteriaInfoVC: UIViewController {
         static let horizontalInset: CGFloat = 20
         static let mapHeight: CGFloat = 148
         static let actionHeight: CGFloat = 48
+        /// CafeteriaInfoSheet.kt HoursGroup row: heightIn(min = 48.dp), 16 horizontal padding.
+        static let hourRowHeight: CGFloat = 48
     }
 
     private let cafeteriaID: Int
@@ -409,7 +411,7 @@ extension CafeteriaInfoVC {
                 make.top.equalToSuperview()
             }
             make.width.greaterThanOrEqualTo(40)
-            make.height.equalTo(36)
+            make.height.equalTo(Layout.hourRowHeight)
             if label === dinnerTimeLabel {
                 make.bottom.equalToSuperview()
             }

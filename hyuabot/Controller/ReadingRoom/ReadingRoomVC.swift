@@ -17,25 +17,18 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     private var showsSkeleton = false
     private let refreshControl = UIRefreshControl()
     let roomSubject = BehaviorRelay<[ReadingRoomPageQuery.Data.ReadingRoom]>(value: [])
-    let campusPill = ContactCampusPillView()
-    let statusRow = ReadingRoomStatusRowView()
     let alarmCard = ReadingRoomAlarmCardView()
     let footerView = ReadingRoomListFooterView()
     private let headerView = UIView()
     private var headerLeadingConstraint: Constraint?
     private var headerTrailingConstraint: Constraint?
     var isRefreshing = false
-    var lastUpdatedAt: Foundation.Date?
     var toastContainer: UIView {
         navigationController?.view ?? view
     }
 
     var campusID: Int {
         UserDefaults.standard.integer(forKey: "campusID") == 0 ? 2 : UserDefaults.standard.integer(forKey: "campusID")
-    }
-
-    var campusName: String {
-        String(localized: campusID == 1 ? "campus.seoul" : "campus.erica")
     }
 
     lazy var readingRoomView = UITableView().then {
@@ -54,26 +47,13 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
         showCoachMarksIfNeeded()
     }
 
-    @objc
-    private func openSettings() {
-        navigationController?.pushViewController(SettingVC(), animated: true)
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = SettingsStyle.Color.background
         SettingsNavigationStyle.apply(to: self, largeTitle: true)
         navigationItem.title = String(localized: "tabbar.readingroom")
-        campusPill.accessibilityIdentifier = "reading_room.campus_pill"
-        let pillItem = UIBarButtonItem(customView: campusPill)
-        if #available(iOS 26.0, *) {
-            pillItem.hidesSharedBackground = true
-        }
-        navigationItem.rightBarButtonItem = pillItem
-        campusPill.addTarget(self, action: #selector(openSettings), for: .touchUpInside)
         setupUI()
         observeSubjects()
-        statusRow.onRefresh = { [weak self] in self?.manualRefresh() }
         alarmCard.onSchedule = { [weak self] hours in self?.scheduleLocalAlarm(hours: hours) }
         alarmCard.onCancel = { [weak self] in self?.cancelLocalAlarm() }
     }
@@ -82,7 +62,6 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: false)
         SettingsNavigationStyle.screenWillAppear(self)
-        campusPill.setCampusName(campusName)
         startPolling()
         restoreAlarmUI()
         // Detect if the app is in the background
@@ -122,21 +101,8 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     @objc
     private func refreshTableView(_ sender: UIRefreshControl) {
         isRefreshing = true
-        updateStatusRow()
         AnalyticsManager.logSelect(.readingRoomRefresh)
         fetchReadingRoomData()
-    }
-
-    func manualRefresh() {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        updateStatusRow()
-        AnalyticsManager.logSelect(.readingRoomRefresh)
-        fetchReadingRoomData()
-    }
-
-    func updateStatusRow() {
-        statusRow.setStatus(updatedAt: lastUpdatedAt, isBusy: showsSkeleton || isRefreshing)
     }
 
     override func viewDidLayoutSubviews() {
@@ -153,12 +119,12 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
         readingRoomView.separatorStyle = .none
         readingRoomView.sectionHeaderTopPadding = 0
         readingRoomView.rowHeight = UITableView.automaticDimension
-        readingRoomView.estimatedRowHeight = 96
+        readingRoomView.estimatedRowHeight = 72
         readingRoomView.contentInset.bottom = 32
         readingRoomView.showsVerticalScrollIndicator = false
         setContentScrollView(readingRoomView, for: .top)
 
-        let stack = UIStackView(arrangedSubviews: [statusRow, alarmCard])
+        let stack = UIStackView(arrangedSubviews: [alarmCard])
         stack.axis = .vertical
         stack.spacing = HYUMetrics.Layout.cardGap
         headerView.addSubview(stack)
@@ -199,14 +165,12 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
                     self.refreshControl.endRefreshing()
                     self.isRefreshing = false
                     self.isLoading.accept(false)
-                    self.updateStatusRow()
                 }
             }
             let response = try? await Network.shared.client.fetch(query: ReadingRoomPageQuery())
             if let data = response?.data {
                 await MainActor.run {
                     let filtered = data.readingRoom.filter { $0.campus == self.campusID }
-                    self.lastUpdatedAt = filtered.compactMap { $0.updatedAt.toZonedDateTimeOrNil() }.max() ?? Foundation.Date()
                     self.roomSubject.accept(filtered)
                 }
             }
@@ -221,7 +185,6 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
             if ProcessInfo.processInfo.arguments.contains("-UIDebugForceLoading") { isLoading = true }
             #endif
             self.showsSkeleton = isLoading
-            self.updateStatusRow()
             self.readingRoomView.reloadDataPreservingScrollPosition()
             self.footerView.isHidden = isLoading || self.roomSubject.value.isEmpty
         }).disposed(by: disposeBag)

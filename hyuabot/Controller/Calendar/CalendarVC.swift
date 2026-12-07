@@ -30,18 +30,14 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
     private var weekLayouts: [CalendarWeekLayout] = []
     private var hiddenCategoryIDs = Set<Int>()
     private let categoryFilterView = CalendarCategoryFilterView()
-    private let calendarCardView = UIView()
+    private let calendarCardView = CalendarCardHitView()
     private let panelHeaderView = CalendarPanelHeaderView()
     private let eventListCard = UIView()
     private let emptyStateView = CalendarEmptyStateView()
     private let skeletonView = CalendarSkeletonListView()
-    private let hintLabel = CalendarHintLabel()
-    private let monthEmptyView = UIView()
-    private let monthEmptyLabel = UILabel()
     private var filterHeightConstraint: Constraint?
-    private var cardTopConstraint: Constraint?
-    private var emptyHeightConstraint: Constraint?
-    private var emptyTopConstraint: Constraint?
+    private var filterTopConstraint: Constraint?
+    private var panelBottomConstraint: Constraint?
     private var overlayHeightConstraint: Constraint?
     private static var seoulCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -195,22 +191,29 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
 
     // MARK: - Layout
 
+    /// One section per week; each week is as tall as the bars it shows (Android: 38 + rows × 17 + 3).
     private func makeCompositionalLayout() -> UICollectionViewLayout {
-        let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(
-            widthDimension: .fractionalWidth(1.0 / 7.0),
-            heightDimension: .fractionalHeight(1.0)
-        ))
-        let group = NSCollectionLayoutGroup.horizontal(
-            layoutSize: NSCollectionLayoutSize(
-                widthDimension: .fractionalWidth(1.0),
-                heightDimension: .absolute(CalendarGridCell.rowHeight)
-            ),
-            repeatingSubitem: item, count: 7
-        )
-        group.interItemSpacing = .fixed(0)
-        let section = NSCollectionLayoutSection(group: group)
-        section.interGroupSpacing = 0
-        return UICollectionViewCompositionalLayout(section: section)
+        UICollectionViewCompositionalLayout { [weak self] sectionIndex, _ in
+            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0 / 7.0),
+                heightDimension: .fractionalHeight(1.0)
+            ))
+            let group = NSCollectionLayoutGroup.horizontal(
+                layoutSize: NSCollectionLayoutSize(
+                    widthDimension: .fractionalWidth(1.0),
+                    heightDimension: .absolute(self?.weekHeight(at: sectionIndex) ?? CalendarGridCell.weekHeight(rows: 1))
+                ),
+                repeatingSubitem: item, count: 7
+            )
+            group.interItemSpacing = .fixed(0)
+            let section = NSCollectionLayoutSection(group: group)
+            section.interGroupSpacing = 0
+            return section
+        }
+    }
+
+    private func weekHeight(at index: Int) -> CGFloat {
+        CalendarGridCell.weekHeight(rows: weekLayouts.indices.contains(index) ? weekLayouts[index].rows : 1)
     }
 
     // MARK: - Setup
@@ -225,7 +228,7 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
         scrollView.backgroundColor = .clear
         view.addSubview(scrollView)
         scrollView.addSubview(scrollContent)
-        [categoryFilterView, calendarCardView, panelHeaderView, eventListCard, emptyStateView, skeletonView, hintLabel]
+        [calendarCardView, categoryFilterView, panelHeaderView, eventListCard, emptyStateView, skeletonView]
             .forEach { scrollContent.addSubview($0) }
         scrollView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
@@ -236,17 +239,16 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
             make.edges.equalTo(scrollView.contentLayoutGuide)
             make.width.equalTo(scrollView.frameLayoutGuide)
         }
-        categoryFilterView.snp.makeConstraints { make in
-            make.top.equalToSuperview().offset(8)
-            make.leading.trailing.equalToSuperview()
-            filterHeightConstraint = make.height.equalTo(44).constraint
-        }
-        calendarCardView.backgroundColor = SettingsStyle.Color.card
-        calendarCardView.layer.cornerRadius = HYUMetrics.Radius.card
-        calendarCardView.layer.cornerCurve = .continuous
+        // Android draws the month grid straight on the page, with the category chips below it.
+        calendarCardView.backgroundColor = .clear
         calendarCardView.snp.makeConstraints { make in
-            cardTopConstraint = make.top.equalTo(categoryFilterView.snp.bottom).offset(8).constraint
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.top.equalToSuperview().offset(8)
+            make.leading.trailing.equalToSuperview().inset(20)
+        }
+        categoryFilterView.snp.makeConstraints { make in
+            filterTopConstraint = make.top.equalTo(calendarCardView.snp.bottom).offset(0).constraint
+            make.leading.trailing.equalToSuperview()
+            filterHeightConstraint = make.height.equalTo(0).constraint
         }
         setupCard()
         setupPanel()
@@ -270,8 +272,7 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
             let label = UILabel()
             label.text = day
             label.font = SettingsStyle.font(12, bold: true)
-            label.textColor = index == 0 ? SettingsStyle.Color.danger
-                : (index == 6 ? SettingsStyle.Color.saturday : SettingsStyle.Color.secondaryText)
+            label.textColor = SettingsStyle.Color.secondaryText
             label.textAlignment = .center
             weekdayHeaderView.addArrangedSubview(label)
         }
@@ -279,12 +280,15 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
 
     private func setupCard() {
         setupWeekdays()
-        [monthNavView, weekdayHeaderView, calendarCollectionView, eventOverlayView, monthEmptyView]
+        [monthNavView, weekdayHeaderView, calendarCollectionView, eventOverlayView]
             .forEach { calendarCardView.addSubview($0) }
         [prevButton, monthLabel, nextButton].forEach { monthNavView.addSubview($0) }
+        // The nav hangs 12pt outside the card so the chevrons line up with the grid edges; the card accepts
+        // touches over the nav's whole frame so the outer part of each 44pt button stays tappable.
+        calendarCardView.outsetHitView = monthNavView
         monthNavView.snp.makeConstraints { make in
             make.top.equalToSuperview()
-            make.leading.trailing.equalToSuperview().inset(8)
+            make.leading.trailing.equalToSuperview().inset(-12)
             make.height.equalTo(48)
         }
         prevButton.snp.makeConstraints { make in
@@ -298,48 +302,22 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
         monthLabel.snp.makeConstraints { $0.center.equalToSuperview() }
         weekdayHeaderView.snp.makeConstraints { make in
             make.top.equalTo(monthNavView.snp.bottom)
-            make.leading.trailing.equalToSuperview().inset(8)
+            make.leading.trailing.equalToSuperview()
             make.height.equalTo(24)
         }
         calendarCollectionView.snp.makeConstraints { make in
             make.top.equalTo(weekdayHeaderView.snp.bottom)
-            make.leading.trailing.equalToSuperview().inset(8)
+            make.leading.trailing.bottom.equalToSuperview()
             calendarHeightConstraint = make.height.equalTo(0).constraint
         }
         eventOverlayView.snp.makeConstraints { make in
             make.top.leading.trailing.equalTo(calendarCollectionView)
             overlayHeightConstraint = make.height.equalTo(0).constraint
         }
-        setupMonthEmptyView()
-    }
-
-    private func setupMonthEmptyView() {
-        monthEmptyView.backgroundColor = SettingsStyle.Color.segmentBackground
-        monthEmptyView.layer.cornerRadius = 10
-        monthEmptyView.clipsToBounds = true
-        monthEmptyView.addSubview(monthEmptyLabel)
-        monthEmptyLabel.text = String(localized: "calendar.no.events")
-        monthEmptyLabel.font = SettingsStyle.font(13)
-        monthEmptyLabel.textColor = SettingsStyle.Color.secondaryText
-        monthEmptyLabel.textAlignment = .center
-        monthEmptyLabel.numberOfLines = 0
-        monthEmptyLabel.snp.makeConstraints { make in
-            make.leading.trailing.equalToSuperview().inset(8)
-            make.centerY.equalToSuperview()
-        }
-        monthEmptyView.snp.makeConstraints { make in
-            emptyTopConstraint = make.top.equalTo(calendarCollectionView.snp.bottom).offset(4).constraint
-            make.leading.trailing.equalToSuperview().inset(8)
-            make.bottom.equalToSuperview().inset(8)
-            emptyHeightConstraint = make.height.equalTo(monthEmptyLabel.snp.height).offset(16).constraint
-        }
     }
 
     private func setupPanel() {
-        eventListCard.backgroundColor = SettingsStyle.Color.card
-        eventListCard.layer.cornerRadius = HYUMetrics.Radius.card
-        eventListCard.layer.cornerCurve = .continuous
-        eventListCard.clipsToBounds = true
+        eventListCard.backgroundColor = .clear
         eventListCard.addSubview(selectedEventView)
         selectedEventView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
@@ -347,28 +325,24 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
         }
         [panelHeaderView, eventListCard, emptyStateView, skeletonView].forEach { $0.isHidden = true }
         panelHeaderView.snp.makeConstraints { make in
-            make.top.equalTo(calendarCardView.snp.bottom).offset(12)
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.top.equalTo(categoryFilterView.snp.bottom).offset(12)
+            make.leading.trailing.equalToSuperview().inset(20)
         }
+        // Rows sit on the page: the cell's own 16pt inset lines the stripe up with the 20pt gutter.
         [eventListCard, emptyStateView, skeletonView].forEach { item in
             item.snp.makeConstraints { make in
                 make.top.equalTo(panelHeaderView.snp.bottom).offset(6)
-                make.leading.trailing.equalToSuperview().inset(16)
+                make.leading.trailing.equalToSuperview().inset(item === eventListCard ? 4 : 20)
             }
-        }
-        hintLabel.snp.makeConstraints { make in
-            make.top.equalTo(eventListCard.snp.bottom).offset(HYUMetrics.Layout.contentToFootnote)
-            make.leading.trailing.equalToSuperview().inset(24)
-            make.bottom.equalToSuperview().inset(12)
         }
         updatePanelLayout(visibleView: emptyStateView)
     }
 
+    /// The visible panel body (list, empty state or skeleton) closes the scroll content.
     private func updatePanelLayout(visibleView: UIView) {
-        hintLabel.snp.remakeConstraints { make in
-            make.top.equalTo(visibleView.snp.bottom).offset(HYUMetrics.Layout.contentToFootnote)
-            make.leading.trailing.equalToSuperview().inset(24)
-            make.bottom.equalToSuperview().inset(12)
+        panelBottomConstraint?.deactivate()
+        visibleView.snp.makeConstraints { make in
+            panelBottomConstraint = make.bottom.equalToSuperview().inset(24).constraint
         }
     }
 
@@ -377,10 +351,6 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
     private func updateCalendarDates() {
         calendarDates = makeCalendarDates(for: currentMonth)
         monthLabel.text = monthLabelFormatter.string(from: currentMonth)
-        let rows = max(1, calendarDates.count / 7)
-        let totalH = CGFloat(rows) * CalendarGridCell.rowHeight
-        calendarHeightConstraint?.update(offset: totalH)
-        overlayHeightConstraint?.update(offset: totalH)
         computeLayout()
         calendarCollectionView.reloadData()
         renderEventBars()
@@ -427,9 +397,11 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
     private func updateCategories() {
         let items = CalendarLayoutLogic.categoryItems(events.map { ($0.categoryID, $0.categoryName) })
         categoryFilterView.configure(items: items, hidden: hiddenCategoryIDs)
-        categoryFilterView.isHidden = items.isEmpty
-        filterHeightConstraint?.update(offset: items.isEmpty ? 0 : 44)
-        cardTopConstraint?.update(offset: items.isEmpty ? 0 : 8)
+        // Android only offers the category chips when there is more than one category to pick from.
+        let shows = items.count >= 2
+        categoryFilterView.isHidden = !shows
+        filterHeightConstraint?.update(offset: shows ? 44 : 0)
+        filterTopConstraint?.update(offset: shows ? 8 : 0)
     }
 
     private func computeLayout() {
@@ -439,22 +411,10 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
         weekLayouts = stride(from: 0, to: days.count, by: 7).map { start in
             CalendarLayoutLogic.weekLayout(weekDays: Array(days[start..<start + 7]), monthKey: monthKey, spans: spans)
         }
-        let empty = !CalendarLayoutLogic.monthHasEvents(monthKey: monthKey, spans: spans)
-        applyMonthEmptyVisibility(empty: empty, loading: isLoading.value)
-    }
-
-    private func applyMonthEmptyVisibility(empty: Bool, loading: Bool) {
-        let visible = empty && !loading
-        monthEmptyView.isHidden = !visible
-        emptyTopConstraint?.update(offset: visible ? 4 : 0)
-        emptyHeightConstraint?.deactivate()
-        monthEmptyView.snp.makeConstraints { make in
-            if visible {
-                emptyHeightConstraint = make.height.equalTo(monthEmptyLabel.snp.height).offset(16).constraint
-            } else {
-                emptyHeightConstraint = make.height.equalTo(0).constraint
-            }
-        }
+        let totalHeight = weekLayouts.indices.reduce(CGFloat(0)) { $0 + weekHeight(at: $1) }
+        calendarHeightConstraint?.update(offset: totalHeight)
+        overlayHeightConstraint?.update(offset: totalHeight)
+        calendarCollectionView.collectionViewLayout.invalidateLayout()
     }
 
     private func renderEventBars() {
@@ -583,7 +543,6 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
         isLoading.subscribe(onNext: { [weak self] loading in
             guard let self else { return }
             if loading {
-                applyMonthEmptyVisibility(empty: false, loading: true)
                 panelHeaderView.configure(title: String(localized: "calendar.loading"), count: nil, showsClear: false)
                 panelHeaderView.isHidden = false
                 skeletonView.isHidden = false
@@ -594,10 +553,6 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
             } else {
                 skeletonView.stopPulse()
                 skeletonView.isHidden = true
-                let monthHasEvents = CalendarLayoutLogic.monthHasEvents(
-                    monthKey: String(dateFormatter.string(from: currentMonth).prefix(7)), spans: visibleSpans
-                )
-                applyMonthEmptyVisibility(empty: !monthHasEvents, loading: false)
                 updateSelectedDatePanel()
             }
         }).disposed(by: disposeBag)
@@ -677,22 +632,27 @@ class CalendarVC: UIViewController, SettingsStyledScreen {
 // MARK: - UICollectionView
 
 extension CalendarVC: UICollectionViewDataSource, UICollectionViewDelegate {
+    func numberOfSections(in collectionView: UICollectionView) -> Int {
+        calendarDates.count / 7
+    }
+
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        calendarDates.count
+        7
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         guard let cell = collectionView.dequeueReusableCell(
             withReuseIdentifier: CalendarGridCell.reuseIdentifier, for: indexPath
         ) as? CalendarGridCell else { return UICollectionViewCell() }
-        let date = calendarDates[indexPath.item]
+        let index = indexPath.section * 7 + indexPath.item
+        let date = calendarDates[index]
         let isCurrent = CalendarVC.seoulCalendar.isDate(date, equalTo: currentMonth, toGranularity: .month)
         let isSelected = selectedDate.map { CalendarVC.seoulCalendar.isDate(date, inSameDayAs: $0) } ?? false
         let today = dateFormatter.string(from: date) == dateFormatter.string(from: Foundation.Date())
         cell.configure(CalendarDayConfiguration(
-            day: CalendarVC.seoulCalendar.component(.day, from: date), weekdayIndex: indexPath.item % 7,
+            day: CalendarVC.seoulCalendar.component(.day, from: date), weekdayIndex: indexPath.item,
             isCurrentMonth: isCurrent, isToday: today, isSelected: isSelected,
-            showsTopBorder: indexPath.item >= 7, accessibilityText: dayAccessibilityText(at: indexPath.item, isToday: today)
+            showsTopBorder: false, accessibilityText: dayAccessibilityText(at: index, isToday: today)
         ))
         return cell
     }
@@ -707,7 +667,7 @@ extension CalendarVC: UICollectionViewDataSource, UICollectionViewDelegate {
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        let date = calendarDates[indexPath.item]
+        let date = calendarDates[indexPath.section * 7 + indexPath.item]
         if let cur = selectedDate, CalendarVC.seoulCalendar.isDate(date, inSameDayAs: cur) {
             selectedDate = nil
         } else {
@@ -729,7 +689,8 @@ extension CalendarVC: UITableViewDataSource, UITableViewDelegate {
         guard let cell = tableView.dequeueReusableCell(
             withIdentifier: CalendarEventCellView.reuseIdentifier
         ) as? CalendarEventCellView else { return UITableViewCell() }
-        cell.setupUI(item: visibleEvents[indexPath.row], showsSeparator: indexPath.row > 0)
+        let multiCategory = CalendarLayoutLogic.categoryItems(events.map { ($0.categoryID, $0.categoryName) }).count >= 2
+        cell.setupUI(item: visibleEvents[indexPath.row], showsSeparator: indexPath.row > 0, showsCategory: multiCategory)
         return cell
     }
 

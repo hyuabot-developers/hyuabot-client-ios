@@ -107,10 +107,11 @@ class ReadingRoomCellView: UITableViewCell {
         cardView.addSubview(infoContainer)
         cardView.addSubview(alarmButton)
         infoContainer.snp.makeConstraints { make in
-            make.top.equalToSuperview().offset(14)
+            make.top.equalToSuperview().offset(12)
             make.leading.trailing.equalToSuperview()
             make.height.equalTo(0).priority(250)
-            make.height.greaterThanOrEqualTo(44)
+            // Matches the 36pt bell circle; the 44pt bell hit area overhangs it by 4pt on each side.
+            make.height.greaterThanOrEqualTo(36)
         }
         nameRow.addArrangedSubview(nameLabel)
         nameRow.addArrangedSubview(floorLabel)
@@ -150,7 +151,6 @@ class ReadingRoomCellView: UITableViewCell {
             make.width.equalTo(44).priority(.required)
             make.trailing.equalToSuperview().inset(12)
             make.centerY.equalTo(infoContainer.snp.centerY)
-            make.top.greaterThanOrEqualTo(infoContainer.snp.top)
         }
 
     }
@@ -163,10 +163,10 @@ class ReadingRoomCellView: UITableViewCell {
         barTrack.addSubview(barFill)
         cardView.addSubview(barTrack)
         barTrack.snp.makeConstraints { make in
-            make.top.equalTo(infoContainer.snp.bottom).offset(12)
+            make.top.equalTo(infoContainer.snp.bottom).offset(6)
             make.leading.trailing.equalToSuperview().inset(16)
             make.height.equalTo(6)
-            make.bottom.equalToSuperview().inset(14)
+            make.bottom.equalToSuperview().inset(12)
         }
     }
 

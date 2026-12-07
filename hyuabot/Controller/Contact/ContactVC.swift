@@ -18,12 +18,10 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     var loadsContactsOnLoad = true
     private var notificationToken: NotificationToken?
 
-    let campusPill = ContactCampusPillView()
     let searchField = ContactSearchFieldView()
     let chipBar = ContactFilterChipBarView()
     let tableView = UITableView(frame: .zero, style: .grouped)
     let loadingView = ContactLoadingView()
-    let summaryView = ContactSummaryView()
     let footerView = ContactListFooterView()
     private let headerView = UIView()
     private var headerLeadingConstraint: Constraint?
@@ -36,10 +34,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         return value == 0 ? 2 : value
     }
 
-    var campusName: String {
-        String(localized: campusID == 1 ? "campus.seoul" : "campus.erica")
-    }
-
     var isFiltering: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedDepartment != nil
     }
@@ -49,10 +43,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         view.backgroundColor = SettingsStyle.Color.background
         SettingsNavigationStyle.apply(to: self, largeTitle: true)
         navigationItem.title = String(localized: "contact.title")
-        let pillItem = UIBarButtonItem(customView: campusPill)
-        if #available(iOS 26.0, *) { pillItem.hidesSharedBackground = true }
-        navigationItem.rightBarButtonItem = pillItem
-        campusPill.addTarget(self, action: #selector(openSettings), for: .touchUpInside)
         layoutViews()
         searchField.onTextChange = { [weak self] text in
             self?.query = text
@@ -68,11 +58,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         }
     }
 
-    @objc
-    private func openSettings() {
-        navigationController?.pushViewController(SettingVC(), animated: true)
-    }
-
     func layoutViews() {
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
@@ -80,18 +65,14 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         }
         setContentScrollView(tableView, for: .top)
         let searchWrapper = UIView()
-        let summaryWrapper = UIView()
         searchWrapper.addSubview(searchField)
         searchField.snp.makeConstraints { make in
             make.top.leading.trailing.equalToSuperview().inset(16)
             make.bottom.equalToSuperview()
         }
-        summaryWrapper.addSubview(summaryView)
-        summaryView.snp.makeConstraints { $0.edges.equalToSuperview() }
-        let headerStack = UIStackView(arrangedSubviews: [searchWrapper, chipBar, summaryWrapper])
+        let headerStack = UIStackView(arrangedSubviews: [searchWrapper, chipBar])
         headerStack.axis = .vertical
         headerStack.spacing = 12
-        headerStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: chipBar)
         headerView.addSubview(headerStack)
         headerStack.snp.makeConstraints { make in
             make.top.equalToSuperview().offset(4)
@@ -130,7 +111,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: false)
         SettingsNavigationStyle.screenWillAppear(self)
-        campusPill.setCampusName(campusName)
         reloadEntries()
     }
 
@@ -170,25 +150,11 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         applyFilter()
     }
 
-    private func summaryText(filteredCount: Int) -> String {
-        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if hasQuery {
-            return String(format: String(localized: "contact.summary.results.%lld"), filteredCount)
-        }
-        if let selectedDepartment {
-            // A chip alone is a browse, not a search: describe it like the unfiltered summary.
-            return String(format: String(localized: "contact.summary.department.%@.%lld"), selectedDepartment, filteredCount)
-        }
-        return String(format: String(localized: "contact.summary.all.%@.%lld"), campusName, allEntries.count)
-    }
-
     func applyFilter() {
         let filtered = ContactDirectory.filter(allEntries, query: query, department: selectedDepartment)
         sections = ContactDirectory.sections(for: filtered)
-        summaryView.setText(summaryText(filteredCount: filtered.count))
         tableView.tableHeaderView = headerView
         tableView.tableFooterView = isLoading ? loadingView : ((isFiltering || sections.isEmpty) ? nil : footerView)
-        footerView.setVersion(UserDefaults.standard.string(forKey: "contactVersion"))
         tableView.reloadData()
         view.setNeedsLayout()
         if pendingItemCoachMark, !sections.isEmpty {
