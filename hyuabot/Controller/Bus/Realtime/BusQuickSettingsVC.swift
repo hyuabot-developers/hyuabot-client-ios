@@ -149,14 +149,14 @@ extension BusQuickSettingsVC {
 
     private func configureMenuButton(_ button: UIButton) {
         var config = UIButton.Configuration.plain()
-        // Pop-up menu affordance (matches the shuttle quick settings), not a navigation chevron.
-        config.baseForegroundColor = SettingsStyle.Color.link
+        // Same value style as the Settings dropdown rows: grey regular value + chevron.up.chevron.down.
+        config.baseForegroundColor = SettingsStyle.Color.secondaryText
         config.image = UIImage(
             systemName: "chevron.up.chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
         )
         config.imagePlacement = .trailing
-        config.imagePadding = 6
+        config.imagePadding = 4
         config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 0)
         button.configuration = config
         button.contentHorizontalAlignment = .trailing
@@ -167,7 +167,7 @@ extension BusQuickSettingsVC {
         // Dim title and chevron together when the row is disabled (an explicit title colour would otherwise stay blue).
         button.configurationUpdateHandler = { button in
             guard var config = button.configuration else { return }
-            let color = button.isEnabled ? SettingsStyle.Color.link : SettingsStyle.Color.chevron
+            let color = button.isEnabled ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.chevron
             config.baseForegroundColor = color
             config.attributedTitle?.foregroundColor = color
             button.configuration = config
@@ -265,8 +265,8 @@ extension BusQuickSettingsVC {
     private func updateMenuButtonTitle(_ button: UIButton, title: String) {
         var config = button.configuration
         config?.attributedTitle = AttributedString(title, attributes: AttributeContainer([
-            .font: SettingsStyle.font(15, bold: true),
-            .foregroundColor: button.isEnabled ? SettingsStyle.Color.link : SettingsStyle.Color.chevron
+            .font: SettingsStyle.font(16),
+            .foregroundColor: button.isEnabled ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.chevron
         ]))
         button.configuration = config
         button.accessibilityValue = title

@@ -21,11 +21,12 @@ final class BusTimetableVC: UIViewController {
     private var expanded = false
     private var isLoading = true
     private var sections: [BusTimetableHourGroup] = []
-    private var hiddenPastCount = 0
-    private var showsCard = false
-    private let tableView = UITableView(frame: .zero, style: .grouped)
+    private var showsFold = false
+    private var theme = SettingsStyle.Android.busGreen
+    private let tableView = UITableView(frame: .zero, style: .plain)
     private let headerView = BusTimetableHeaderView()
-    private let footerView = BusTimetableCardFooterView()
+    /// Android timetableBottomPadding: 40 below the last hour block. No footnote (Android shows none).
+    private let bottomSpacer = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: 40))
 
     init(stopID: Int32, routes: [Int32], routeNames: [String], stopName: String) {
         self.stopID = stopID
@@ -43,6 +44,10 @@ final class BusTimetableVC: UIViewController {
         setupUI()
         observeData()
         fetchBusTimetable()
+        // The minute grid's column count depends on the text size, so rebuild the blocks when it changes.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: Self, _: UITraitCollection) in
+            controller.render()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -71,19 +76,16 @@ final class BusTimetableVC: UIViewController {
         tableView.backgroundColor = SettingsStyle.Color.background
         tableView.separatorStyle = .none
         tableView.sectionHeaderTopPadding = 0
-        tableView.sectionFooterHeight = 0
-        tableView.estimatedSectionFooterHeight = 0
-        tableView.rowHeight = BusTimetableRowCell.rowHeight
-        tableView.estimatedRowHeight = BusTimetableRowCell.rowHeight
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 88
         tableView.accessibilityIdentifier = "bus.timetable.table"
         tableView.dataSource = self
         tableView.delegate = self
-        tableView.register(BusTimetableRowCell.self, forCellReuseIdentifier: BusTimetableRowCell.reuseIdentifier)
-        tableView.register(BusTimetableHourHeaderView.self, forHeaderFooterViewReuseIdentifier: BusTimetableHourHeaderView.reuseIdentifier)
+        tableView.register(BusTimetableHourBlockCell.self, forCellReuseIdentifier: BusTimetableHourBlockCell.reuseIdentifier)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
         tableView.tableHeaderView = headerView
-        tableView.tableFooterView = footerView
+        tableView.tableFooterView = bottomSpacer
         headerView.onSelectDay = { [weak self] day in
             guard let self else { return }
             self.day = day
@@ -94,9 +96,10 @@ final class BusTimetableVC: UIViewController {
             filter = route
             resetSelection()
         }
-        headerView.onExpand = { [weak self] in
-            self?.expanded = true
-            self?.render()
+        headerView.onToggleFold = { [weak self] in
+            guard let self else { return }
+            expanded.toggle()
+            render()
         }
     }
 
@@ -165,8 +168,9 @@ final class BusTimetableVC: UIViewController {
         let today = BusDisplayLogic.today(date: now, tabs: tabs, calendar: calendar)
         let selected = day.flatMap { tabs.contains($0) ? $0 : nil } ?? today
         let entries = BusDisplayLogic.entries(items: items, day: selected, routeFilter: filter, calendar: calendar)
+        let isToday = selected == today
         let layout = BusDisplayLogic.layout(
-            entries: entries, isToday: selected == today,
+            entries: entries, isToday: isToday,
             nowMinutes: BusDisplayLogic.serviceMinutes(of: now, calendar: calendar), expanded: expanded
         )
         let state: BusTimetableHeaderState
@@ -183,20 +187,20 @@ final class BusTimetableVC: UIViewController {
         }
         if case .list = state {
             sections = layout.groups
-            showsCard = true
         } else {
             sections = []
-            showsCard = false
         }
-        hiddenPastCount = layout.hiddenPastCount
-        headerView.configure(BusTimetableHeaderContent(
+        showsFold = layout.hiddenPastCount > 0 || (isToday && expanded)
+        var content = BusTimetableHeaderContent(
             routeNames: routeNames, stopName: stopName, days: tabs, selectedDay: selected,
             dayCounts: tabs.map {
                 BusDisplayLogic.entries(items: items, day: $0, routeFilter: filter, calendar: calendar).count
             },
             filter: filter, state: state
-        ))
-        footerView.configure(showsCard: showsCard)
+        )
+        content.foldExpanded = isToday && expanded
+        theme = content.theme
+        headerView.configure(content)
         tableView.reloadData()
         resizeSupplementaryViews()
     }
@@ -229,51 +233,22 @@ final class BusTimetableVC: UIViewController {
             headerView.frame = CGRect(x: 0, y: 0, width: width, height: headerHeight)
             tableView.tableHeaderView = headerView
         }
-        let footerHeight = BusTimetableCardFooterView.height(showsCard: showsCard, width: width)
-        if footerView.frame.size != CGSize(width: width, height: footerHeight) {
-            footerView.frame = CGRect(x: 0, y: 0, width: width, height: footerHeight)
-            tableView.tableFooterView = footerView
-        }
     }
 }
 
 extension BusTimetableVC: UITableViewDataSource, UITableViewDelegate {
-    func numberOfSections(in tableView: UITableView) -> Int { sections.count }
-
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[section].rows.count
-    }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections.count }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard let cell = tableView.dequeueReusableCell(
-            withIdentifier: BusTimetableRowCell.reuseIdentifier, for: indexPath
-        ) as? BusTimetableRowCell else { return UITableViewCell() }
-        let row = sections[indexPath.section].rows[indexPath.row]
-        let isMerged = routeNames.count > 1 && filter == nil
-        let isLastRow = indexPath.section == sections.count - 1
-            && indexPath.row == sections[indexPath.section].rows.count - 1
+            withIdentifier: BusTimetableHourBlockCell.reuseIdentifier, for: indexPath
+        ) as? BusTimetableHourBlockCell else { return UITableViewCell() }
+        let isFirst = indexPath.row == 0
+        // Android: the first block sits 4 under the fold button, else 16 under the controls; later blocks 12.
         cell.configure(
-            row, showsRouteBadge: BusDisplayLogic.showsTimetableRouteBadge(isMerged: isMerged), roundsBottom: isLastRow
+            sections[indexPath.row], theme: theme, stopID: stopID,
+            showsDivider: !isFirst, topGap: isFirst ? (showsFold ? 4 : 16) : 12
         )
         return cell
-    }
-
-    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        BusTimetableHourHeaderView.height(isFirst: section == 0)
-    }
-
-    func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat { .leastNonzeroMagnitude }
-
-    func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? { UIView() }
-
-    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        guard let header = tableView.dequeueReusableHeaderFooterView(
-            withIdentifier: BusTimetableHourHeaderView.reuseIdentifier
-        ) as? BusTimetableHourHeaderView else { return nil }
-        header.configure(
-            hour: sections[section].hour, isFirst: section == 0,
-            roundsTop: section == 0 && hiddenPastCount == 0
-        )
-        return header
     }
 }

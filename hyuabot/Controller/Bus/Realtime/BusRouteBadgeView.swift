@@ -7,10 +7,14 @@ import SnapKit
 import UIKit
 
 final class BusRouteBadgeView: UIView {
-    enum Size { case regular, small, timetable, shuttle }
+    /// `capsule` is the Android route badge (BusCommon.kt BusRouteBadge): a full pill, min 22 × 22,
+    /// 7 side padding (6 for names of 4+ characters), 12 bold tnum, filled #00875A / #E60012.
+    /// `regular` (the full timetable title) uses the same fill at 24 tall.
+    enum Size { case regular, shuttle, capsule }
 
     private let size: Size
     private let label = UILabel()
+    private var labelInsets: Constraint?
 
     init(size: Size) {
         self.size = size
@@ -18,20 +22,14 @@ final class BusRouteBadgeView: UIView {
         isAccessibilityElement = false
         label.textAlignment = .center
         label.adjustsFontForContentSizeCategory = true
-        label.adjustsFontSizeToFitWidth = size == .timetable
-        label.minimumScaleFactor = 0.8
         addSubview(label)
         label.snp.makeConstraints { make in
             make.centerY.equalToSuperview()
-            make.leading.trailing.equalToSuperview().inset(horizontalPadding)
+            labelInsets = make.leading.trailing.equalToSuperview().inset(horizontalPadding).constraint
         }
         snp.makeConstraints { make in
             make.height.equalTo(height)
-            if size == .timetable {
-                make.width.equalTo(46)
-            } else {
-                make.width.greaterThanOrEqualTo(minimumWidth)
-            }
+            make.width.greaterThanOrEqualTo(minimumWidth)
         }
         layer.cornerRadius = cornerRadius
         if size == .shuttle { layer.cornerCurve = .continuous }
@@ -40,15 +38,19 @@ final class BusRouteBadgeView: UIView {
     }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: size == .timetable ? 46 : max(minimumWidth, label.intrinsicContentSize.width + 2 * horizontalPadding),
-               height: height)
+        CGSize(width: max(minimumWidth, label.intrinsicContentSize.width + 2 * horizontalPadding), height: height)
     }
 
     func configure(route: String) {
         label.attributedText = NSAttributedString(string: route, attributes: [.kern: -0.2])
         label.font = SettingsStyle.monospacedDigitFont(fontSize, bold: true)
         label.textColor = .white
-        backgroundColor = BusDisplayLogic.routeColor(route)
+        // The filled badge colours keep white text readable in light and dark mode.
+        backgroundColor = SettingsStyle.Android.busBadgeFill(routeName: route)
+        if size == .capsule {
+            capsulePadding = route.count >= 4 ? 6 : 7
+            labelInsets?.update(inset: horizontalPadding)
+        }
         invalidateIntrinsicContentSize()
     }
 
@@ -75,16 +77,34 @@ final class BusRouteBadgeView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private var height: CGFloat { size == .regular ? 24 : 20 }
-    private var minimumWidth: CGFloat { size == .regular ? 24 : size == .shuttle ? 44 : 20 }
+    private var capsulePadding: CGFloat = 7
+    private var height: CGFloat {
+        switch size {
+        case .regular: 24
+        case .capsule: 22
+        case .shuttle: 20
+        }
+    }
+    private var minimumWidth: CGFloat {
+        switch size {
+        case .regular: 24
+        case .shuttle: 44
+        case .capsule: 22
+        }
+    }
     private var horizontalPadding: CGFloat {
         switch size {
         case .regular: 8
-        case .small: 6
-        case .timetable: 4
+        case .shuttle: 6
+        case .capsule: capsulePadding
+        }
+    }
+    private var cornerRadius: CGFloat {
+        switch size {
+        case .regular: 12
+        case .capsule: 11
         case .shuttle: 6
         }
     }
-    private var cornerRadius: CGFloat { size == .regular ? 12 : 6 }
     private var fontSize: CGFloat { size == .regular ? 13 : 12 }
 }
