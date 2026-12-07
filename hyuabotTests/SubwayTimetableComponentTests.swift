@@ -2,98 +2,113 @@
 //  SubwayTimetableComponentTests.swift
 //  hyuabotTests
 //
+//  The timetable is now Android's hour-block grid (SubwayTimetableHourBlockCell + SubwayTimetableMinuteCell)
+//  instead of a 44-pt list under pinned hour headers, so the old row, pinned header and footnote footer tests
+//  were replaced with grid, legend, fold, skeleton and error checks.
+//
 @testable import hyuabot
 import XCTest
 
 @MainActor
 final class SubwayTimetableComponentTests: XCTestCase {
-    func testNextTileUsesTheLineSurfaceAndMergedTilesShowARingedDot() {
-        let line4 = SubwayTimetableGrid.tile(row(line: .line4, isNext: true), merged: true)
-        XCTAssertEqual(line4.minute, "05")
-        XCTAssertEqual(line4.caption, "Seoul")
-        XCTAssertEqual(line4.surface, .filled(SettingsStyle.Color.subwayLine4Surface))
-        XCTAssertEqual(line4.minuteColor, .white)
-        XCTAssertEqual(line4.captionColor, .white)
-        XCTAssertTrue(line4.captionBold)
-        XCTAssertEqual(line4.dot, .init(color: SettingsStyle.Color.subwayLine4Surface, ringed: true))
-        XCTAssertEqual(line4.horizontalPadding, 6)
-
-        let suin = SubwayTimetableGrid.tile(row(line: .suin, isNext: true), merged: true)
-        XCTAssertEqual(suin.surface, .filled(SettingsStyle.Color.subwaySuinSurface))
-        XCTAssertEqual(suin.minuteColor, SettingsStyle.Color.subwaySuinBadge)
-        XCTAssertEqual(suin.dot, .init(color: SettingsStyle.Color.subwaySuinBadge, ringed: true))
-
-        let upcoming = SubwayTimetableGrid.tile(row(line: .suin), merged: true)
-        XCTAssertEqual(upcoming.surface, .plain)
-        XCTAssertEqual(upcoming.captionColor, SettingsStyle.Color.secondaryText)
-        XCTAssertEqual(upcoming.dot?.ringed, false)
-        XCTAssertNil(SubwayTimetableGrid.tile(row(line: .line4), merged: false).dot)
-
-        let past = SubwayTimetableGrid.tile(row(line: .line4, isPast: true), merged: false)
-        XCTAssertEqual(past.surface, .outlined)
-        XCTAssertFalse(past.minuteBold)
-        XCTAssertEqual(past.minuteColor, SettingsStyle.Color.secondaryText)
+    func testMinuteCellUsesFiftyTwoPointMinimumAndMarksNext() {
+        let past = SubwayTimetableMinuteCell(row: row(minute: 5, isPast: true), merged: false)
+        XCTAssertGreaterThanOrEqual(fit(past, width: 80).height, SubwayTimetableHourBlockCell.cellMinHeight - 0.5)
+        XCTAssertEqual(past.layer.cornerRadius, 12)
+        XCTAssertNil(past.accessibilityIdentifier)
+        let next = SubwayTimetableMinuteCell(row: row(minute: 9, isNext: true), merged: true)
+        XCTAssertEqual(next.accessibilityIdentifier, "subway.timetable.next")
     }
 
-    func testHourIsHighlightedOnlyWhenItHoldsTheNextTrain() {
-        let group = SubwayTimetableHourGroup(hour: 8, title: "08시", accessibilityLabel: "8시 출발", rows: [row(line: .line4)])
-        let plain = SubwayTimetableGrid.block(group, merged: false)
-        XCTAssertEqual(plain.hourText, "08시")
-        XCTAssertEqual(plain.hourColor, SettingsStyle.Color.text)
-        XCTAssertNil(plain.hourSubtitle)
-        let next = SubwayTimetableHourGroup(hour: 8, title: "08시", accessibilityLabel: "8시 출발", rows: [row(line: .line4, isNext: true)])
-        XCTAssertEqual(SubwayTimetableGrid.block(next, merged: false).hourColor, SettingsStyle.Color.link)
+    func testHourBlockWrapsIntoFourColumns() {
+        let one = blockHeight(rows: 4)
+        let two = blockHeight(rows: 5)
+        XCTAssertGreaterThanOrEqual(two - one, SubwayTimetableHourBlockCell.cellMinHeight + SubwayTimetableHourBlockCell.gridSpacing - 1)
+        XCTAssertEqual(SubwayTimetableHourBlockCell.columns(for: .large), 4)
+        XCTAssertEqual(SubwayTimetableHourBlockCell.columns(for: .accessibilityExtraLarge), 3)
+    }
+
+    func testHourGroupDisplayHourAndNext() {
+        let group = SubwayTimetableHourGroup(hour: 24, title: "00", accessibilityLabel: "00", rows: [row(minute: 3, isNext: true)])
+        XCTAssertEqual(group.displayHour, 0)
+        XCTAssertTrue(group.hasNext)
+        XCTAssertEqual(group.rows[0].minuteText, "03")
     }
 
     func testMergedDownHeaderHasLegend() {
         let down = header(line: .line4, heading: .down)
         let up = header(line: .line4, heading: .up)
-        let width = CGFloat(390)
-        let downHeight = down.systemLayoutSizeFitting(CGSize(width: width, height: 0)).height
-        let upHeight = up.systemLayoutSizeFitting(CGSize(width: width, height: 0)).height
-        XCTAssertGreaterThan(downHeight, upHeight)
+        XCTAssertGreaterThan(down.fittingHeight(width: 390), up.fittingHeight(width: 390))
     }
 
-    func testFooterReservesSpaceForFootnote() {
-        let footer = SubwayTimetableCardFooterView()
-        footer.configure(showsFootnote: true)
-        let withFootnote = footer.fittingHeight(width: 390)
-        footer.configure(showsFootnote: false)
-        XCTAssertGreaterThan(withFootnote, footer.fittingHeight(width: 390))
-        XCTAssertGreaterThan(withFootnote, HYUMetrics.Layout.contentToFootnote + 40)
-    }
-
-    func testHiddenPastCountAddsHeaderHeight() {
+    func testHiddenPastCountAddsFoldButton() {
         let normal = header(line: .line4, heading: .up, hiddenPastCount: 0)
         let folded = header(line: .line4, heading: .up, hiddenPastCount: 3)
-        let size = CGSize(width: 390, height: 0)
-        XCTAssertGreaterThan(folded.systemLayoutSizeFitting(size).height, normal.systemLayoutSizeFitting(size).height)
+        // 6 above (the pinned segment already leaves 10 below it, 16 in all as on Android) + 44 button.
+        XCTAssertGreaterThanOrEqual(folded.fittingHeight(width: 390) - normal.fittingHeight(width: 390), 6 + 44 - 1)
     }
 
-    private func header(line: SubwayLine, heading: SubwayHeadingEnum, hiddenPastCount: Int = 0) -> SubwayTimetableHeaderView {
+    func testLoadingShowsSkeletonAndDisablesSegment() {
+        let loading = header(line: .suin, heading: .up, isLoading: true)
+        let ready = header(line: .suin, heading: .up)
+        XCTAssertGreaterThan(loading.fittingHeight(width: 390), ready.fittingHeight(width: 390) + 5 * 52)
+        XCTAssertFalse(loading.segment.isUserInteractionEnabled)
+        XCTAssertTrue(ready.segment.isUserInteractionEnabled)
+        XCTAssertEqual(ready.segment.button(at: 1)?.accessibilityIdentifier, "subway.timetable.day.1")
+    }
+
+    func testFailedShowsErrorBlockWithoutFold() {
+        let failed = header(line: .line4, heading: .up, isFailed: true, hiddenPastCount: 3)
+        let ready = header(line: .line4, heading: .up)
+        XCTAssertGreaterThan(failed.fittingHeight(width: 390), ready.fittingHeight(width: 390) + 72)
+    }
+
+    private func blockHeight(rows count: Int) -> CGFloat {
+        let cell = SubwayTimetableHourBlockCell(style: .default, reuseIdentifier: nil)
+        let group = SubwayTimetableHourGroup(
+            hour: 8, title: "08", accessibilityLabel: "08", rows: (0 ..< count).map { row(minute: $0 * 10) }
+        )
+        cell.configure(group, showsDivider: true, merged: false)
+        return fit(cell.contentView, width: 390).height
+    }
+
+    private func fit(_ view: UIView, width: CGFloat) -> CGSize {
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        return view.systemLayoutSizeFitting(
+            CGSize(width: width, height: 0),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+    }
+
+    private func header(
+        line: SubwayLine,
+        heading: SubwayHeadingEnum,
+        isLoading: Bool = false,
+        isFailed: Bool = false,
+        hiddenPastCount: Int = 0
+    ) -> SubwayTimetableHeaderView {
         let view = SubwayTimetableHeaderView()
         view.configure(
-            line: line,
-            heading: heading,
-            day: .weekdays,
-            weekdayCount: nil,
-            weekendCount: nil,
-            isLoading: false,
-            hiddenPastCount: hiddenPastCount
+            line: line, heading: heading, day: .weekdays,
+            isLoading: isLoading, isFailed: isFailed, hiddenPastCount: hiddenPastCount
         )
         return view
     }
 
-    private func row(line: SubwayLine, isNext: Bool = false, isPast: Bool = false) -> SubwayTimetableRowModel {
+    private func row(minute: Int, isPast: Bool = false, isNext: Bool = false) -> SubwayTimetableRowModel {
         SubwayTimetableRowModel(
-            timeText: "08:05",
-            terminalName: "Seoul",
-            line: line,
+            timeText: String(format: "08:%02d", minute),
+            destination: "당고개행",
+            line: .line4,
             isPast: isPast,
             isNext: isNext,
+            nextText: nil,
             isFirst: false,
             isLast: false,
-            accessibilityLabel: "08:05 Seoul"
+            accessibilityLabel: "08:\(minute) 당고개",
+            terminalName: "당고개"
         )
     }
 }

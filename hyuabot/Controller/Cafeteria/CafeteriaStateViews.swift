@@ -182,18 +182,8 @@ final class CafeteriaEmptyCardView: UIView {
         content.spacing = 0
         addSubview(content)
         content.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 32, left: 24, bottom: 32, right: 24)) }
-        let iconCircle = UIView()
-        iconCircle.backgroundColor = SettingsStyle.Color.segmentBackground
-        iconCircle.layer.cornerRadius = 28
-        let icon = UIImageView(image: UIImage(
-            systemName: "fork.knife",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 28, weight: .light)
-        ))
-        icon.tintColor = SettingsStyle.Color.commuterFaint
-        iconCircle.addSubview(icon)
-        icon.snp.makeConstraints { $0.center.equalToSuperview() }
-        iconCircle.snp.makeConstraints { $0.size.equalTo(56) }
-        content.addArrangedSubview(iconCircle)
+        let mascot = MascotImageView(.empty)
+        content.addArrangedSubview(mascot)
         titleLabel.font = SettingsStyle.font(17, bold: true)
         titleLabel.textColor = SettingsStyle.Color.text
         titleLabel.textAlignment = .center
@@ -206,7 +196,7 @@ final class CafeteriaEmptyCardView: UIView {
             alignment: .center
         )
         content.addArrangedSubview(titleLabel)
-        content.setCustomSpacing(16, after: iconCircle)
+        content.setCustomSpacing(HYUMetrics.Space.large - MascotImageView.bottomTrim, after: mascot)
         messageLabel.font = SettingsStyle.font(13)
         messageLabel.textColor = SettingsStyle.Color.secondaryText
         messageLabel.textAlignment = .center

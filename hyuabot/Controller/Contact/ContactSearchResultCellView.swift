@@ -44,8 +44,6 @@ final class ContactSearchResultCellView: UITableViewCell {
             font: SettingsStyle.monospacedDigitFont(15),
             color: SettingsStyle.Color.secondaryText
         )
-        cardView.layer.cornerRadius = SettingsStyle.Metric.cardRadius
-        cardView.layer.maskedCorners = corners(isFirst: isFirst, isLast: isLast)
         separator.isHidden = isFirst
         callArea.accessibilityLabel = String(
             format: String(localized: "contact.row.accessibility.%@.%@.%@"),
@@ -57,7 +55,7 @@ final class ContactSearchResultCellView: UITableViewCell {
 
     override func setHighlighted(_ highlighted: Bool, animated: Bool) {
         super.setHighlighted(highlighted, animated: animated)
-        cardView.backgroundColor = highlighted ? SettingsStyle.Color.segmentBackground : SettingsStyle.Color.card
+        cardView.backgroundColor = highlighted ? SettingsStyle.Color.segmentBackground : .clear
     }
 
     private func buildView() {
@@ -67,13 +65,12 @@ final class ContactSearchResultCellView: UITableViewCell {
         isAccessibilityElement = false
         accessibilityElements = [callArea]
 
-        cardView.backgroundColor = SettingsStyle.Color.card
-        cardView.layer.cornerCurve = .continuous
+        cardView.backgroundColor = .clear
         cardView.clipsToBounds = true
         contentView.addSubview(cardView)
         cardView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
-            make.leading.trailing.equalToSuperview().inset(SettingsStyle.Metric.cardInset)
+            make.leading.trailing.equalToSuperview()
             make.height.greaterThanOrEqualTo(64)
         }
 
@@ -119,14 +116,14 @@ final class ContactSearchResultCellView: UITableViewCell {
             make.top.bottom.equalToSuperview()
         }
         labelStack.snp.makeConstraints { make in
-            make.leading.equalToSuperview().inset(16)
+            make.leading.equalToSuperview().inset(20)
             make.trailing.equalTo(callBadge.snp.leading).offset(-12)
             make.centerY.equalToSuperview()
             make.top.greaterThanOrEqualToSuperview().inset(10)
             make.bottom.lessThanOrEqualToSuperview().inset(10)
         }
         callBadge.snp.makeConstraints { make in
-            make.trailing.equalToSuperview().inset(16)
+            make.trailing.equalToSuperview().inset(20)
             make.centerY.equalToSuperview()
             make.size.equalTo(40)
         }
@@ -136,8 +133,7 @@ final class ContactSearchResultCellView: UITableViewCell {
         }
         separator.snp.makeConstraints { make in
             make.top.equalToSuperview()
-            make.leading.equalToSuperview().inset(16)
-            make.trailing.equalToSuperview()
+            make.leading.trailing.equalToSuperview().inset(20)
             make.height.equalTo(1 / traitCollection.displayScale)
         }
     }
@@ -159,12 +155,5 @@ final class ContactSearchResultCellView: UITableViewCell {
             ], range: range)
         }
         return result
-    }
-
-    private func corners(isFirst: Bool, isLast: Bool) -> CACornerMask {
-        var mask: CACornerMask = []
-        if isFirst { mask.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
-        if isLast { mask.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
-        return mask
     }
 }

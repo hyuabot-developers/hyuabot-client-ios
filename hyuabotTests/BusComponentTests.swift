@@ -8,67 +8,13 @@ import XCTest
 @testable import hyuabot
 
 final class BusComponentTests: XCTestCase {
-    @MainActor
-    func testTimetableNextTileUsesItsRouteHeroColorsAndHourUsesTheTheme() {
-        let next = BusTimetableRowModel(
-            entry: BusTimetableEntry(route: "3100", minutes: 8 * 60 + 5, isFirst: true, isLast: false),
-            state: .next(minutesUntil: 4)
-        )
-        let past = BusTimetableRowModel(
-            entry: BusTimetableEntry(route: "50", minutes: 8 * 60, isFirst: false, isLast: false), state: .past
-        )
-        let upcoming = BusTimetableRowModel(
-            entry: BusTimetableEntry(route: "50", minutes: 8 * 60 + 30, isFirst: false, isLast: true), state: .upcoming
-        )
-        let block = BusTimetableGrid.block(
-            BusTimetableHourGroup(hour: 8, rows: [past, next, upcoming]), stopID: 216_000_379, themeRoute: "50"
-        )
-        XCTAssertEqual(block.hourText, "8시")
-        XCTAssertEqual(block.hourColor, SettingsStyle.Color.busRouteTextGreen)
-        XCTAssertEqual(block.accessibilityLabel, "8시 출발")
-        XCTAssertEqual(block.tiles.map(\.minute), ["00", "05", "30"])
-        XCTAssertEqual(block.tiles.map(\.caption), ["50", "3100", "50"])
-        XCTAssertEqual(block.tiles[0].surface, .outlined)
-        XCTAssertEqual(block.tiles[1].surface, .filled(SettingsStyle.Color.busHeroRed))
-        XCTAssertEqual(block.tiles[1].minuteColor, BusThemeColors.red.onHero)
-        XCTAssertTrue(block.tiles[1].captionBold)
-        XCTAssertEqual(block.tiles[2].surface, .plain)
-        XCTAssertEqual(block.tiles[0].accessibilityLabel, "08:00 50번, 지난 버스")
-        XCTAssertEqual(block.tiles[1].accessibilityLabel, "08:05 3100번, 다음 버스, 첫차")
-        XCTAssertEqual(block.tiles[2].accessibilityLabel, "08:30 50번, 막차")
-    }
-
-    @MainActor
-    func testTimetableNextTileSaysMinutesOnlyAtTheOriginStop() {
-        let next = BusTimetableRowModel(
-            entry: BusTimetableEntry(route: "3102", minutes: 600, isFirst: false, isLast: false),
-            state: .next(minutesUntil: 7)
-        )
-        XCTAssertEqual(BusTimetableGrid.tile(next, stopID: 216_000_379).accessibilityLabel, "10:00 3102번, 다음 버스 7분 후")
-        XCTAssertEqual(BusTimetableGrid.tile(next, stopID: 213_000_487).accessibilityLabel, "10:00 3102번, 다음 버스 7분 후")
-        XCTAssertEqual(BusTimetableGrid.tile(next, stopID: 216_000_381).accessibilityLabel, "10:00 3102번, 다음 버스")
-        XCTAssertTrue(BusDisplayLogic.isOriginStop(stopID: 216_000_379, route: "3102"))
-        XCTAssertFalse(BusDisplayLogic.isOriginStop(stopID: 216_000_379, route: "3100"))
-    }
-
-    @MainActor
-    func testGreenHeroUsesDarkInkInDarkMode() {
-        let dark = UITraitCollection(userInterfaceStyle: .dark)
-        let light = UITraitCollection(userInterfaceStyle: .light)
-        XCTAssertEqual(BusThemeColors.green.onHero.resolvedColor(with: light), .white)
-        XCTAssertNotEqual(BusThemeColors.green.onHero.resolvedColor(with: dark), .white)
-        XCTAssertEqual(BusThemeColors.red.onHero.resolvedColor(with: dark), .white)
-        XCTAssertEqual(BusThemeColors.of(route: "3102").hero, SettingsStyle.Color.busHeroRed)
-        XCTAssertEqual(BusThemeColors.of(route: "50").hero, SettingsStyle.Color.busHeroGreen)
-    }
-
+    /// Android BusStopSheet: "정류장 정보" with an X close button, a static 184 map, and no stop-name label or
+    /// "노선별 첫차·막차" section header (the old iOS layout asserted the opposite).
     @MainActor
     func testStopSheetKeepsMapStaticAndHeaderAligned() throws {
         let controller = BusStopInfoVC(input: [])
         controller.loadViewIfNeeded()
         controller.view.frame = CGRect(x: 0, y: 0, width: 320, height: 640)
-        let name = try XCTUnwrap(allLabels(in: controller.view).first { $0.accessibilityIdentifier == "bus.stop.name" })
-        name.text = "한양대학교 정문 앞 아주 긴 정류장 이름"
         controller.view.layoutIfNeeded()
         let views = descendants(of: controller.view)
         let map = try XCTUnwrap(views.compactMap { $0 as? MKMapView }.first)
@@ -77,41 +23,49 @@ final class BusComponentTests: XCTestCase {
         XCTAssertFalse(map.isRotateEnabled)
         XCTAssertFalse(map.isPitchEnabled)
         XCTAssertFalse(map.isUserInteractionEnabled)
-        XCTAssertFalse(views.contains { $0.accessibilityIdentifier == "bus.stop.close" })
+        XCTAssertEqual(map.bounds.height, 184, accuracy: 0.5)
+        let close = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "bus.stop.close" })
+        XCTAssertEqual(close.bounds.size, CGSize(width: 48, height: 48))
         XCTAssertFalse(controller.isModalInPresentation)
-        let heading = try XCTUnwrap(allLabels(in: controller.view).first {
+        XCTAssertFalse(views.contains { $0.accessibilityIdentifier == "bus.stop.name" })
+        XCTAssertFalse(allLabels(in: controller.view).contains {
             $0.text == String(localized: "bus.stop.route_first_last")
         })
         let title = try XCTUnwrap(allLabels(in: controller.view).first { $0.accessibilityIdentifier == "bus.stop.title" })
-        for element in [map, name, heading, title] {
+        XCTAssertEqual(title.text, String(localized: "bus.c.stop_info_title"))
+        for element in [map, title] {
             XCTAssertEqual(element.convert(element.bounds, to: controller.view).minX, 20, accuracy: 0.5)
         }
-        XCTAssertEqual(heading.frame.minY - name.frame.maxY, 12, accuracy: 0.5)
-        let table = try XCTUnwrap(views.compactMap { $0 as? UITableView }.first)
-        let header = try XCTUnwrap(table.tableHeaderView)
-        XCTAssertEqual(header.bounds.maxY - heading.convert(heading.bounds, to: header).maxY, 8, accuracy: 0.5)
     }
 
+    /// Android RouteRunningCard: a badge header, then divided "%s 방면" rows with "HH:mm – HH:mm" at the trailing edge.
     @MainActor
     func testStopRouteTimesStayAtTrailingEdgeWithLongDestinations() throws {
-        let cell = BusFirstLastCellView(style: .default, reuseIdentifier: BusFirstLastCellView.reuseIdentifier)
-        let labels = allLabels(in: cell)
-        let destinations = labels.filter { $0.numberOfLines == 1 && $0.font.pointSize == 14 }
-        let times = labels.filter { $0.font.pointSize == 15 }
-        XCTAssertEqual(destinations.count, 2)
+        let card = BusStopRouteCardView()
+        card.configure(route: "3100N", directions: [
+            BusStopRouteDirection(terminal: "아주 긴 이름의 종점 정류장 아주 긴 이름", first: "05:00", last: "23:59"),
+            BusStopRouteDirection(terminal: "새솔고", first: "06:40", last: "00:40")
+        ])
+        card.frame = CGRect(x: 0, y: 0, width: 280, height: 200)
+        card.layoutIfNeeded()
+        let badge = try XCTUnwrap(descendants(of: card).compactMap { $0 as? BusRouteBadgeView }.first)
+        let badgeFrame = badge.convert(badge.bounds, to: card)
+        XCTAssertEqual(badgeFrame.minX, 16, accuracy: 0.5)
+        XCTAssertEqual(badge.bounds.height, 22, accuracy: 0.5)
+        let times = allLabels(in: card).filter { $0.text?.contains(" – ") == true }
+        let destinations = allLabels(in: card).filter { $0.text?.hasSuffix(" 방면") == true }
         XCTAssertEqual(times.count, 2)
-        for destination in destinations {
-            destination.text = String(format: String(localized: "bus.stop.destination_format"), "아주 긴 이름의 종점 정류장")
-            XCTAssertTrue(destination.text?.hasSuffix(" 방면") == true)
-            XCTAssertEqual(destination.lineBreakMode, .byTruncatingTail)
-        }
-        for time in times { time.text = "05:00–23:59" }
-        cell.frame = CGRect(x: 0, y: 0, width: 280, height: 100)
-        cell.layoutIfNeeded()
+        XCTAssertEqual(destinations.count, 2)
+        XCTAssertEqual(times.first?.text, "05:00 – 23:59")
         for time in times {
-            XCTAssertEqual(time.convert(time.bounds, to: cell.contentView).maxX, 260, accuracy: 0.5)
+            XCTAssertEqual(time.convert(time.bounds, to: card).maxX, 264, accuracy: 0.5)
             XCTAssertGreaterThanOrEqual(time.bounds.width, time.intrinsicContentSize.width)
-            XCTAssertEqual(time.textAlignment, .right)
+        }
+        for destination in destinations {
+            let frame = destination.convert(destination.bounds, to: card)
+            XCTAssertEqual(frame.minX, 16, accuracy: 0.5)
+            XCTAssertGreaterThan(frame.minY, badgeFrame.maxY)
+            XCTAssertEqual(destination.numberOfLines, 1)
         }
     }
 
@@ -159,18 +113,37 @@ final class BusComponentTests: XCTestCase {
         }
     }
 
+    /// Android BusTimetableScreen HourBlock: "6시" in a 44 column, minute cells "%02d" over the route in a 4-column
+    /// grid, the next bus filled with the route hero colour. (Replaces the old one-row-per-departure list and the
+    /// "기점 출발 기준" footnote, which Android does not show.)
     @MainActor
-    func testTimetableFootnoteFitsOneLine() throws {
-        let footer = BusTimetableCardFooterView()
-        footer.configure(showsCard: true)
-        footer.frame = CGRect(x: 0, y: 0, width: 390, height: BusTimetableCardFooterView.height(showsCard: true, width: 390))
-        footer.layoutIfNeeded()
-        let label = try XCTUnwrap(allLabels(in: footer).first)
-        XCTAssertEqual(label.convert(label.bounds, to: footer).minY, HYUMetrics.Layout.contentToFootnote, accuracy: 0.5)
-        XCTAssertEqual(label.numberOfLines, 1)
-        XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
-        XCTAssertLessThanOrEqual(label.bounds.height, 17)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(label.attributedText).size().width, label.bounds.width)
+    func testTimetableHourBlockShowsMinuteGrid() throws {
+        let cell = BusTimetableHourBlockCell(style: .default, reuseIdentifier: BusTimetableHourBlockCell.reuseIdentifier)
+        let rows: [BusTimetableRowModel] = [0, 10, 20, 30, 40].enumerated().map { index, minute in
+            BusTimetableRowModel(
+                entry: BusTimetableEntry(route: "3102", minutes: 6 * 60 + minute, isFirst: index == 0, isLast: false),
+                state: index == 0 ? .past : (index == 1 ? .next(minutesUntil: 5) : .upcoming)
+            )
+        }
+        cell.configure(
+            BusTimetableHourGroup(hour: 6, rows: rows), theme: SettingsStyle.Android.busRed, stopID: 216_000_379,
+            showsDivider: false, topGap: 16
+        )
+        cell.frame = CGRect(x: 0, y: 0, width: 390, height: 400)
+        cell.layoutIfNeeded()
+        let labels = allLabels(in: cell).compactMap { $0.attributedText?.string }
+        XCTAssertTrue(labels.contains("6시"))
+        XCTAssertTrue(labels.contains("00"))
+        XCTAssertTrue(labels.contains("40"))
+        let cells = descendants(of: cell).compactMap { $0 as? BusTimetableMinuteCell }
+        XCTAssertEqual(cells.count, 5)
+        // 4 columns, then a second line.
+        XCTAssertEqual(cells[0].convert(cells[0].bounds, to: cell).minY, cells[3].convert(cells[3].bounds, to: cell).minY, accuracy: 0.5)
+        XCTAssertGreaterThan(cells[4].convert(cells[4].bounds, to: cell).minY, cells[0].convert(cells[0].bounds, to: cell).maxY)
+        XCTAssertGreaterThanOrEqual(cells[0].bounds.height, 52)
+        XCTAssertEqual(cells[1].accessibilityIdentifier, "bus.timetable.next")
+        XCTAssertEqual(cells[1].accessibilityLabel, "06:10 3102번, 다음 버스 5분 후")
+        XCTAssertEqual(cells[0].accessibilityLabel, "06:00 3102번, 지난 버스, 첫차")
     }
 
     @MainActor
@@ -186,7 +159,7 @@ final class BusComponentTests: XCTestCase {
     }
 
     @MainActor
-    func testDepartureLogSheetKeepsBadgesCompactAtNarrowWidth() {
+    func testDepartureLogSheetKeepsBadgesCompactAtNarrowWidth() throws {
         let controller = BusLogVC(stopID: 1, routes: [], routeNames: ["10-1", "3102"], stopName: "한양대")
         controller.loadViewIfNeeded()
         controller.view.frame = CGRect(x: 0, y: 0, width: 320, height: 640)
@@ -196,17 +169,22 @@ final class BusComponentTests: XCTestCase {
         XCTAssertTrue(badges.allSatisfy { $0.bounds.width < 70 && $0.bounds.width > 0 })
         let tables = descendants(of: controller.view).compactMap { $0 as? UITableView }
         XCTAssertEqual(tables.count, 3)
-        XCTAssertTrue(tables.allSatisfy { $0.bounds.width > 60 })
+        XCTAssertTrue(tables.allSatisfy { !$0.isScrollEnabled })
         XCTAssertTrue(descendants(of: controller.view).contains { $0.accessibilityIdentifier == "bus.log.expand" })
+        // Android BusSheet: "출발 기록" with an X close button.
+        let title = try XCTUnwrap(allLabels(in: controller.view).first { $0.accessibilityIdentifier == "bus.log.title" })
+        XCTAssertEqual(title.text, String(localized: "bus.c.log_sheet_title"))
+        XCTAssertTrue(descendants(of: controller.view).contains { $0.accessibilityIdentifier == "bus.log.close" })
     }
 
     func testArrivalRowLayout() {
         let row = BusArrivalRowView()
-        row.configure(realtimeModel(isLowFloor: true))
+        row.configure(realtimeModel(isLowFloor: true), showsSeparator: false)
         row.setNeedsLayout()
         row.layoutIfNeeded()
         let size = row.systemLayoutSizeFitting(CGSize(width: 343, height: UIView.layoutFittingCompressedSize.height))
-        XCTAssertGreaterThanOrEqual(size.height, 64)
+        // User feedback: 10 + 22 + 1 + 16 + 10 (was a 64 minimum).
+        XCTAssertEqual(size.height, 59, accuracy: 1)
         XCTAssertFalse(allLabels(in: row).contains { $0.text == String(localized: "bus.realtime.low.floor") })
     }
 
@@ -215,40 +193,42 @@ final class BusComponentTests: XCTestCase {
         card.configure(BusSectionContent(routeNames: [], stopName: "", rows: [], isLoading: true))
         card.setNeedsLayout()
         card.layoutIfNeeded()
-        let size = card.systemLayoutSizeFitting(
-            CGSize(width: 343, height: UIView.layoutFittingCompressedSize.height),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel
-        )
-        XCTAssertEqual(size.height, BusSectionCardView.headerMinHeight + 3 * 64 + 44, accuracy: 1)
-        XCTAssertEqual(BusSectionCardView.headerMinHeight, 56)
+        let size = card.systemLayoutSizeFitting(CGSize(width: 343, height: UIView.layoutFittingCompressedSize.height))
+        // Android BusCardHeader is min 56 (was 48 on iOS).
+        // Skeleton rows follow the arrival-row height (59, was 64).
+        XCTAssertEqual(size.height, 56 + 3 * 59 + 44, accuracy: 1)
     }
 
-    func testRowsShowRouteNumbersAsTextOnEveryTab() {
+    /// Android BusArrivalRowItem shows the route number as plain text in the theme colour, not a badge.
+    func testRowsShowRouteNumberTextOnEveryTab() throws {
         for routes in [["10-1"], ["3102"], ["3100", "3101", "3100N"], ["7070", "9090"], ["50"]] {
             let card = BusSectionCardView()
             card.configure(BusSectionContent(
                 routeNames: routes, stopName: String(localized: "bus.stop.main_gate"),
-                rows: [BusArrivalRowModel(route: routes[0], isRealtime: true, stopsBefore: 123,
+                rows: [BusArrivalRowModel(route: routes[0], isRealtime: true, primary: .stopsBefore(123),
                                           remaining: .minutes(69), seats: .unknown, isLowFloor: false,
                                           destinationArrival: nil)], isLoading: false
             ))
-            card.frame = CGRect(x: 0, y: 0, width: 320, height: 156)
+            card.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
             card.layoutIfNeeded()
             XCTAssertTrue(descendants(of: card).compactMap { $0 as? BusRouteBadgeView }.isEmpty)
-            let route = descendants(of: card).compactMap { $0 as? UILabel }.first { $0.accessibilityIdentifier == "bus.row.route" }
-            XCTAssertEqual(route?.text, routes[0])
-            XCTAssertEqual(route?.textColor, BusDisplayLogic.routeTextColor(routes[0]))
+            let row = try XCTUnwrap(descendants(of: card).compactMap { $0 as? BusArrivalRowView }.first)
+            let route = try XCTUnwrap(allLabels(in: row).first { $0.text == routes[0] })
+            let theme = SettingsStyle.Android.busTheme(routeName: routes[0])
+            XCTAssertEqual(route.attributedText?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor, theme.text)
+            XCTAssertEqual(route.convert(route.bounds, to: row).minX, 16, accuracy: 0.5)
+            XCTAssertEqual(card.stopInfoButton.bounds.size, CGSize(width: 48, height: 48))
         }
     }
 
     func testArrivalRowRendersMinutesOverAnHour() {
         let row = BusArrivalRowView()
-        let model = BusArrivalRowModel(route: "10-1", isRealtime: false, stopsBefore: nil,
+        let model = BusArrivalRowModel(route: "10-1", isRealtime: false, primary: .waitingAtOrigin,
                                        remaining: .minutes(69), seats: .unknown, isLowFloor: false,
                                        destinationArrival: nil)
-        row.configure(model)
+        row.configure(model, showsSeparator: false)
         XCTAssertTrue(row.accessibilityLabel?.contains("69분") == true)
+        // Not "1시간 9분". (Timetable rows now end with Android's "시간표 기준", so match the hour form only.)
         XCTAssertFalse(row.accessibilityLabel?.contains("1시간") == true)
     }
 
@@ -256,14 +236,21 @@ final class BusComponentTests: XCTestCase {
         view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 
+    func testTimetableLayoutMetrics() {
+        XCTAssertEqual(BusTimetableHourBlockCell.cellMinHeight, 52)
+        XCTAssertEqual(BusTimetableHourBlockCell.gridSpacing, 6)
+        XCTAssertEqual(BusTimetableHourBlockCell.hourColumnWidth, 44)
+    }
+
     func testArrivalRowRendersKoreanETA() {
         let row = BusArrivalRowView()
-        row.configure(realtimeModel(isLowFloor: false))
+        row.configure(realtimeModel(isLowFloor: false), showsSeparator: false)
         XCTAssertTrue(row.accessibilityLabel?.contains("상록수역 14:30 도착") == true)
         XCTAssertTrue(row.accessibilityLabel?.contains("잔여 3석") == true)
         XCTAssertTrue(row.accessibilityLabel?.contains("7분") == true)
         XCTAssertTrue(row.accessibilityLabel?.contains("3정류장 전") == true)
         XCTAssertFalse(row.accessibilityLabel?.contains("bus.realtime") == true)
+        XCTAssertFalse(row.accessibilityLabel?.contains("bus.c.") == true)
     }
 
     func testTimetableEmptyStateRendersKoreanText() {
@@ -303,7 +290,7 @@ final class BusComponentTests: XCTestCase {
 
     private func realtimeModel(isLowFloor: Bool) -> BusArrivalRowModel {
         BusArrivalRowModel(
-            route: "3102", isRealtime: true, stopsBefore: 3, remaining: .minutes(7),
+            route: "3102", isRealtime: true, primary: .stopsBefore(3), remaining: .minutes(7),
             seats: .available(3), isLowFloor: isLowFloor, destinationArrival: "14:30", destinationName: "상록수역"
         )
     }
@@ -346,132 +333,146 @@ extension BusComponentTests {
     }
 
     @MainActor
-    func testStopRouteDirectionsFollowBadgeWidthAndAlignWithinCard() throws {
-        for width: CGFloat in [280, 320, 390] {
-            var directionPositions: [CGFloat] = []
-            for route in ["10", "3100N", "3101"] {
-                let cell = BusFirstLastCellView(style: .default, reuseIdentifier: BusFirstLastCellView.reuseIdentifier)
-                let badge = try XCTUnwrap(descendants(of: cell).compactMap { $0 as? BusRouteBadgeView }.first)
-                badge.configure(route: route)
-                let destinations = allLabels(in: cell).filter { $0.numberOfLines == 1 && $0.font.pointSize == 14 }
-                for destination in destinations { destination.text = "한양대학교 방면" }
-                let times = allLabels(in: cell).filter { $0.font.pointSize == 15 }
-                for time in times { time.text = "05:00–23:59" }
-                cell.frame = CGRect(x: 0, y: 0, width: width, height: 100)
-                cell.layoutIfNeeded()
-                XCTAssertEqual(badge.bounds.width, badge.intrinsicContentSize.width, accuracy: 0.5)
-                XCTAssertEqual(badge.convert(badge.bounds, to: cell.contentView).minX, 20, accuracy: 0.5)
-                let badgeEnd = badge.convert(badge.bounds, to: cell.contentView).maxX
-                for destination in destinations {
-                    XCTAssertEqual(
-                        destination.convert(destination.bounds, to: cell.contentView).minX,
-                        badgeEnd + 8,
-                        accuracy: 0.5
-                    )
-                }
-                try directionPositions.append(XCTUnwrap(destinations.first).convert(.zero, to: cell.contentView).x)
-                for time in times {
-                    XCTAssertEqual(time.convert(time.bounds, to: cell.contentView).maxX, width - 20, accuracy: 0.5)
-                    XCTAssertGreaterThanOrEqual(time.bounds.width, time.intrinsicContentSize.width)
-                }
-            }
-            XCTAssertGreaterThan(directionPositions[1], directionPositions[0])
-        }
+    func testStopRouteCardWithoutTimesShowsNoTimetableLine() throws {
+        let card = BusStopRouteCardView()
+        card.configure(route: "10-1", directions: [])
+        card.frame = CGRect(x: 0, y: 0, width: 320, height: 120)
+        card.layoutIfNeeded()
+        XCTAssertTrue(allLabels(in: card).contains { $0.text == String(localized: "bus.c.stop_no_timetable") })
+        let badge = try XCTUnwrap(descendants(of: card).compactMap { $0 as? BusRouteBadgeView }.first)
+        XCTAssertEqual(badge.bounds.width, badge.intrinsicContentSize.width, accuracy: 0.5)
+        XCTAssertEqual(badge.backgroundColor, SettingsStyle.Android.busBadgeGreen)
     }
 }
 
 extension BusComponentTests {
-    @MainActor
-    func testHeaderShowsDirectionAndEmptyRowHasNoIcon() throws {
-        let card = BusSectionCardView()
-        card.configure(BusSectionContent(
-            routeNames: ["62"], stopName: "Stop", rows: [], isLoading: false, direction: "Ansan"
-        ))
-        card.frame = CGRect(x: 0, y: 0, width: 375, height: 300)
-        card.layoutIfNeeded()
-        let direction = try XCTUnwrap(descendants(of: card).first { $0.accessibilityIdentifier == "bus.section.direction" } as? UILabel)
-        XCTAssertFalse(direction.isHidden)
-        XCTAssertEqual(direction.attributedText?.string, String(format: String(localized: "bus.realtime.direction.%@"), "Ansan"))
-        XCTAssertEqual(card.stopInfoButton.tintColor, SettingsStyle.Color.link)
-        let empty = try XCTUnwrap(descendants(of: card).first { $0.accessibilityIdentifier == "bus.section.empty" })
-        XCTAssertFalse(descendants(of: empty).contains { $0 is UIImageView })
-        XCTAssertGreaterThanOrEqual(empty.bounds.height, 88)
-        XCTAssertFalse(descendants(of: card.timetableButton).contains { $0 is UIImageView })
-        XCTAssertEqual(BusRealtimeSections.directionName(for: BusRealtimeSectionSpec(
-            stopID: 216_000_690, routes: [], routeNames: [], stopName: ""
-        )), String(localized: "bus.realtime.direction.ansan"))
-    }
-
-    @MainActor
-    func testEveryRowHasAnInsetDividerAndRouteText() {
+    /// Android BusCardHeader: stop name 17 over "%s 방면", a primary info icon, and no divider under the header.
+    func testSectionHeaderShowsDirectionSubtitle() throws {
         let card = BusSectionCardView()
         card.configure(BusSectionContent(
             routeNames: ["10-1"], stopName: String(localized: "bus.stop.main_gate"),
             rows: [
-                BusArrivalRowModel(route: "10-1", isRealtime: true, stopsBefore: 3,
+                BusArrivalRowModel(route: "10-1", isRealtime: true, primary: .stopsBefore(3),
                                    remaining: .minutes(5), seats: .unknown, isLowFloor: false,
-                                   destinationArrival: nil),
-                BusArrivalRowModel(route: "10-1", isRealtime: true, stopsBefore: 2,
-                                   remaining: .minutes(8), seats: .unknown, isLowFloor: false,
                                    destinationArrival: nil)
-            ], isLoading: false
+            ], isLoading: false, direction: "상록수역"
         ))
         card.frame = CGRect(x: 0, y: 0, width: 375, height: 200)
         card.layoutIfNeeded()
-        let rows = descendants(of: card).compactMap { $0 as? BusArrivalRowView }
-        XCTAssertEqual(rows.count, 2)
-        for row in rows {
-            let divider = row.subviews.first { $0.backgroundColor == SettingsStyle.Color.separator }
-            XCTAssertNotNil(divider)
-            XCTAssertEqual(divider?.frame.minX ?? 0, 16, accuracy: 0.5)
-        }
+        let subtitle = try XCTUnwrap(allLabels(in: card).first { $0.text == "상록수역 방면" })
+        XCTAssertFalse(subtitle.isHidden)
+        XCTAssertEqual(card.stopInfoButton.tintColor, SettingsStyle.Color.accent)
+        XCTAssertTrue(allLabels(in: card).contains { $0.text == String(localized: "bus.c.card_timetable") })
+        XCTAssertTrue(allLabels(in: card).contains { $0.text == String(localized: "bus.c.card_log") })
+        XCTAssertFalse(descendants(of: card).contains { $0 is UIImageView && !($0.superview is UIButton) })
     }
 
+    /// Android rowSubtitle: realtime rows read "2전 · 22석 · 15:05 도착"; timetable-based rows only the arrival time.
     @MainActor
-    func testArrivalRowShowsSubtitleUnderMinutes() {
+    func testArrivalRowSubtitleFollowsAndroid() throws {
+        let realtime = BusArrivalRowModel(route: "3102", isRealtime: true, primary: .stopsBefore(2),
+                                          remaining: .minutes(4), seats: .available(22), isLowFloor: false,
+                                          destinationArrival: "15:05")
+        XCTAssertEqual(BusArrivalRowView.subtitle(realtime).string, "2전 · 22석 · 15:05 도착")
+        let timetable = BusArrivalRowModel(route: "10-1", isRealtime: false, primary: .waitingAtOrigin,
+                                           remaining: .minutes(28), seats: .unknown, isLowFloor: false,
+                                           destinationArrival: "22:33")
+        XCTAssertEqual(BusArrivalRowView.subtitle(timetable).string, "22:33 도착")
+        let full = BusArrivalRowModel(route: "3102", isRealtime: true, primary: .stopsBefore(5),
+                                      remaining: .minutes(9), seats: .full, isLowFloor: false,
+                                      destinationArrival: nil)
+        let fullText = BusArrivalRowView.subtitle(full)
+        XCTAssertEqual(fullText.string, "5전 · 0석")
+        let zero = (fullText.string as NSString).range(of: "0석")
+        XCTAssertEqual(fullText.attribute(.foregroundColor, at: zero.location, effectiveRange: nil) as? UIColor,
+                       SettingsStyle.Android.error)
+
         let row = BusArrivalRowView()
-        row.configure(realtimeModel(isLowFloor: false))
+        row.configure(timetable, showsSeparator: false)
         row.frame = CGRect(x: 0, y: 0, width: 375, height: 64)
         row.layoutIfNeeded()
-        let subtitle = BusArrivalRowView.subtitle(realtimeModel(isLowFloor: false)).string
-        XCTAssertEqual(subtitle, [
-            String(format: String(localized: "bus.realtime.stops_before.short.%lld"), 3),
-            String(format: String(localized: "bus.realtime.seats.%lld"), 3),
-            String(format: String(localized: "bus.realtime.arrive_time.%@"), "14:30")
-        ].joined(separator: " · "))
-        let label = descendants(of: row).compactMap { $0 as? UILabel }.first { $0.attributedText?.string == subtitle }
-        let minutesLabel = descendants(of: row).compactMap { $0 as? UILabel }.first {
-            $0.text == BusDisplayLogic.remainingText(.minutes(7))
-        }
-        XCTAssertNotNil(label)
-        XCTAssertNotNil(minutesLabel)
-        if let label, let minutesLabel {
-            let subtitleFrame = label.convert(label.bounds, to: row)
-            let minutesFrame = minutesLabel.convert(minutesLabel.bounds, to: row)
-            XCTAssertGreaterThan(subtitleFrame.minY, minutesFrame.maxY)
-            XCTAssertEqual(subtitleFrame.maxX, minutesFrame.maxX, accuracy: 1)
-        }
+        let subtitle = try XCTUnwrap(allLabels(in: row).first { $0.text == "22:33 도착" })
+        let minutes = try XCTUnwrap(allLabels(in: row).first { $0.text == BusDisplayLogic.remainingText(.minutes(28)) })
+        XCTAssertGreaterThan(subtitle.convert(subtitle.bounds, to: row).minY, minutes.convert(minutes.bounds, to: row).maxY)
+        XCTAssertEqual(subtitle.convert(subtitle.bounds, to: row).maxX, minutes.convert(minutes.bounds, to: row).maxX, accuracy: 1)
+        XCTAssertEqual(minutes.attributedText?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor,
+                       SettingsStyle.Color.secondaryText)
     }
 
     @MainActor
-    func testFullSeatsBoldOnlyTheZeroSeatSpan() throws {
-        let model = BusArrivalRowModel(route: "3102", isRealtime: true, stopsBefore: 4, remaining: .minutes(9),
-                                       seats: .full, isLowFloor: false, destinationArrival: nil)
-        let subtitle = BusArrivalRowView.subtitle(model)
-        let zero = String(format: String(localized: "bus.realtime.seats.%lld"), 0)
-        let range = (subtitle.string as NSString).range(of: zero)
-        XCTAssertNotEqual(range.location, NSNotFound)
-        XCTAssertEqual(subtitle.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor, SettingsStyle.Color.error)
-        XCTAssertEqual(subtitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor, SettingsStyle.Color.secondaryText)
-    }
-
-    @MainActor
-    func testScheduledRowReadsAsTimetableBased() {
+    func testSoonRowUsesAccentText() throws {
         let row = BusArrivalRowView()
-        row.configure(BusArrivalRowModel(route: "10-1", isRealtime: false, stopsBefore: nil, remaining: .minutes(5),
-                                         seats: .unknown, isLowFloor: false, destinationArrival: nil))
-        XCTAssertTrue(row.accessibilityLabel?.hasSuffix(String(localized: "bus.realtime.a11y.timetable")) == true)
-        XCTAssertFalse(row.accessibilityLabel?.contains(String(localized: "bus.realtime.stops_before.short.%lld")) == true)
+        row.configure(BusArrivalRowModel(route: "62", isRealtime: true, primary: .stopsBefore(1), remaining: .soon,
+                                         seats: .unknown, isLowFloor: false, destinationArrival: nil), showsSeparator: true)
+        let soon = try XCTUnwrap(allLabels(in: row).first { $0.text == String(localized: "bus.c.soon_arrival") })
+        XCTAssertEqual(soon.attributedText?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor,
+                       SettingsStyle.Android.accentText)
+    }
+
+    /// A failed refetch shows the error block only while nothing loaded covers the current cards; it never turns
+    /// empty cards into "no service".
+    func testTopStateShowsErrorOnlyWithoutDataForCurrentCards() {
+        let entry = BusHeroEntry(stopID: 1, row: BusArrivalRowModel(
+            route: "62", isRealtime: true, primary: .stopsBefore(1), remaining: .minutes(3),
+            seats: .unknown, isLowFloor: false, destinationArrival: nil, minutes: 3))
+        XCTAssertEqual(BusRealtimeTopState.resolve(lastRequestFailed: true, hasData: false, isLoading: false, hero: []), .failed)
+        XCTAssertEqual(BusRealtimeTopState.resolve(lastRequestFailed: true, hasData: false, isLoading: true, hero: []), .failed)
+        XCTAssertEqual(BusRealtimeTopState.resolve(lastRequestFailed: true, hasData: true, isLoading: false, hero: [entry]), .hero([entry]))
+        XCTAssertEqual(BusRealtimeTopState.resolve(lastRequestFailed: false, hasData: false, isLoading: true, hero: []), .loading)
+        XCTAssertEqual(BusRealtimeTopState.resolve(lastRequestFailed: false, hasData: true, isLoading: false, hero: []), .noService)
+    }
+
+    func testTopStateDataCoverageFollowsTheCurrentCards() {
+        let city = BusRealtimeSectionSpec(stopID: 10, routes: [1, 2], routeNames: ["1", "2"], stopName: "A")
+        let seoul = BusRealtimeSectionSpec(stopID: 20, routes: [3], routeNames: ["3"], stopName: "B")
+        let loaded: Set<BusRouteStop> = [.init(route: 1, stop: 10), .init(route: 2, stop: 10)]
+        XCTAssertTrue(BusRealtimeTopState.hasData(for: [city], loaded: loaded))
+        // The stops changed (new location group): the old response does not cover the new cards.
+        XCTAssertFalse(BusRealtimeTopState.hasData(for: [city, seoul], loaded: loaded))
+        XCTAssertFalse(BusRealtimeTopState.hasData(for: [city], loaded: []))
+    }
+
+    @MainActor
+    func testHeroShowsShortNameMinutesAndBadgeLine() throws {
+        let hero = BusHeroView()
+        hero.configure([
+            BusHeroEntry(stopID: 216_000_379, row: BusArrivalRowModel(
+                route: "3102", isRealtime: true, primary: .stopsBefore(2), remaining: .minutes(4),
+                seats: .available(22), isLowFloor: false, destinationArrival: "15:05", minutes: 4)),
+            BusHeroEntry(stopID: 216_000_719, row: BusArrivalRowModel(
+                route: "3101", isRealtime: true, primary: .stopsBefore(7), remaining: .minutes(10),
+                seats: .full, isLowFloor: false, destinationArrival: nil, minutes: 10))
+        ])
+        hero.frame = CGRect(x: 0, y: 0, width: 350, height: 160)
+        hero.layoutIfNeeded()
+        let texts = allLabels(in: hero).compactMap { $0.attributedText?.string ?? $0.text }
+        XCTAssertTrue(texts.contains(String(localized: "home.bus.stop.convention.short")))
+        XCTAssertTrue(texts.contains("4" + String(localized: "bus.c.minutes_unit")))
+        XCTAssertTrue(texts.contains("2전 · 22석"))
+        // A full bus and the arrival time never show in the hero.
+        XCTAssertTrue(texts.contains("7전"))
+        XCTAssertFalse(texts.contains { $0.contains("15:05") || $0.contains("0석") })
+        XCTAssertEqual(hero.backgroundColor, SettingsStyle.Android.busRed.hero)
+        XCTAssertTrue(hero.isAccessibilityElement)
+    }
+
+    @MainActor
+    func testCapsuleSegmentKeepsIdentifiersAndFollowsTone() throws {
+        let segment = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: SettingsStyle.Android.busGreenTone)
+        segment.configure(items: ["A", "B", "C"].map { .init(title: $0) }, selected: 0)
+        segment.frame = CGRect(x: 0, y: 0, width: 350, height: 42)
+        segment.layoutIfNeeded()
+        XCTAssertEqual(segment.button(at: 2)?.accessibilityIdentifier, "viewpager.tab.2")
+        XCTAssertEqual(segment.layer.cornerRadius, 21, accuracy: 0.5)
+        XCTAssertEqual(segment.backgroundColor, SettingsStyle.Android.busGreenTone.track)
+        XCTAssertEqual(segment.button(at: 0)?.backgroundColor, SettingsStyle.Android.busGreenTone.selected)
+        segment.tone = SettingsStyle.Android.busRedTone
+        XCTAssertEqual(segment.button(at: 0)?.backgroundColor, SettingsStyle.Android.busRedTone.selected)
+        var selected: Int?
+        segment.onSelect = { selected = $0 }
+        (segment.button(at: 1) as? UIButton)?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(selected, 1)
+        XCTAssertTrue(segment.button(at: 1)?.accessibilityTraits.contains(.selected) == true)
     }
 }
 

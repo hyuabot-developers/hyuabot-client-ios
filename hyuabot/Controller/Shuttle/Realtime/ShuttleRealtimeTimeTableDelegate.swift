@@ -74,6 +74,8 @@ class ShuttleRealtimeTimeTableDelegate: NSObject {
     let stopID: ShuttleStopEnum
     var activeBoardingAlarmKeys: Set<String> = []
     var showsInitialSkeleton = true
+    var showEntireTimetable: (@MainActor (ShuttleStopEnum, Int) -> Void)?
+    var transferViewProvider: ((ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) -> [ShuttleTransferInfoView])?
     private var expandedRow: Int?
 
     required init(
@@ -89,7 +91,6 @@ class ShuttleRealtimeTimeTableDelegate: NSObject {
 }
 
 extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewDataSource {
-    /// The stop's departures in order (departure-order mode); the realtime tab's summary card reads the first.
     var timetableData: [ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order]? {
         let shuttle = ShuttleRealtimeData.shared
         return switch stopID {
@@ -107,16 +108,48 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
         1
     }
 
+    /// Android order card: "%s 출발" header, the rows, then one "%s 방면 시간표" link per direction.
+    private var linkDestinations: [String] {
+        ShuttleDisplayLogic.destinationKeys(stopID: ShuttleDisplayLogic.stopKey(stopID))
+    }
+
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        CGFloat.leastNormalMagnitude
+        ShuttleOrderCardHeaderView.height
     }
 
     func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
-        ShuttleRealtimeFooterView.cardGap + ShuttleRealtimeFooterView.timetableButtonHeight
+        showsInitialSkeleton ? ShuttleRealtimeFooterView.cardGap : ShuttleOrderCardFooterView.height(linkCount: linkDestinations.count)
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        nil
+        let header = tableView.dequeueReusableHeaderFooterView(
+            withIdentifier: ShuttleOrderCardHeaderView.reuseIdentifier
+        ) as? ShuttleOrderCardHeaderView
+        header?.configure(stopName: Self.stopName(stopID))
+        return header
+    }
+
+    func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        guard !showsInitialSkeleton,
+              let footer = tableView.dequeueReusableHeaderFooterView(
+                  withIdentifier: ShuttleOrderCardFooterView.reuseIdentifier
+              ) as? ShuttleOrderCardFooterView else { return nil }
+        let stopID = stopID
+        footer.configure(directions: linkDestinations.map(ShuttleDisplayLogic.directionName(destinationKey:))) { [weak self] section in
+            self?.showEntireTimetable?(stopID, section)
+        }
+        return footer
+    }
+
+    static func stopName(_ stop: ShuttleStopEnum) -> String {
+        switch stop {
+        case .dormiotryOut: String(localized: "shuttle.stop.dormitory.out")
+        case .shuttlecockOut: String(localized: "shuttle.stop.shuttlecock.out")
+        case .station: String(localized: "shuttle.stop.station")
+        case .terminal: String(localized: "shuttle.stop.terminal")
+        case .jungangStation: String(localized: "shuttle.stop.jungang.station")
+        case .shuttlecockIn: String(localized: "shuttle.stop.shuttlecock.in")
+        }
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
@@ -124,11 +157,14 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
             return ShuttleRealtimeCellView.informationRowHeight
         }
         if isExpansionRow(indexPath) {
-            // Android shows transfers only on direction cards, so the departure-order panel holds just the actions.
-            return ShuttleExpandedTransferCellView.preferredHeight(transferView: nil)
+            let item = expandedRow.flatMap { timetableData?.indices.contains($0) == true ? timetableData?[$0] : nil }
+            return ShuttleExpandedTransferCellView.preferredHeight(transferViews: item.flatMap { transferViewProvider?($0) } ?? [])
         }
         if hasNoEntries {
             return UITableView.automaticDimension
+        }
+        if indexPath.row == expandedRow {
+            return ShuttleRealtimeCellView.expandedRowHeight
         }
         return ShuttleRealtimeCellView.informationRowHeight
     }
@@ -175,9 +211,9 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
             ) as? ShuttleExpandedTransferCellView else { return UITableViewCell() }
             let item = data[expandedRow]
             let stopID = stopID
-            expandedCell.setCardBottomRounded(expandedRow == min(data.count, 8) - 1)
+            expandedCell.setCardBottomRounded(false)
             expandedCell.setup(
-                transferView: nil,
+                transferViews: transferViewProvider?(item) ?? [],
                 isAlarmActive: isBoardingAlarmActive(stopID: stopID, item: item),
                 onAlarm: { [weak self] in self?.showAlarmVC(stopID, item) },
                 onStops: { [weak self] in self?.showViaVC(item) }
@@ -187,8 +223,12 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
         let row = dataRow(for: indexPath)
         guard data.indices.contains(row) else { return UITableViewCell() }
         let cell = dequeueRealtimeCell(from: tableView, for: indexPath)
-        cell.showsTopSeparator = row > 0
-        cell.setCardCorners(isFirst: row == 0, isLast: row == min(data.count, 8) - 1 && expandedRow != row)
+        cell.showsTopSeparator = true
+        cell.setCardCorners(isFirst: false, isLast: false)
+        cell.onBoardingCheck = { [weak tableView] in
+            guard let tableView else { return }
+            ShuttleRealtimeCellView.presentBoardingCheck(from: tableView)
+        }
         let item = data[row]
         cell.setupUI(
             stopID: stopID,

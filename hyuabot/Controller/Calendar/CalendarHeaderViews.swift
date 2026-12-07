@@ -132,3 +132,15 @@ private final class CategoryChipButton: UIButton {
         fatalError("init(coder:) has not been implemented")
     }
 }
+
+/// Month grid container whose `outsetHitView` (the month nav) may hang outside its bounds; touches over that
+/// subview's frame still reach it instead of being dropped by the container's own bounds check.
+final class CalendarCardHitView: UIView {
+    weak var outsetHitView: UIView?
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if super.point(inside: point, with: event) { return true }
+        guard let outsetHitView, !outsetHitView.isHidden, outsetHitView.superview === self else { return false }
+        return outsetHitView.frame.contains(point)
+    }
+}

@@ -10,106 +10,72 @@ import XCTest
 
 @MainActor
 final class CommuterBusComponentTests: XCTestCase {
-    func testStandardScreenRendersHeroSegmentsAndBus() throws {
+    func testStandardScreenRendersHeroSelectedRouteAndBus() throws {
         let vc = makeScreen(.standard)
-        XCTAssertFalse(try XCTUnwrap(view("commuter.timeline", in: vc)).isHidden)
-        XCTAssertFalse(try XCTUnwrap(view("commuter.hero", in: vc)).isHidden)
-        let card = try XCTUnwrap(view("commuter.hero.card", in: vc))
-        XCTAssertEqual(card.backgroundColor, SettingsStyle.Color.brandDeep)
-        XCTAssertTrue(card.accessibilityLabel?.contains("06:46") == true)
-        XCTAssertNotNil(view("commuter.bus", in: vc))
-        let route = try XCTUnwrap(view("commuter.route.4", in: vc) as? UIControl)
+        XCTAssertFalse(try XCTUnwrap(findView(withIdentifier: "commuter.timeline", in: vc.view)).isHidden)
+        XCTAssertNotNil(findView(withIdentifier: "commuter.bus", in: vc.view))
+        XCTAssertTrue(try visible("commuter.hero", in: vc.view))
+        let route = try XCTUnwrap(findView(withIdentifier: "commuter.route.4", in: vc.view))
         XCTAssertTrue(route.accessibilityTraits.contains(.selected))
-        XCTAssertNotNil(view("commuter.route.D", in: vc))
-        XCTAssertEqual(try XCTUnwrap(view("commuter.stop.3", in: vc)).backgroundColor, SettingsStyle.Color.brandTint)
-        XCTAssertNil(view("commuter.notice.off", in: vc))
-        XCTAssertTrue(try XCTUnwrap(view("commuter.location_off", in: vc)).isHidden)
+        XCTAssertFalse(try XCTUnwrap(findView(withIdentifier: "commuter.route.D", in: vc.view)).accessibilityTraits.contains(.selected))
+        XCTAssertFalse(try visible("commuter.location_off", in: vc.view))
         XCTAssertNil(vc.navigationItem.rightBarButtonItem)
         XCTAssertEqual(vc.title, String(localized: "campus.commuter.title"))
         XCTAssertEqual(vc.view.accessibilityIdentifier, "commuter.root")
     }
 
-    func testRemovedElementsAreGone() {
-        let vc = makeScreen(.standard)
-        for identifier in ["commuter.direction.toCampus", "commuter.direction.fromCampus", "commuter.chip", "commuter.gap"] {
-            XCTAssertNil(view(identifier, in: vc), identifier)
-        }
-    }
-
     func testLoadingShowsSkeletonInsteadOfTimeline() throws {
         let vc = makeScreen(.loading)
-        XCTAssertFalse(try XCTUnwrap(view("commuter.skeleton", in: vc)).isHidden)
-        XCTAssertFalse(try XCTUnwrap(view("commuter.skeleton.hero", in: vc)).isHidden)
-        XCTAssertTrue(try XCTUnwrap(view("commuter.timeline", in: vc)).isHidden)
-        let routes = try XCTUnwrap(view("commuter.routes", in: vc))
-        XCTAssertFalse(routes.isHidden)
-        XCTAssertEqual(routes.alpha, 0.5)
-        XCTAssertNil(view("state.error", in: vc))
+        XCTAssertTrue(try visible("commuter.skeleton", in: vc.view))
+        XCTAssertTrue(try XCTUnwrap(findView(withIdentifier: "commuter.timeline", in: vc.view)).isHidden)
+        XCTAssertFalse(try visible("commuter.hero", in: vc.view))
     }
 
-    func testWeekendShowsOffNoticeWithoutHero() throws {
-        let vc = makeScreen(.weekend)
-        XCTAssertFalse(try XCTUnwrap(view("commuter.notice.off", in: vc)).isHidden)
-        XCTAssertTrue(try XCTUnwrap(view("commuter.hero", in: vc)).isHidden)
-        XCTAssertNil(view("commuter.bus", in: vc))
-        XCTAssertFalse(try XCTUnwrap(view("commuter.timeline", in: vc)).isHidden)
+    /// Android has no weekend or vacation notice: an off day shows the route map without hero, note or bus.
+    func testOffDayShowsRouteMapOnly() throws {
+        let vc = makeScreen(.off)
+        XCTAssertFalse(try visible("commuter.hero", in: vc.view))
+        XCTAssertFalse(try visible("commuter.location_off", in: vc.view))
+        XCTAssertNil(findView(withIdentifier: "commuter.bus", in: vc.view))
+        XCTAssertNotNil(findView(withIdentifier: "commuter.stop.0", in: vc.view))
     }
 
-    func testFromCampusShowsPartialNotice() throws {
+    func testFromCampusShowsUnknownTimesNote() throws {
         let vc = makeScreen(.from)
-        XCTAssertFalse(try XCTUnwrap(view("commuter.notice.partial", in: vc)).isHidden)
+        XCTAssertTrue(try visible("commuter.unknown_times", in: vc.view))
+        XCTAssertTrue(try XCTUnwrap(findView(withIdentifier: "commuter.route.D", in: vc.view)).accessibilityTraits.contains(.selected))
     }
 
-    func testNoLocationFoldExpandsAndRouteSelectionShowsReset() throws {
+    func testNoLocationShowsNoteFoldExpandsAndRoutePickShowsReset() throws {
         let vc = makeScreen(.noLocation)
-        let fold = try XCTUnwrap(view("commuter.fold", in: vc) as? UIControl)
+        XCTAssertTrue(try visible("commuter.location_off", in: vc.view))
+        let fold = try XCTUnwrap(findView(withIdentifier: "commuter.fold", in: vc.view) as? UIControl)
         fold.sendActions(for: .touchUpInside)
         vc.view.layoutIfNeeded()
-        XCTAssertNil(view("commuter.fold", in: vc))
+        XCTAssertNil(findView(withIdentifier: "commuter.fold", in: vc.view))
 
-        let routeD = try XCTUnwrap(view("commuter.route.D", in: vc) as? UIControl)
+        let routeD = try XCTUnwrap(findView(withIdentifier: "commuter.route.D", in: vc.view) as? UIButton)
         routeD.sendActions(for: .touchUpInside)
         vc.view.layoutIfNeeded()
-        let selected = try XCTUnwrap(view("commuter.route.D", in: vc) as? UIControl)
-        XCTAssertTrue(selected.accessibilityTraits.contains(.selected))
-        let reset = try XCTUnwrap(vc.navigationItem.rightBarButtonItem)
+        let selectedD = try XCTUnwrap(findView(withIdentifier: "commuter.route.D", in: vc.view))
+        XCTAssertTrue(selectedD.accessibilityTraits.contains(.selected))
+        let reset = try XCTUnwrap(vc.navigationItem.rightBarButtonItem?.customView as? UIButton)
         XCTAssertEqual(reset.accessibilityIdentifier, "commuter.reset_nearest")
-        (reset.customView as? UIButton)?.sendActions(for: .touchUpInside)
+        reset.sendActions(for: .touchUpInside)
         XCTAssertNil(vc.navigationItem.rightBarButtonItem)
-        XCTAssertTrue(try XCTUnwrap(view("commuter.route.4", in: vc) as? UIControl).accessibilityTraits.contains(.selected))
+        XCTAssertTrue(try XCTUnwrap(findView(withIdentifier: "commuter.route.4", in: vc.view)).accessibilityTraits.contains(.selected))
     }
 
-    func testManualRouteShowsResetInNavigationBar() {
-        let vc = makeScreen(.manualRoute)
-        XCTAssertEqual(vc.navigationItem.rightBarButtonItem?.accessibilityIdentifier, "commuter.reset_nearest")
-    }
+    func testDepartedHeroAndErrorState() throws {
+        let departed = makeScreen(.departed)
+        let hero = try XCTUnwrap(findView(withIdentifier: "commuter.hero", in: departed.view))
+        XCTAssertFalse(hero.isHidden)
+        XCTAssertTrue(hero.accessibilityLabel?.contains(String(localized: "commuter.c.departed_note")) == true)
 
-    func testLocationOffNoteOnlyOnRunningDays() throws {
-        XCTAssertFalse(try XCTUnwrap(view("commuter.location_off", in: makeScreen(.locationOff))).isHidden)
-        let weekend = makeScreen(.weekend)
-        weekend.apply(
-            routes: CommuterDebugFixture.routes,
-            context: CommuterDebugFixture.scenario(.weekend).context,
-            locationGranted: false
-        )
-        XCTAssertTrue(try XCTUnwrap(view("commuter.location_off", in: weekend)).isHidden)
-    }
-
-    func testRefreshKeepsContentVisible() throws {
-        let vc = makeScreen(.refresh)
-        XCTAssertTrue(try XCTUnwrap(view("commuter.skeleton", in: vc)).isHidden)
-        XCTAssertFalse(try XCTUnwrap(view("commuter.timeline", in: vc)).isHidden)
-        XCTAssertNil(vc.navigationItem.rightBarButtonItem)
-    }
-
-    func testErrorShowsOnlyWithoutContent() throws {
-        let vc = makeScreen(.error)
-        XCTAssertNotNil(view("state.error", in: vc))
-        XCTAssertTrue(try XCTUnwrap(view("commuter.timeline", in: vc)).isHidden)
-        let scenario = CommuterDebugFixture.scenario(.standard)
-        vc.apply(routes: scenario.routes, context: scenario.context, failed: true)
-        XCTAssertNil(view("state.error", in: vc))
-        XCTAssertFalse(try XCTUnwrap(view("commuter.timeline", in: vc)).isHidden)
+        let failed = makeScreen(.error)
+        XCTAssertTrue(try visible("commuter.error", in: failed.view))
+        XCTAssertTrue(try XCTUnwrap(findView(withIdentifier: "commuter.timeline", in: failed.view)).isHidden)
+        XCTAssertNil(findView(withIdentifier: "commuter.route.4", in: failed.view))
     }
 
     func testApplyDrivenScreenKeepsFixedClockAndDoesNotReload() {
@@ -118,44 +84,58 @@ final class CommuterBusComponentTests: XCTestCase {
         vc.beginAppearanceTransition(true, animated: false)
         vc.endAppearanceTransition()
         vc.view.layoutIfNeeded()
-        XCTAssertNotNil(view("commuter.bus", in: vc))
-        XCTAssertNil(view("commuter.notice.off", in: vc))
+        XCTAssertNotNil(findView(withIdentifier: "commuter.bus", in: vc.view))
     }
 
-    func testMapButtonPresentsStopSheet() throws {
+    /// Redrawing an unchanged board keeps the same row views, so VoiceOver focus survives the minute tick.
+    func testUnchangedStateKeepsTimelineRows() throws {
         let vc = makeScreen(.standard)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        window.rootViewController = vc
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        let button = try XCTUnwrap(view("commuter.map.3", in: vc) as? UIControl)
-        button.sendActions(for: .touchUpInside)
-        let sheet = try XCTUnwrap(vc.presentedViewController as? CommuterStopMapSheetVC)
-        sheet.loadViewIfNeeded()
-        XCTAssertEqual(sheet.sheetPresentationController?.detents.map(\.identifier), [.large])
-        XCTAssertFalse(sheet.mapView.isScrollEnabled)
-        XCTAssertFalse(sheet.mapView.isZoomEnabled)
-        XCTAssertEqual(sheet.mapView.annotations.count, 1)
-        XCTAssertNotNil(find("commuter.map_sheet.open", in: sheet.view))
+        let before = try XCTUnwrap(firstStop(in: vc.view))
+        let scenario = CommuterDebugFixture.scenario(.standard)
+        vc.apply(routes: scenario.routes, context: scenario.context, isLoading: false)
+        XCTAssertTrue(firstStop(in: vc.view) === before)
+
+        let timeline = CommuterTimelineView()
+        let model = CommuterBusLogic.makeModel(routes: scenario.routes, context: scenario.context, selection: .auto)
+        timeline.configure(rows: model.rows)
+        let first = try XCTUnwrap(firstStop(in: timeline))
+        timeline.configure(rows: model.rows)
+        XCTAssertTrue(firstStop(in: timeline) === first)
+        timeline.configure(rows: [])
+        XCTAssertNil(firstStop(in: timeline))
+    }
+
+    private func firstStop(in view: UIView) -> UIView? {
+        if view.accessibilityIdentifier?.hasPrefix("commuter.stop.") == true { return view }
+        for subview in view.subviews {
+            if let result = firstStop(in: subview) { return result }
+        }
+        return nil
     }
 
     private func makeScreen(_ mode: CommuterDebugFixture.Mode) -> CommuterBusVC {
         let vc = CommuterBusVC(autoLoad: false)
         vc.loadViewIfNeeded()
-        vc.apply(CommuterDebugFixture.scenario(mode))
-        vc.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let scenario = CommuterDebugFixture.scenario(mode)
+        vc.apply(routes: scenario.routes, context: scenario.context, isLoading: scenario.isLoading, failed: scenario.failed)
         vc.view.layoutIfNeeded()
         return vc
     }
 
-    private func view(_ identifier: String, in vc: UIViewController) -> UIView? {
-        find(identifier, in: vc.view)
+    /// True when the view and every ancestor are shown.
+    private func visible(_ identifier: String, in root: UIView) throws -> Bool {
+        var view: UIView? = try XCTUnwrap(findView(withIdentifier: identifier, in: root))
+        while let current = view, current !== root {
+            if current.isHidden { return false }
+            view = current.superview
+        }
+        return true
     }
 
-    private func find(_ identifier: String, in view: UIView) -> UIView? {
+    private func findView(withIdentifier identifier: String, in view: UIView) -> UIView? {
         if view.accessibilityIdentifier == identifier { return view }
         for subview in view.subviews {
-            if let result = find(identifier, in: subview) { return result }
+            if let result = findView(withIdentifier: identifier, in: subview) { return result }
         }
         return nil
     }

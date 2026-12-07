@@ -23,7 +23,6 @@ final class SubwayDisplayLogicTests: XCTestCase {
         let scheduled = SubwayDisplayLogic.arrivalRow(info(minutes: 1, realtime: false))
         XCTAssertEqual(scheduled.minutesText, String(format: String(localized: "subway.realtime.minutes.%lld"), 1))
         XCTAssertFalse(scheduled.isSoon)
-        XCTAssertEqual(scheduled.subtitle, String(localized: "subway.realtime.a11y.timetable"))
         let statusSoon = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, status: 3))
         XCTAssertTrue(statusSoon.isSoon)
         XCTAssertEqual(statusSoon.subtitle, String(format: String(localized: "subway.realtime.status.departed.%@"), "Station"))
@@ -62,7 +61,8 @@ final class SubwayDisplayLogicTests: XCTestCase {
             route.second?.trailingText,
             String(format: String(localized: "subway.transfer.departure.%@"), "14:21")
         )
-        XCTAssertEqual(route.waitText, String(format: String(localized: "subway.transfer.wait.minutes.%lld"), 5))
+        // Android transfer rows show "N분 대기" (subway.c.wait_minutes) instead of the dotted station + wait text.
+        XCTAssertEqual(route.waitText, String(format: String(localized: "subway.c.wait_minutes"), 5))
         let direct = SubwayDisplayLogic.transferRoute(
             SubwayTransferRouteInfo(
                 first: .init(line: .line4, terminalName: "Terminal", minutes: 0),
@@ -101,24 +101,12 @@ final class SubwayDisplayLogicTests: XCTestCase {
     }
 
     func testSectionsAndCaps() {
-        // The summary card shows the first train, so the cards list the rest.
-        let arrivals = [info(minutes: 5, realtime: true), info(minutes: 12, realtime: true)]
+        let arrivals = [info(minutes: 5, realtime: true)]
         let sections = SubwayDisplayLogic.lineSections(line: .line4, up: arrivals, down: [])
         XCTAssertEqual(sections.count, 2)
-        if case let .arrivals(rows) = sections[0].rows {
-            XCTAssertEqual(rows.map(\.minutesText), [String(format: String(localized: "subway.realtime.minutes.%lld"), 12)])
-        } else {
-            XCTFail("Expected arrival rows")
-        }
+        XCTAssertFalse(sections[0].isEmpty)
         XCTAssertTrue(sections[1].isEmpty)
-        XCTAssertEqual(sections[1].emptyMessage, String(localized: "subway.realtime.empty.title"))
         XCTAssertEqual(sections[0].timetable?.heading, .up)
-        let onlyOne = SubwayDisplayLogic.lineSections(
-            line: .suin, up: [info(minutes: 5, realtime: true)], down: [info(minutes: 7, realtime: false, last: true)]
-        )
-        XCTAssertTrue(onlyOne[0].isEmpty)
-        XCTAssertEqual(onlyOne[0].emptyMessage, String(localized: "subway.realtime.empty.no_more"))
-        XCTAssertEqual(onlyOne[1].emptyMessage, String(localized: "subway.realtime.empty.last"))
         let route = SubwayTransferRouteInfo(
             first: .init(line: .line4, terminalName: "Terminal", minutes: 1),
             transferStation: nil,
@@ -127,10 +115,9 @@ final class SubwayDisplayLogicTests: XCTestCase {
         )
         let transfers = SubwayDisplayLogic.transferSections(toIncheon: Array(repeating: route, count: 5), toHanyang: [], now: now)
         XCTAssertEqual(transfers.count, 2)
-        XCTAssertEqual(transfers[0].title, String(localized: "subway.direction.transfer.up"))
+        // Android transfer cards are titled by the boarding station ("한대앞 출발").
+        XCTAssertEqual(transfers[0].title, String(localized: "subway.c.transfer_from_hanyang"))
         XCTAssertEqual(transfers[0].badge, .transfer(from: .line4, to: .suin))
-        XCTAssertEqual(transfers[1].badge, .transfer(from: .suin, to: .line4))
-        XCTAssertEqual(transfers[1].emptyMessage, String(localized: "subway.realtime.empty.transfer.today"))
         XCTAssertFalse(transfers[0].isEmpty)
         XCTAssertTrue(transfers[1].isEmpty)
         if case let .transfers(rows) = transfers[0].rows {
@@ -200,11 +187,9 @@ final class SubwayDisplayLogicTests: XCTestCase {
         let collapsed = SubwayDisplayLogic.timetableLayout(departures, nowMinutes: 14 * 60 + 5, expanded: false, merged: false)
         XCTAssertEqual(collapsed.hiddenPastCount, 1)
         XCTAssertTrue(collapsed.groups.first?.rows.first?.isNext == true)
-        XCTAssertEqual(collapsed.groups.first?.rows.first?.terminalName, "B")
         XCTAssertEqual(
-            collapsed.groups.first?.rows.first?.accessibilityLabel,
-            "14:10 " + String(format: String(localized: "subway.transfer.destination.%@"), "B") + ", "
-                + String(format: String(localized: "subway.timetable.a11y.next.%lld"), 5)
+            collapsed.groups.first?.rows.first?.nextText,
+            String(format: String(localized: "subway.minutes.after.%lld"), 5)
         )
         let expanded = SubwayDisplayLogic.timetableLayout(departures, nowMinutes: 14 * 60 + 5, expanded: true, merged: false)
         XCTAssertEqual(expanded.hiddenPastCount, 0)
@@ -214,20 +199,11 @@ final class SubwayDisplayLogicTests: XCTestCase {
         XCTAssertFalse(unknown.groups.flatMap(\.rows).contains(where: \.isNext))
         let allPast = SubwayDisplayLogic.timetableLayout(departures, nowMinutes: 15 * 60, expanded: false, merged: false)
         XCTAssertEqual(allPast.hiddenPastCount, 2)
-        XCTAssertEqual(expanded.groups.first?.title, String(format: String(localized: "subway.timetable.hour.%@"), "14"))
+        let overnight = SubwayDisplayLogic.departures([("00:30", "A")], line: .suin)
         XCTAssertEqual(
-            expanded.groups.first?.accessibilityLabel,
-            String(format: String(localized: "subway.timetable.hour.a11y.%lld"), 14)
-        )
-        XCTAssertTrue(expanded.groups.first?.rows.first?.accessibilityLabel.hasSuffix(String(localized: "subway.chip.first")) == true)
-        // After midnight the hour still reads "00"; only VoiceOver says it is after midnight.
-        let overnight = SubwayDisplayLogic.timetableLayout(
-            SubwayDisplayLogic.departures([("00:30", "A")], line: .suin), nowMinutes: nil, expanded: false, merged: false
-        ).groups.first
-        XCTAssertEqual(overnight?.title, String(format: String(localized: "subway.timetable.hour.%@"), "00"))
-        XCTAssertEqual(
-            overnight?.accessibilityLabel,
-            String(format: String(localized: "subway.timetable.hour.midnight.a11y.%lld"), 0)
+            SubwayDisplayLogic.timetableLayout(overnight, nowMinutes: nil, expanded: false, merged: false)
+                .groups.first?.title,
+            String(format: String(localized: "subway.timetable.hour.after.midnight.%@"), "00")
         )
     }
 

@@ -222,13 +222,15 @@ class CoachMarkView: UIView {
         let topEdge = safeAreaInsets.top + 16
         let bottomEdge = bounds.height - safeAreaInsets.bottom - 16
 
-        let tooltipY: CGFloat = if belowY + tooltipH < bottomEdge {
+        let preferredY: CGFloat = if belowY + tooltipH < bottomEdge {
             belowY
         } else if aboveY >= topEdge {
             aboveY
         } else {
             max(topEdge, bounds.midY - tooltipH / 2)
         }
+        // A target scrolled above the screen gives a negative belowY; never place the tooltip off screen.
+        let tooltipY = min(max(preferredY, topEdge), max(topEdge, bottomEdge - tooltipH))
         let tooltipX = max(20, min(bounds.width - maxWidth - 20, holeRect.midX - maxWidth / 2))
 
         tooltip.alpha = 0
@@ -349,6 +351,9 @@ extension UIViewController {
         onComplete: (() -> Void)? = nil
     ) -> Bool {
         guard CoachMarkManager.shared.shouldShowPage(pageId, version: version) else { return false }
+        // A screen pushed without animation (deep link) can reach viewDidAppear before its first layout pass;
+        // zero-sized targets would end the tour silently without marking it shown.
+        view.layoutIfNeeded()
         let validItems = items.filter { item in
             guard let view = item.targetView else { return false }
             return view.window != nil && !view.isHidden

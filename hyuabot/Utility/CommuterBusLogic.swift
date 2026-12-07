@@ -2,16 +2,14 @@
 //  CommuterBusLogic.swift
 //  hyuabot
 //
-//  Pure commuter bus rules. Mirrors the Android client's CommuterLogic.kt.
-//
 
 import Api
+import CoreGraphics
 import Foundation
 
 enum CommuterDirection: String, CaseIterable, Equatable { case toCampus, fromCampus }
 
 struct CommuterStop: Equatable {
-    /// HH:mm. 00:00 (not fixed) is nil.
     let time: String?
     let name: String
     let detail: String
@@ -39,30 +37,27 @@ struct CommuterServiceContext: Equatable {
     var date: Foundation.Date
     var nowMinutes: Int
     var periodType: String?
-    var periodEndDay: Foundation.Date?
     var holidayType: String?
-    var nextRunDay: Foundation.Date?
     var userLocation: ShuttleGeoCoordinate?
 }
 
-/// `routeName == nil` follows the automatic (nearest stop) route. A route also fixes the direction.
+/// `routeName == nil` means the automatic (nearest stop) route. A route also fixes the direction.
 struct CommuterSelection: Equatable {
     var routeName: String?
     var expanded: Bool
-    static let auto = CommuterSelection(routeName: nil, expanded: false)
+
+    init(routeName: String? = nil, expanded: Bool = false) {
+        self.routeName = routeName
+        self.expanded = expanded
+    }
+
+    static let auto = CommuterSelection()
 }
 
-enum CommuterPhase: Equatable { case off, beforeRun, finished, running }
-enum CommuterOffReason: Equatable { case halt, vacationSession, vacation, weekend }
-struct CommuterOffNotice: Equatable {
-    let reason: CommuterOffReason
-    /// The next service day. Nil while the next semester is still being looked up.
-    let nextRunDay: Foundation.Date?
-}
+/// `departed`: a from-campus route has already left campus and can no longer be boarded.
+enum CommuterPhase: Equatable { case off, beforeRun, finished, running, departed }
 
-enum CommuterPeriodSubtitle: Equatable { case semester(endDay: Foundation.Date), weekdaysOnly }
-
-/// One cell of the route segment row.
+/// One capsule segment of the route row (CommuterScreen.kt RouteSegments).
 struct CommuterRouteItem: Equatable {
     let name: String
     let summary: String
@@ -70,9 +65,12 @@ struct CommuterRouteItem: Equatable {
     let isSelected: Bool
 }
 
+enum CommuterClockAction: Equatable { case tick(nowMinutes: Int), reloadContext }
+
 enum CommuterHeroKind: Equatable { case near, next, first }
 
-/// Hero card: the nearby (otherwise next or first) boarding stop of the selected route.
+/// The hero card: the boarding stop near me (else the next or first one) and the route's terminal.
+/// `minutesLeft` is nil once the stop's time has passed or is unknown.
 struct CommuterHero: Equatable {
     let kind: CommuterHeroKind
     let routeName: String
@@ -84,10 +82,10 @@ struct CommuterHero: Equatable {
     let terminal: CommuterStop
 }
 
-enum CommuterClockAction: Equatable { case tick(nowMinutes: Int), reloadContext }
 enum CommuterRail: Equatable { case hidden, brand, done, split }
 enum CommuterDot: Equatable { case near, passed, filled, hollow }
 enum CommuterStopTag: Equatable { case departure, arrival }
+
 struct CommuterStopRow: Equatable {
     let index: Int
     let stop: CommuterStop
@@ -96,40 +94,56 @@ struct CommuterStopRow: Equatable {
     let tag: CommuterStopTag?
     let dot: CommuterDot
     let railTop: CommuterRail
-    /// `.split`: travelled colour above the bus marker, brand colour below it.
+    /// `.split`: passed colour above the bus marker, brand colour below it.
     let railBottom: CommuterRail
     /// The bus of the current segment is between this stop and the next one.
     let hasBus: Bool
-    /// Separator above the row: only when the previous row is a plain stop and this row isn't the near row.
+    /// A divider above the body: only when the previous row is a plain stop and this row is not the near stop.
     let hasSeparator: Bool
 }
 
-enum CommuterTimelineRow: Equatable { case fold(hiddenCount: Int, passed: Bool), stop(CommuterStopRow) }
+enum CommuterTimelineRow: Equatable {
+    /// Earlier stops folded away. The dashed rail uses the passed colour once the bus has gone by.
+    case fold(hiddenCount: Int, passed: Bool)
+    case stop(CommuterStopRow)
+}
+
+/// For the Campus tab hero: nil on days without service.
+struct CommuterRouteSummary: Equatable {
+    let routeName: String
+    let phase: CommuterPhase
+}
 
 struct CommuterScreenModel: Equatable {
     let routes: [CommuterRouteItem]
     let showsResetToNearest: Bool
     let autoRouteName: String?
     let selectedRouteName: String?
-    /// Weekday in semester and not a halt day. False shows the route map without hero or bus marker.
+    /// A weekday in semester. When false there is no hero and no bus marker, only the route map.
     let running: Bool
     let hero: CommuterHero?
     let rows: [CommuterTimelineRow]
-    // iOS-only extras.
-    let subtitle: CommuterPeriodSubtitle
-    let offNotice: CommuterOffNotice?
-    let isPartial: Bool
+
+    var summary: CommuterRouteSummary? {
+        hero.map { CommuterRouteSummary(routeName: $0.routeName, phase: $0.phase) }
+    }
+
+    var selectedDirection: CommuterDirection {
+        routes.first(where: \.isSelected)?.direction ?? .toCampus
+    }
+
+    var hasUnknownTimes: Bool {
+        rows.contains { if case .stop(let row) = $0 { row.stop.time == nil } else { false } }
+    }
 }
 
 enum CommuterBusLogic {
-    static let noonMinutes = 720
     static let timeZone: TimeZone = {
         guard let zone = TimeZone(identifier: "Asia/Seoul") else {
             preconditionFailure("Asia/Seoul time zone is unavailable")
         }
         return zone
     }()
-
     static var calendar: Calendar {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = timeZone
@@ -158,43 +172,6 @@ enum CommuterBusLogic {
             preconditionFailure("Invalid Gregorian date")
         }
         return date
-    }
-
-    static func nextWeekday(after date: Foundation.Date) -> Foundation.Date {
-        var next = date
-        repeat {
-            guard let followingDay = calendar.date(byAdding: .day, value: 1, to: next) else {
-                preconditionFailure("Cannot advance Gregorian date")
-            }
-            next = followingDay
-        } while [1, 7].contains(calendar.component(.weekday, from: next))
-        return calendar.startOfDay(for: next)
-    }
-
-    static func firstWeekday(onOrAfter date: Foundation.Date) -> Foundation.Date {
-        var next = calendar.startOfDay(for: date)
-        while [1, 7].contains(calendar.component(.weekday, from: next)) {
-            guard let followingDay = calendar.date(byAdding: .day, value: 1, to: next) else {
-                preconditionFailure("Cannot advance Gregorian date")
-            }
-            next = followingDay
-        }
-        return next
-    }
-
-    static func periodBoundaryDay(_ isoDateTime: String) -> Foundation.Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let instant = formatter.date(from: isoDateTime) ?? {
-            formatter.formatOptions = [.withInternetDateTime]
-            return formatter.date(from: isoDateTime)
-        }()
-        guard let instant else { return nil }
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = .gmt
-        let parts = utc.dateComponents([.year, .month, .day], from: instant)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
-        return self.day(year: year, month: month, day: day)
     }
 
     static func queryDateString(_ date: Foundation.Date) -> String {
@@ -231,15 +208,11 @@ enum CommuterBusLogic {
         }
     }
 
-    static func autoDirection(nowMinutes: Int) -> CommuterDirection {
-        nowMinutes < noonMinutes ? .toCampus : .fromCampus
-    }
-
-    /// The route with the nearest boarding stop in `direction`, otherwise the first route in that direction.
-    static func routeFor(routes: [CommuterRoute], context: CommuterServiceContext, direction: CommuterDirection) -> String? {
-        nearestStop(routes: routes, context: context, direction: direction)?.routeName
-            ?? routes.first(where: { $0.direction == direction })?.name
-    }
+    /// Partial to-campus routes count as finished this long after their last known time.
+    static let partialFinishMarginMinutes = 90
+    /// How long a from-campus route shows "이미 출발" after it leaves campus, before it counts as finished.
+    static let departedWindowMinutes = 30
+    static let noonMinutes = 720
 
     private struct NearestStop {
         let routeName: String
@@ -247,51 +220,42 @@ enum CommuterBusLogic {
         let meters: Double
     }
 
+    static func autoDirection(nowMinutes: Int) -> CommuterDirection {
+        nowMinutes < noonMinutes ? .toCampus : .fromCampus
+    }
+
     private static func isBoarding(_ route: CommuterRoute, _ stop: CommuterStop) -> Bool {
         route.direction == .toCampus ? !stop.isCampus : stop.isCampus
     }
 
-    /// Nearest boarding stop within one route. To-campus routes leave out their destination (the last stop).
-    private static func nearestIn(route: CommuterRoute, context: CommuterServiceContext) -> NearestStop? {
+    /// The nearest boarding stop on one route. A to-campus route leaves out its destination (the last stop).
+    private static func nearestIn(_ route: CommuterRoute, context: CommuterServiceContext) -> NearestStop? {
         guard let location = context.userLocation else { return nil }
         var near: NearestStop?
         for (index, stop) in route.stops.enumerated() {
             let destination = route.direction == .toCampus && index == route.stops.count - 1
             guard !destination, isBoarding(route, stop), stop.hasCoordinate else { continue }
             let distance = meters(from: location, to: ShuttleGeoCoordinate(latitude: stop.latitude, longitude: stop.longitude))
-            if distance < (near?.meters ?? .infinity) {
+            if near == nil || distance < (near?.meters ?? .infinity) {
                 near = NearestStop(routeName: route.name, index: index, meters: distance)
             }
         }
         return near
     }
 
-    /// Nearest boarding stop over every route in `direction`; picks the automatic route.
+    /// The nearest boarding stop over every route of a direction: picks the automatic route.
     private static func nearestStop(
         routes: [CommuterRoute], context: CommuterServiceContext, direction: CommuterDirection
     ) -> NearestStop? {
         routes.filter { $0.direction == direction }
-            .compactMap { nearestIn(route: $0, context: context) }
+            .compactMap { nearestIn($0, context: context) }
             .min { $0.meters < $1.meters }
     }
 
-    private static func serviceNotice(
-        context: CommuterServiceContext, running: Bool, semester: Bool, weekend: Bool
-    ) -> CommuterOffNotice? {
-        guard !running else { return nil }
-        let reason: CommuterOffReason
-        if context.holidayType == "halt" {
-            reason = .halt
-        } else if !semester {
-            reason = context.periodType == "vacation_session" ? .vacationSession : .vacation
-        } else if weekend {
-            reason = .weekend
-        } else {
-            return nil
-        }
-        // Vacation needs the next semester's first weekday, which loads after the first draw.
-        let fallback = reason == .halt || reason == .weekend ? nextWeekday(after: context.date) : nil
-        return CommuterOffNotice(reason: reason, nextRunDay: context.nextRunDay ?? fallback)
+    /// The route with my nearest boarding stop in a direction, else that direction's first route.
+    static func routeFor(routes: [CommuterRoute], context: CommuterServiceContext, direction: CommuterDirection) -> String? {
+        nearestStop(routes: routes, context: context, direction: direction)?.routeName
+            ?? routes.first(where: { $0.direction == direction })?.name
     }
 
     static func makeModel(routes: [CommuterRoute], context: CommuterServiceContext, selection: CommuterSelection) -> CommuterScreenModel {
@@ -299,9 +263,6 @@ enum CommuterBusLogic {
         let weekend = weekday == 1 || weekday == 7 || context.holidayType == "weekends"
         let semester = context.periodType == "semester"
         let running = semester && !weekend && context.holidayType != "halt"
-        let subtitle: CommuterPeriodSubtitle = semester
-            ? context.periodEndDay.map { .semester(endDay: $0) } ?? .weekdaysOnly : .weekdaysOnly
-        let offNotice = serviceNotice(context: context, running: running, semester: semester, weekend: weekend)
         let autoRoute = routeFor(routes: routes, context: context, direction: autoDirection(nowMinutes: context.nowMinutes))
         let current = routes.first(where: { $0.name == (selection.routeName ?? autoRoute) })
             ?? routes.first(where: { $0.name == autoRoute })
@@ -313,42 +274,20 @@ enum CommuterBusLogic {
         guard let current, !current.stops.isEmpty else {
             return CommuterScreenModel(
                 routes: items, showsResetToNearest: reset, autoRouteName: autoRoute, selectedRouteName: nil,
-                running: running, hero: nil, rows: [], subtitle: subtitle, offNotice: offNotice, isPartial: false
+                running: running, hero: nil, rows: []
             )
         }
-        // The near stop is searched within the selected route, so a manually picked route keeps its highlight.
-        let nearIndex = nearestIn(route: current, context: context)?.index
-        let stops = current.stops
-        let partial = stops.contains { $0.time == nil }
-        let firstMinutes = minutes(stops[0].time ?? "") ?? 0
-        let lastMinutes = minutes(stops[stops.count - 1].time ?? "")
-        let phase: CommuterPhase
-        if !running {
-            phase = .off
-        } else if context.nowMinutes < firstMinutes {
-            phase = .beforeRun
-        } else if !partial, context.nowMinutes >= (lastMinutes ?? 0) {
-            phase = .finished
-        } else {
-            phase = .running
-        }
-        let segment = currentSegment(stops: stops, phase: phase, partial: partial, nowMinutes: context.nowMinutes)
+        // On first open the near stop comes from every route; after a pick it is the nearest one on that route.
+        let nearHere = nearestIn(current, context: context)
+        let (hero, rows) = timeline(current: current, context: context, selection: selection, running: running, nearIndex: nearHere?.index)
         return CommuterScreenModel(
-            routes: items,
-            showsResetToNearest: reset,
-            autoRouteName: autoRoute,
-            selectedRouteName: current.name,
-            running: running,
-            hero: running ? hero(current: current, phase: phase, nowMinutes: context.nowMinutes, nearIndex: nearIndex) : nil,
-            rows: timelineRows(current: current, phase: phase, segment: segment, nearIndex: nearIndex, expanded: selection.expanded),
-            subtitle: subtitle,
-            offNotice: offNotice,
-            isPartial: partial
+            routes: items, showsResetToNearest: reset, autoRouteName: autoRoute, selectedRouteName: current.name,
+            running: running, hero: hero, rows: rows
         )
     }
 
     private static func currentSegment(stops: [CommuterStop], phase: CommuterPhase, partial: Bool, nowMinutes: Int) -> Int {
-        guard phase == .running, !partial else { return -1 }
+        guard phase == .running || phase == .departed, !partial else { return -1 }
         for index in 0 ..< stops.count - 1 {
             let start = minutes(stops[index].time ?? "") ?? 0
             let end = minutes(stops[index + 1].time ?? "") ?? 0
@@ -357,8 +296,45 @@ enum CommuterBusLogic {
         return -1
     }
 
-    /// Hero stop: the near stop, else the first boarding stop at or after now (before or during service), else stop 0.
-    private static func hero(current: CommuterRoute, phase: CommuterPhase, nowMinutes: Int, nearIndex: Int?) -> CommuterHero {
+    private static func lastKnownMinutes(_ stops: [CommuterStop]) -> Int? {
+        stops.compactMap { $0.time.flatMap(minutes) }.max()
+    }
+
+    private static func routePhase(
+        of route: CommuterRoute, nowMinutes now: Int, running: Bool
+    ) -> CommuterPhase {
+        let stops = route.stops
+        let partial = stops.contains { $0.time == nil }
+        let firstMinutes = minutes(stops[0].time ?? "") ?? 0
+        let lastMinutes = minutes(stops[stops.count - 1].time ?? "")
+        let fromCampus = route.direction == .fromCampus
+        // From campus: the last departure among the campus boarding stops. Unknown times mean no departure moment.
+        let leaves = fromCampus ? lastKnownMinutes(stops.filter { isBoarding(route, $0) }) : nil
+        // To campus with no time at all: the end is unknown, so it stays running.
+        let lastKnown = partial && !fromCampus ? lastKnownMinutes(stops) : nil
+        if !running { return .off }
+        if now < firstMinutes { return .beforeRun }
+        if !partial, now >= (lastMinutes ?? 0) { return .finished }
+        if let leaves, now >= leaves + departedWindowMinutes { return .finished }
+        if let leaves, now >= leaves { return .departed }
+        if let lastKnown, now >= lastKnown + partialFinishMarginMinutes { return .finished }
+        return .running
+    }
+
+    private static func timeline(
+        current: CommuterRoute, context: CommuterServiceContext, selection: CommuterSelection,
+        running: Bool, nearIndex: Int?
+    ) -> (CommuterHero?, [CommuterTimelineRow]) {
+        let partial = current.stops.contains { $0.time == nil }
+        let phase = routePhase(of: current, nowMinutes: context.nowMinutes, running: running)
+        let segment = currentSegment(stops: current.stops, phase: phase, partial: partial, nowMinutes: context.nowMinutes)
+        let hero = running ? makeHero(current: current, phase: phase, now: context.nowMinutes, nearIndex: nearIndex) : nil
+        let rows = timelineRows(current: current, phase: phase, segment: segment, nearIndex: nearIndex, expanded: selection.expanded)
+        return (hero, rows)
+    }
+
+    /// Hero stop: near me, else the first boarding stop from now (before or while running), else the first stop.
+    private static func makeHero(current: CommuterRoute, phase: CommuterPhase, now: Int, nearIndex: Int?) -> CommuterHero {
         let stops = current.stops
         let index: Int
         let kind: CommuterHeroKind
@@ -366,19 +342,19 @@ enum CommuterBusLogic {
             index = nearIndex
             kind = .near
         } else {
-            let upcoming = phase == .running || phase == .beforeRun
-                ? stops.indices.first { index in
-                    guard let at = minutes(stops[index].time ?? "") else { return false }
-                    return isBoarding(current, stops[index]) && at >= nowMinutes
-                }
-                : nil
-            index = upcoming ?? 0
+            var next = -1
+            if phase == .running || phase == .beforeRun {
+                next = stops.indices.first { candidate in
+                    guard let at = minutes(stops[candidate].time ?? "") else { return false }
+                    return isBoarding(current, stops[candidate]) && at >= now
+                } ?? -1
+            }
+            index = max(next, 0)
             kind = index == 0 ? .first : .next
         }
         let stop = stops[index]
-        let left = minutes(stop.time ?? "").flatMap { at in
-            at - nowMinutes >= 0 && phase != .finished ? at - nowMinutes : nil
-        }
+        let at = minutes(stop.time ?? "")
+        let left: Int? = if let at, at - now >= 0, phase != .finished, phase != .departed { at - now } else { nil }
         return CommuterHero(
             kind: kind, routeName: current.name, routeSummary: current.summary, direction: current.direction,
             phase: phase, minutesLeft: left, stop: stop, terminal: stops[stops.count - 1]
@@ -391,19 +367,18 @@ enum CommuterBusLogic {
         let stops = current.stops
         let last = stops.count - 1
         var anchor = nearIndex ?? segment
-        if segment >= 0, let nearIndex {
-            anchor = min(segment + 1, nearIndex)
-        }
+        if segment >= 0, let nearIndex { anchor = min(segment + 1, nearIndex) }
         let foldTo = !expanded && anchor > 2 ? anchor - 1 : 0
         var rows: [CommuterTimelineRow] = []
-        if foldTo > 0 {
-            rows.append(.fold(hiddenCount: foldTo, passed: segment >= 0))
-        }
+        if foldTo > 0 { rows.append(.fold(hiddenCount: foldTo, passed: segment >= 0)) }
         var previousIsPlain = false
         for index in foldTo ... last {
             let stop = stops[index]
-            let passed = phase == .finished || (segment >= 0 && index <= segment)
-            let isNear = nearIndex == index
+            // Once a from-campus bus has left, its campus boarding stops are passed even without later times.
+            let departedHere = phase == .departed && isBoarding(current, stop)
+            let passed = phase == .finished || departedHere || (segment >= 0 && index <= segment)
+            // A stop the bus has left is not highlighted as near: it can no longer be boarded.
+            let isNear = nearIndex == index && !departedHere
             let dot: CommuterDot = isNear ? .near : passed ? .passed : (stop.isCampus || index == 0) ? .filled : .hollow
             let tag: CommuterStopTag? = stop.isCampus
                 ? (current.direction == .toCampus ? .arrival : .departure)
@@ -419,13 +394,5 @@ enum CommuterBusLogic {
             previousIsPlain = !isNear
         }
         return rows
-    }
-
-    static func dayText(_ day: Foundation.Date) -> String {
-        let formatter = Foundation.DateFormatter()
-        formatter.dateFormat = String(localized: "commuter.date.format")
-        formatter.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "ko")
-        formatter.timeZone = timeZone
-        return formatter.string(from: day)
     }
 }

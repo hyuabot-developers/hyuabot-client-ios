@@ -16,7 +16,7 @@ class ShuttleTimetableVC: UIViewController {
     private lazy var weekendsVC = ShuttleTimetableTabVC(isWeekdays: false, showViaVC: { [weak self] item in self?.openShuttleViaVC(item) })
     private let header = ShuttleTimetableHeaderView()
     private let pager = ContentView()
-    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .shuttleTimetable)
+    private var lastPagerSize: CGSize = .zero
     private var defaultTabState = ShuttleTimetableDefaultTabState()
 
     init(stopID: String.LocalizationValue, destination: String.LocalizationValue) {
@@ -99,6 +99,17 @@ class ShuttleTimetableVC: UIViewController {
         observeSubjects()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // The header grows once the caption ("학기 중 시간표 · 12/7(월)") arrives, which shortens the pager. The pager only
+        // re-sizes its pages on width changes, so without this both day tabs kept their old height and the first hour
+        // block slid ~18pt up under the day segment.
+        if pager.bounds.size != lastPagerSize {
+            lastPagerSize = pager.bounds.size
+            pager.relayoutPages()
+        }
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         ShuttleTimetableData.shared.options.accept(nil)
@@ -114,6 +125,10 @@ class ShuttleTimetableVC: UIViewController {
         pager.pages = [weekdaysVC.view, weekendsVC.view]
         pager.delegate = self
         header.onRouteTap = { [weak self] in self?.openFilterVC() }
+        for tab in [weekdaysVC, weekendsVC] {
+            tab.onRetry = { [weak self] in self?.retry() }
+            tab.onPickDate = { [weak self] in self?.openFilterVC() }
+        }
         header.onSelectDay = { [weak self] isWeekdays in
             guard let self else { return }
             self.defaultTabState.markUserSelected()
@@ -138,29 +153,27 @@ class ShuttleTimetableVC: UIViewController {
         ShuttleTimetableData.shared.options.subscribe(onNext: { [weak self] options in
             guard let self else { return }
             guard let options else { return }
-            let period: String?
-            if let date = options.date {
-                let formatter = DateFormatter()
-                formatter.locale = .current
-                formatter.dateFormat = "M/d(E)"
-                period = formatter.string(from: date)
-            } else {
-                period = options.period.map { String(localized: $0) }
-            }
             self.header.configure(
                 start: String(localized: options.start),
                 end: String(localized: options.end),
-                period: period,
                 isWeekdays: self.pager.currentIndex == 0
             )
             // Query the timetable data
             let (stopID, destinations) = self.resolveStopAndDestination(options: options)
             self.fetchTimetable(options: options, stopID: stopID, destinations: destinations)
         }).disposed(by: disposeBag)
-        ShuttleTimetableData.shared.timetable.subscribe(onNext: { timetable in
-            ShuttleTimetableData.shared.weekdays.accept(timetable.filter(\.weekday))
-            ShuttleTimetableData.shared.weekends.accept(timetable.filter { !$0.weekday })
+        ShuttleTimetableData.shared.timetable.subscribe(onNext: { [weak self] timetable in
+            // Android dedupe: one trip per day type and time, in service order (trips before 04:00 last).
+            let unique = ShuttleDisplayLogic.dedupedTimetableIndices(
+                times: timetable.map(\.time), weekdays: timetable.map(\.weekday)
+            ).map { timetable[$0] }
+            let weekdays = unique.filter(\.weekday)
+            let weekends = unique.filter { !$0.weekday }
+            ShuttleTimetableData.shared.weekdays.accept(weekdays)
+            ShuttleTimetableData.shared.weekends.accept(weekends)
             ShuttleTimetableData.shared.isLoading.accept(false)
+            let ready = ShuttleTimetableData.shared.status.value == .ready && !timetable.isEmpty
+            self?.header.setCounts(weekdays: ready ? weekdays.count : nil, weekends: ready ? weekends.count : nil)
         }).disposed(by: disposeBag)
         ShuttleTimetableData.shared.weekdays.subscribe(onNext: { [weak self] _ in
             guard let self else { return }
@@ -179,6 +192,9 @@ class ShuttleTimetableVC: UIViewController {
 
     private func fetchTimetable(options: ShuttleTimetableOptions, stopID: String, destinations: [String]) {
         let generation = defaultTabState.beginRequest()
+        header.setCaption(nil)
+        header.setCounts(weekdays: nil, weekends: nil)
+        ShuttleTimetableData.shared.status.accept(.ready)
         if options.period == nil {
             guard let date = options.date else { return }
             ShuttleTimetableData.shared.isLoading.accept(true)
@@ -186,6 +202,10 @@ class ShuttleTimetableVC: UIViewController {
                 let periodResponse = try? await Network.shared.client.fetch(query: ShuttleTimetablePeriodQuery(
                     date: ShuttleDisplayLogic.timetableQueryDateString(date)
                 ))
+                guard let periodData = periodResponse?.data else {
+                    finish(generation: generation, status: .failed, caption: nil)
+                    return
+                }
                 if !Task.isCancelled,
                    let data = periodResponse?.data,
                    let index = defaultTabState.tabIndexForResponse(
@@ -195,17 +215,19 @@ class ShuttleTimetableVC: UIViewController {
                    ) {
                     selectDayTab(index)
                 }
-                guard !Task.isCancelled else { return }
-                guard let periodData = periodResponse?.data else {
-                    // The request failed; this is not the same as a day without a service period.
-                    publishFailure(options: options, stopID: stopID, destinations: destinations)
-                    return
-                }
+                let dateText = ShuttleTimetableTabVC.captionDate(date)
                 guard let period = periodData.shuttle.period?.type else {
-                    publishTimetable([])
+                    finish(
+                        generation: generation, status: .noPeriod(date),
+                        caption: String(format: String(localized: "shuttle.c.tt_caption_none"), dateText)
+                    )
                     return
                 }
-                await fetchTimetablePage(options: options, period: period, stopID: stopID, destinations: destinations)
+                let timetable = await fetchTimetablePage(period: period, stopID: stopID, destinations: destinations)
+                let caption = String(
+                    format: String(localized: "shuttle.c.tt_caption_date"), Self.periodName(period), dateText
+                )
+                finish(generation: generation, response: timetable, caption: caption)
             }
         } else {
             guard let period = resolvedPeriod(options.period) else {
@@ -214,47 +236,57 @@ class ShuttleTimetableVC: UIViewController {
             }
             ShuttleTimetableData.shared.isLoading.accept(true)
             Task {
-                await fetchTimetablePage(options: options, period: period, stopID: stopID, destinations: destinations)
+                let timetable = await fetchTimetablePage(period: period, stopID: stopID, destinations: destinations)
+                let caption = String(format: String(localized: "shuttle.c.tt_caption"), Self.periodName(period))
+                finish(generation: generation, response: timetable, caption: caption)
             }
         }
     }
 
+    /// Both weekday and weekend rows of one period, so the day tabs switch without another request.
     private func fetchTimetablePage(
-        options: ShuttleTimetableOptions,
-        period: String,
-        stopID: String,
-        destinations: [String]
-    ) async {
-        let timetableResponse = try? await Network.shared.client.fetch(query: ShuttleTimetablePageQuery(
+        period: String, stopID: String, destinations: [String]
+    ) async -> ShuttleTimetablePageQuery.Data? {
+        let response = try? await Network.shared.client.fetch(query: ShuttleTimetablePageQuery(
             date: .none,
             period: [period],
             weekdays: [true, false],
             stopID: stopID,
             destination: destinations
         ))
-        guard let data = timetableResponse?.data else {
-            publishFailure(options: options, stopID: stopID, destinations: destinations)
-            return
-        }
-        publishTimetable(data.shuttle.stops.first?.timetable.order ?? [])
+        return response?.data
     }
 
-    /// Every request is for a new stop or period, so a failure clears the list and shows the error state
-    /// instead of the "no service" message.
-    private func publishFailure(options: ShuttleTimetableOptions, stopID: String, destinations: [String]) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            ShuttleTimetableData.shared.timetable.accept([])
-            loadFailureOverlay.update(
-                visible: true,
-                in: view,
-                below: header,
-                onRetry: { [weak self] in
-                    guard let self else { return }
-                    loadFailureOverlay.update(visible: false, in: view, onRetry: {})
-                    fetchTimetable(options: options, stopID: stopID, destinations: destinations)
-                }
-            )
+    private func finish(generation: Int, response: ShuttleTimetablePageQuery.Data?, caption: String) {
+        guard let response else {
+            finish(generation: generation, status: .failed, caption: nil)
+            return
+        }
+        guard generation == defaultTabState.generation else { return }
+        header.setCaption(caption)
+        publishTimetable(response.shuttle.stops.first?.timetable.order ?? [])
+    }
+
+    /// Failed or no-period: no trips, and the tabs show the matching message instead of the plain empty text.
+    private func finish(generation: Int, status: ShuttleTimetableStatus, caption: String?) {
+        guard generation == defaultTabState.generation else { return }
+        header.setCaption(caption)
+        ShuttleTimetableData.shared.status.accept(status)
+        publishTimetable([])
+    }
+
+    private func retry() {
+        guard let options = ShuttleTimetableData.shared.options.value else { return }
+        ShuttleTimetableData.shared.options.accept(options)
+    }
+
+    /// "학기 중", "방학 중", "계절학기" for the server period type.
+    private static func periodName(_ type: String) -> String {
+        switch type {
+        case "semester": String(localized: "shuttle.period.semester")
+        case "vacation": String(localized: "shuttle.period.vacation")
+        case "vacation_session": String(localized: "shuttle.period.vacation_session")
+        default: type
         }
     }
 
@@ -275,12 +307,8 @@ class ShuttleTimetableVC: UIViewController {
     }
 
     private func publishTimetable(_ timetable: [ShuttleTimetablePageQuery.Data.Shuttle.Stop.Timetable.Order]) {
-        let unique = ShuttleDisplayLogic.dedupedTimetable(timetable, isWeekday: \.weekday, time: \.time)
-        DispatchQueue.main.async { [weak self] in
-            if let self {
-                loadFailureOverlay.update(visible: false, in: view, onRetry: {})
-            }
-            ShuttleTimetableData.shared.timetable.accept(unique)
+        DispatchQueue.main.async {
+            ShuttleTimetableData.shared.timetable.accept(timetable)
         }
     }
 

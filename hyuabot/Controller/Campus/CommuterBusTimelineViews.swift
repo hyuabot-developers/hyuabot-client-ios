@@ -2,162 +2,440 @@
 //  CommuterBusTimelineViews.swift
 //  hyuabot
 //
-//  Full-width stop list of the commuter screen (Android CommuterScreen.kt `FoldRow`, `StopRow`, `Rail`, `BusMarker`).
-//  Alignment: time column 20-64, rail 76-88, body from 100.
+//  Android CommuterScreen.kt FoldRow / StopRow / Rail / BusMarker. Columns: time 20–64, rail 76–88
+//  (centre 82), body from 100, map button ending 6 from the edge.
 //
 
+import SnapKit
 import UIKit
 
-enum CommuterBoard {
+enum CommuterTimelineMetrics {
     static let screenPadding: CGFloat = 20
     static let stopRowMin: CGFloat = 60
+    static let timeColumn: CGFloat = 44
     static let railColumn: CGFloat = 12
-    static let railWidth: CGFloat = 2
     static let rowGap: CGFloat = 12
     static let dotCenter: CGFloat = 19
     static let busOffset: CGFloat = 30
     static let mapButton: CGFloat = 48
-
-    /// 44pt at the default size, widened with the text size so "06:35" never wraps.
-    static var timeColumn: CGFloat {
-        let scale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 1)
-        return 44 * (1 + max(0, scale - 1) * 0.8)
-    }
-
-    /// Rows sit on the screen background, so rings and hollow dots use it as their "surface".
-    static var surface: UIColor { SettingsStyle.Color.background }
+    static var railLeading: CGFloat { screenPadding + timeColumn + rowGap }
+    static var bodyLeading: CGFloat { railLeading + railColumn + rowGap }
 }
 
-/// Rail segments and the stop dot for one row.
-private final class CommuterRailView: UIView {
-    private let row: CommuterStopRow
+/// The rows under the hero: an optional fold row, then one row per stop.
+final class CommuterTimelineView: UIView {
+    var onExpand: (() -> Void)?
+    var onOpenMap: ((CommuterStop) -> Void)?
+
+    private let stack = UIStackView()
+    private var rows: [CommuterTimelineRow]?
+
+    init() {
+        super.init(frame: .zero)
+        accessibilityIdentifier = "commuter.timeline"
+        stack.axis = .vertical
+        addSubview(stack)
+        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Rebuilds the rows only when they change, so a minute tick with nothing new keeps VoiceOver focus in place.
+    func configure(rows: [CommuterTimelineRow]) {
+        guard rows != self.rows else { return }
+        self.rows = rows
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for row in rows {
+            switch row {
+            case let .fold(hiddenCount, passed):
+                let fold = CommuterFoldRowView(hiddenCount: hiddenCount, passed: passed)
+                fold.addAction(UIAction { [weak self] _ in self?.onExpand?() }, for: .touchUpInside)
+                stack.addArrangedSubview(fold)
+            case .stop(let item):
+                let view = CommuterStopRowView(item)
+                view.onOpenMap = { [weak self] in self?.onOpenMap?(item.stop) }
+                stack.addArrangedSubview(view)
+            }
+        }
+        // Later rows are added on top; the bus marker reaches below its own row, so keep it above them.
+        stack.arrangedSubviews.reversed().forEach { stack.bringSubviewToFront($0) }
+    }
+}
+
+/// "이전 정류장 N곳 보기" with a dashed 2pt rail.
+final class CommuterFoldRowView: UIControl {
+    private let rail: CommuterRailView
+
+    init(hiddenCount: Int, passed: Bool) {
+        rail = CommuterRailView(fold: passed)
+        super.init(frame: .zero)
+        accessibilityIdentifier = "commuter.fold"
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        let text = String(format: String(localized: "commuter.c.fold"), hiddenCount)
+        accessibilityLabel = text
+        let label = UILabel()
+        label.attributedText = SettingsStyle.attributedText(
+            text, font: SettingsStyle.font(15, bold: true), color: SettingsStyle.Color.accent, lineHeight: 20
+        )
+        let chevron = UIImageView(image: UIImage(
+            systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
+        ))
+        chevron.tintColor = SettingsStyle.Color.accent
+        chevron.contentMode = .center
+        chevron.snp.makeConstraints { $0.size.equalTo(14) }
+        let content = UIStackView(arrangedSubviews: [label, chevron])
+        content.axis = .horizontal
+        content.alignment = .center
+        content.spacing = 4
+        content.isUserInteractionEnabled = false
+        addSubview(rail)
+        addSubview(content)
+        snp.makeConstraints { $0.height.equalTo(44) }
+        rail.snp.makeConstraints {
+            $0.top.bottom.equalToSuperview()
+            $0.leading.equalToSuperview().offset(CommuterTimelineMetrics.railLeading)
+            $0.width.equalTo(CommuterTimelineMetrics.railColumn)
+        }
+        content.snp.makeConstraints {
+            $0.centerY.equalToSuperview()
+            $0.leading.equalToSuperview().offset(CommuterTimelineMetrics.bodyLeading)
+            $0.trailing.lessThanOrEqualToSuperview().inset(CommuterTimelineMetrics.screenPadding)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// One stop: time, rail with its dot (and the bus marker), name with a tag pill, detail, map button.
+final class CommuterStopRowView: UIView {
+    var onOpenMap: (() -> Void)?
+
+    private let item: CommuterStopRow
+    private let separator = UIView()
+
+    init(_ item: CommuterStopRow) {
+        self.item = item
+        super.init(frame: .zero)
+        accessibilityIdentifier = "commuter.stop.\(item.index)"
+        backgroundColor = item.isNear ? SettingsStyle.Android.brandTint : .clear
+        snp.makeConstraints { $0.height.greaterThanOrEqualTo(CommuterTimelineMetrics.stopRowMin) }
+        build()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func build() {
+        let metrics = CommuterTimelineMetrics.self
+        let stop = item.stop
+        let known = stop.time != nil
+        let dim = !known || (item.isPassed && !item.isNear)
+        let timeColor: UIColor = dim ? SettingsStyle.Color.secondaryText
+            : (stop.isCampus || item.isNear) ? SettingsStyle.Color.accent : SettingsStyle.Color.text
+        // An unknown time stays blank; the note under the timeline says why.
+        let time = UILabel()
+        time.attributedText = SettingsStyle.attributedText(
+            stop.time ?? "", font: SettingsStyle.monospacedDigitFont(15, bold: known), color: timeColor, lineHeight: 20
+        )
+        time.isAccessibilityElement = known
+        addSubview(time)
+        time.snp.makeConstraints {
+            $0.leading.equalToSuperview().offset(metrics.screenPadding)
+            $0.width.equalTo(metrics.timeColumn)
+            $0.top.equalToSuperview().offset(9)
+        }
+
+        let rail = CommuterRailView(row: item)
+        addSubview(rail)
+        rail.snp.makeConstraints {
+            $0.top.bottom.equalToSuperview()
+            $0.leading.equalToSuperview().offset(metrics.railLeading)
+            $0.width.equalTo(metrics.railColumn)
+        }
+
+        separator.backgroundColor = SettingsStyle.Android.outlineVariant
+        separator.isHidden = !item.hasSeparator
+        addSubview(separator)
+        separator.snp.makeConstraints {
+            $0.top.equalToSuperview()
+            $0.height.equalTo(1)
+            $0.leading.equalToSuperview().offset(metrics.bodyLeading)
+            $0.trailing.equalToSuperview().inset(6 + 14)
+        }
+
+        let column = makeColumn()
+        addSubview(column)
+        let map = stop.hasCoordinate ? makeMapButton() : nil
+        column.snp.makeConstraints {
+            $0.top.equalToSuperview().offset(10)
+            $0.bottom.lessThanOrEqualToSuperview().inset(8)
+            $0.leading.equalToSuperview().offset(metrics.bodyLeading)
+            if let map {
+                $0.trailing.equalTo(map.snp.leading).offset(-8)
+            } else {
+                $0.trailing.equalToSuperview().inset(6 + 14)
+            }
+        }
+    }
+
+    private func makeColumn() -> UIStackView {
+        let stop = item.stop
+        let name = UILabel()
+        name.attributedText = SettingsStyle.attributedText(
+            stop.name, font: SettingsStyle.font(16, bold: true),
+            color: item.isPassed && !item.isNear ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.text,
+            lineHeight: 20, lineBreakMode: .byTruncatingTail
+        )
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let nameRow = UIStackView(arrangedSubviews: [name])
+        nameRow.axis = .horizontal
+        nameRow.alignment = .center
+        nameRow.spacing = 6
+        nameRow.snp.makeConstraints { $0.height.greaterThanOrEqualTo(20) }
+        if let tag = item.tag {
+            nameRow.addArrangedSubview(makeTag(tag))
+        }
+        // Keeps the name and pill at the leading edge instead of stretching the name.
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        nameRow.addArrangedSubview(spacer)
+        let column = UIStackView(arrangedSubviews: [nameRow])
+        column.axis = .vertical
+        column.spacing = 4
+        if !stop.detail.isEmpty {
+            let detail = UILabel()
+            detail.attributedText = SettingsStyle.attributedText(
+                stop.detail, font: SettingsStyle.font(13), color: SettingsStyle.Color.secondaryText, lineHeight: 18,
+                lineBreakMode: .byTruncatingTail
+            )
+            column.addArrangedSubview(detail)
+        }
+        return column
+    }
+
+    private func makeTag(_ tag: CommuterStopTag) -> UIView {
+        let pill = UIView()
+        pill.backgroundColor = item.isNear ? SettingsStyle.Color.background : SettingsStyle.Android.brandTint
+        pill.layer.cornerRadius = 11
+        let label = UILabel()
+        label.attributedText = SettingsStyle.attributedText(
+            String(localized: tag == .departure ? "commuter.c.tag_departure" : "commuter.c.tag_arrival"),
+            font: SettingsStyle.font(12, bold: true), color: SettingsStyle.Color.accent, lineHeight: 16
+        )
+        pill.addSubview(label)
+        label.snp.makeConstraints {
+            $0.centerY.equalToSuperview()
+            $0.leading.trailing.equalToSuperview().inset(8)
+        }
+        pill.snp.makeConstraints { $0.height.equalTo(22) }
+        pill.setContentHuggingPriority(.required, for: .horizontal)
+        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return pill
+    }
+
+    private func makeMapButton() -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(
+            systemName: "map", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)
+        ), for: .normal)
+        button.tintColor = SettingsStyle.Color.accent
+        button.layer.cornerRadius = CommuterTimelineMetrics.mapButton / 2
+        button.accessibilityLabel = String(format: String(localized: "commuter.c.map_a11y"), item.stop.name)
+        button.accessibilityIdentifier = "commuter.map.\(item.index)"
+        button.addAction(UIAction { [weak self] _ in self?.onOpenMap?() }, for: .touchUpInside)
+        addSubview(button)
+        button.snp.makeConstraints {
+            $0.size.equalTo(CommuterTimelineMetrics.mapButton)
+            $0.trailing.equalToSuperview().inset(6)
+            $0.centerY.equalToSuperview()
+        }
+        return button
+    }
+}
+
+/// The 2pt rail with its dot, or the dashed rail of the fold row. Hosts the bus marker 30 below the dot.
+final class CommuterRailView: UIView {
+    private enum Kind {
+        case stop(CommuterStopRow)
+        case fold(passed: Bool)
+    }
+
+    private let kind: Kind
+    private let topLayer = CAShapeLayer()
+    private let bottomLayer = CAShapeLayer()
+    private let splitLayer = CAShapeLayer()
+    private let ringLayer = CAShapeLayer()
+    private let dotLayer = CAShapeLayer()
 
     init(row: CommuterStopRow) {
-        self.row = row
+        kind = .stop(row)
         super.init(frame: .zero)
-        isOpaque = false
-        backgroundColor = .clear
-        contentMode = .redraw
-        isUserInteractionEnabled = false
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CommuterRailView, _) in
-            view.setNeedsDisplay()
+        setUp()
+        if row.hasBus {
+            let marker = CommuterBusMarkerView()
+            addSubview(marker)
+            marker.snp.makeConstraints {
+                $0.centerX.equalToSuperview()
+                $0.centerY.equalTo(self.snp.top).offset(CommuterTimelineMetrics.dotCenter + CommuterTimelineMetrics.busOffset)
+            }
         }
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    init(fold passed: Bool) {
+        kind = .fold(passed: passed)
+        super.init(frame: .zero)
+        setUp()
+    }
 
-    override func draw(_ rect: CGRect) {
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setUp() {
+        isUserInteractionEnabled = false
+        [topLayer, bottomLayer, splitLayer, ringLayer, dotLayer].forEach { layer.addSublayer($0) }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _) in view.setNeedsLayout() }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
         let centerX = bounds.midX
-        let dotY = CommuterBoard.dotCenter
-        let radius: CGFloat = switch row.dot {
-        case .near: 6
-        case .passed: 4
-        case .filled, .hollow: 5
+        let width: CGFloat = 2
+        let brand = SettingsStyle.Color.accent.resolvedColor(with: traitCollection).cgColor
+        let done = SettingsStyle.Android.railDone.resolvedColor(with: traitCollection).cgColor
+        let surface = SettingsStyle.Color.background.resolvedColor(with: traitCollection).cgColor
+        func rect(_ shape: CAShapeLayer, _ color: CGColor?, from: CGFloat, to: CGFloat) {
+            shape.fillColor = color
+            let frame = CGRect(x: centerX - width / 2, y: from, width: width, height: to - from)
+            shape.path = to > from ? UIBezierPath(rect: frame).cgPath : nil
         }
-        let done = SettingsStyle.Color.commuterRailDone
-        let brand = SettingsStyle.Color.link
-        func fill(_ color: UIColor, from start: CGFloat, to end: CGFloat) {
-            guard end > start else { return }
-            color.setFill()
-            UIRectFill(CGRect(x: centerX - CommuterBoard.railWidth / 2, y: start, width: CommuterBoard.railWidth, height: end - start))
+        switch kind {
+        case .fold(let passed):
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: centerX, y: 0))
+            path.addLine(to: CGPoint(x: centerX, y: bounds.height))
+            topLayer.path = path.cgPath
+            topLayer.fillColor = nil
+            topLayer.strokeColor = passed ? done : brand
+            topLayer.lineWidth = width
+            topLayer.lineDashPattern = [2, 2]
+        case .stop(let row):
+            let dotY = CommuterTimelineMetrics.dotCenter
+            let radius: CGFloat = switch row.dot {
+            case .near: 6
+            case .passed: 4
+            case .filled, .hollow: 5
+            }
+            switch row.railTop {
+            case .hidden: rect(topLayer, nil, from: 0, to: 0)
+            case .done: rect(topLayer, done, from: 0, to: dotY - radius)
+            case .brand, .split: rect(topLayer, brand, from: 0, to: dotY - radius)
+            }
+            rect(splitLayer, nil, from: 0, to: 0)
+            switch row.railBottom {
+            case .hidden: rect(bottomLayer, nil, from: 0, to: 0)
+            case .done: rect(bottomLayer, done, from: dotY + radius, to: bounds.height)
+            case .brand: rect(bottomLayer, brand, from: dotY + radius, to: bounds.height)
+            case .split:
+                let split = dotY + CommuterTimelineMetrics.busOffset
+                rect(bottomLayer, done, from: dotY + radius, to: split)
+                rect(splitLayer, brand, from: split, to: bounds.height)
+            }
+            drawDot(row.dot, center: CGPoint(x: centerX, y: dotY), radius: radius, brand: brand, done: done, surface: surface)
         }
-        switch row.railTop {
-        case .hidden: break
-        case .done: fill(done, from: 0, to: dotY - radius)
-        case .brand, .split: fill(brand, from: 0, to: dotY - radius)
+    }
+
+    private func drawDot(_ dot: CommuterDot, center: CGPoint, radius: CGFloat, brand: CGColor, done: CGColor, surface: CGColor) {
+        func circle(_ dotRadius: CGFloat) -> CGPath {
+            UIBezierPath(arcCenter: center, radius: dotRadius, startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
         }
-        switch row.railBottom {
-        case .hidden: break
-        case .done: fill(done, from: dotY + radius, to: bounds.height)
-        case .brand: fill(brand, from: dotY + radius, to: bounds.height)
-        case .split:
-            let split = dotY + CommuterBoard.busOffset
-            fill(done, from: dotY + radius, to: split)
-            fill(brand, from: split, to: bounds.height)
-        }
-        let center = CGPoint(x: centerX, y: dotY)
-        func circle(_ radius: CGFloat) -> UIBezierPath {
-            UIBezierPath(arcCenter: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: true)
-        }
-        switch row.dot {
+        ringLayer.path = nil
+        dotLayer.lineWidth = 0
+        dotLayer.strokeColor = nil
+        switch dot {
         case .near:
-            CommuterBoard.surface.setFill()
-            circle(radius + 3).fill()
-            brand.setFill()
-            circle(radius).fill()
+            ringLayer.path = circle(radius + 3)
+            ringLayer.fillColor = surface
+            dotLayer.path = circle(radius)
+            dotLayer.fillColor = brand
         case .passed:
-            done.setFill()
-            circle(radius).fill()
+            dotLayer.path = circle(radius)
+            dotLayer.fillColor = done
         case .filled:
-            brand.setFill()
-            circle(radius).fill()
+            dotLayer.path = circle(radius)
+            dotLayer.fillColor = brand
         case .hollow:
-            CommuterBoard.surface.setFill()
-            circle(radius).fill()
-            let stroke = circle(radius - 1)
-            stroke.lineWidth = 2
-            brand.setStroke()
-            stroke.stroke()
+            ringLayer.path = circle(radius)
+            ringLayer.fillColor = surface
+            dotLayer.path = circle(radius - 1)
+            dotLayer.fillColor = nil
+            dotLayer.strokeColor = brand
+            dotLayer.lineWidth = 2
         }
     }
 }
 
-/// Bus position estimated from the timetable: a 20pt circle on a surface ring with a white bus, plus a ping.
+/// The estimated bus: a 20 circle with a 2pt surface ring and a white bus icon, and an accent ping every 1.8 s.
 final class CommuterBusMarkerView: UIView {
     private let ping = UIView()
+    private let ring = UIView()
+    private let core = UIView()
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isAccessibilityElement = true
-        accessibilityLabel = String(localized: "commuter.bus.accessibility")
-        accessibilityTraits = .image
+    init() {
+        super.init(frame: .zero)
         accessibilityIdentifier = "commuter.bus"
-        let ring = UIView()
-        ring.backgroundColor = CommuterBoard.surface
+        isAccessibilityElement = true
+        accessibilityTraits = .image
+        accessibilityLabel = String(localized: "commuter.c.bus_a11y")
+        isUserInteractionEnabled = false
+        ping.backgroundColor = SettingsStyle.Android.accent
+        ping.layer.cornerRadius = 10
+        ring.backgroundColor = SettingsStyle.Color.background
         ring.layer.cornerRadius = 12
-        let disc = UIView()
-        disc.backgroundColor = SettingsStyle.Color.commuterBusMarker
-        disc.layer.cornerRadius = 10
+        core.backgroundColor = SettingsStyle.Android.commuterBusMarker
+        core.layer.cornerRadius = 10
         let icon = UIImageView(image: UIImage(
-            systemName: "bus.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            systemName: "bus.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
         ))
         icon.tintColor = .white
-        icon.contentMode = .center
-        ping.backgroundColor = SettingsStyle.Color.accentStrong
-        ping.layer.cornerRadius = 10
-        ping.alpha = 0
-        [ping, ring, disc, icon].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            $0.isUserInteractionEnabled = false
-            addSubview($0)
-        }
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 24),
-            heightAnchor.constraint(equalToConstant: 24),
-            ring.widthAnchor.constraint(equalToConstant: 24),
-            ring.heightAnchor.constraint(equalToConstant: 24),
-            disc.widthAnchor.constraint(equalToConstant: 20),
-            disc.heightAnchor.constraint(equalToConstant: 20),
-            ping.widthAnchor.constraint(equalToConstant: 20),
-            ping.heightAnchor.constraint(equalToConstant: 20),
-            icon.widthAnchor.constraint(equalToConstant: 12),
-            icon.heightAnchor.constraint(equalToConstant: 12)
-        ])
-        for view in [ring, disc, ping, icon] {
-            view.centerXAnchor.constraint(equalTo: centerXAnchor).isActive = true
-            view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
-        }
+        [ping, ring, core].forEach(addSubview)
+        core.addSubview(icon)
+        ping.snp.makeConstraints { $0.center.equalToSuperview(); $0.size.equalTo(20) }
+        ring.snp.makeConstraints { $0.center.equalToSuperview(); $0.size.equalTo(24) }
+        core.snp.makeConstraints { $0.edges.equalToSuperview() }
+        icon.snp.makeConstraints { $0.center.equalToSuperview() }
+        snp.makeConstraints { $0.size.equalTo(20) }
+        startPing()
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        ping.layer.removeAnimation(forKey: "commuterBusPing")
-        // Reduce Motion skips the ping.
-        guard window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        // Core Animation drops animations when a view leaves the window; restart on return.
+        if window != nil { startPing() }
+    }
+
+    private func startPing() {
+        ping.layer.removeAllAnimations()
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            ping.isHidden = true
+            return
+        }
+        ping.isHidden = false
         let scale = CABasicAnimation(keyPath: "transform.scale")
         scale.fromValue = 1
         scale.toValue = 2.1
@@ -168,266 +446,8 @@ final class CommuterBusMarkerView: UIView {
         group.animations = [scale, opacity]
         group.duration = 1.8
         group.repeatCount = .infinity
-        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        ping.layer.add(group, forKey: "commuterBusPing")
-    }
-}
-
-/// Dashed rail for the folded "earlier stops" row.
-private final class CommuterDashView: UIView {
-    private let passed: Bool
-
-    init(passed: Bool) {
-        self.passed = passed
-        super.init(frame: .zero)
-        isOpaque = false
-        backgroundColor = .clear
-        contentMode = .redraw
-        isUserInteractionEnabled = false
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: CommuterDashView, _) in
-            view.setNeedsDisplay()
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func draw(_ rect: CGRect) {
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: bounds.midX, y: 0))
-        path.addLine(to: CGPoint(x: bounds.midX, y: bounds.height))
-        path.lineWidth = CommuterBoard.railWidth
-        path.setLineDash([2, 2], count: 2, phase: 0)
-        (passed ? SettingsStyle.Color.commuterRailDone : SettingsStyle.Color.link).setStroke()
-        path.stroke()
-    }
-}
-
-/// Full-width timeline: an optional fold row and one row per stop, no card.
-final class CommuterStopListView: UIView {
-    var onExpand: (() -> Void)?
-    var onOpenMap: ((CommuterStop) -> Void)?
-    private let stack = UIStackView()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        accessibilityIdentifier = "commuter.timeline"
-        stack.axis = .vertical
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    func configure(rows: [CommuterTimelineRow]) {
-        stack.arrangedSubviews.forEach {
-            stack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        for row in rows {
-            switch row {
-            case let .fold(hiddenCount, passed): stack.addArrangedSubview(makeFold(hiddenCount: hiddenCount, passed: passed))
-            case let .stop(stopRow): stack.addArrangedSubview(makeStop(stopRow))
-            }
-        }
-    }
-
-    private func makeFold(hiddenCount: Int, passed: Bool) -> UIView {
-        let button = UIControl()
-        button.accessibilityIdentifier = "commuter.fold"
-        button.isAccessibilityElement = true
-        button.accessibilityTraits = .button
-        let title = String(localized: "commuter.fold.\(hiddenCount)")
-        button.accessibilityLabel = title
-        let dash = CommuterDashView(passed: passed)
-        let label = CommuterText.label(title, size: 15, line: 20, color: SettingsStyle.Color.link, bold: true)
-        let chevron = UIImageView(image: UIImage(
-            systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-        ))
-        chevron.tintColor = SettingsStyle.Color.link
-        let text = UIStackView(arrangedSubviews: [label, chevron])
-        text.spacing = 4
-        text.alignment = .center
-        [dash, text].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            $0.isUserInteractionEnabled = false
-            button.addSubview($0)
-        }
-        let railLeading = CommuterBoard.screenPadding + CommuterBoard.timeColumn + CommuterBoard.rowGap
-        NSLayoutConstraint.activate([
-            button.heightAnchor.constraint(equalToConstant: 44),
-            dash.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: railLeading),
-            dash.widthAnchor.constraint(equalToConstant: CommuterBoard.railColumn),
-            dash.topAnchor.constraint(equalTo: button.topAnchor),
-            dash.bottomAnchor.constraint(equalTo: button.bottomAnchor),
-            text.leadingAnchor.constraint(equalTo: dash.trailingAnchor, constant: CommuterBoard.rowGap),
-            text.trailingAnchor.constraint(lessThanOrEqualTo: button.trailingAnchor, constant: -CommuterBoard.screenPadding),
-            text.centerYAnchor.constraint(equalTo: button.centerYAnchor)
-        ])
-        button.addAction(UIAction { [weak self] _ in self?.onExpand?() }, for: .touchUpInside)
-        return button
-    }
-
-    private func makeStop(_ item: CommuterStopRow) -> UIView {
-        let row = UIView()
-        row.accessibilityIdentifier = "commuter.stop.\(item.index)"
-        row.backgroundColor = item.isNear ? SettingsStyle.Color.brandTint : .clear
-        // The bus marker hangs below its row, so that row draws above the next one.
-        if item.hasBus { row.layer.zPosition = 1 }
-        let time = makeTime(item)
-        let rail = CommuterRailView(row: item)
-        let body = makeBody(item)
-        [time, rail, body].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            row.addSubview($0)
-        }
-        NSLayoutConstraint.activate([
-            row.heightAnchor.constraint(greaterThanOrEqualToConstant: CommuterBoard.stopRowMin),
-            time.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: CommuterBoard.screenPadding),
-            time.widthAnchor.constraint(equalToConstant: CommuterBoard.timeColumn),
-            time.topAnchor.constraint(equalTo: row.topAnchor, constant: 9),
-            rail.leadingAnchor.constraint(equalTo: time.trailingAnchor, constant: CommuterBoard.rowGap),
-            rail.widthAnchor.constraint(equalToConstant: CommuterBoard.railColumn),
-            rail.topAnchor.constraint(equalTo: row.topAnchor),
-            rail.bottomAnchor.constraint(equalTo: row.bottomAnchor),
-            body.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: CommuterBoard.rowGap),
-            body.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -6),
-            body.topAnchor.constraint(equalTo: row.topAnchor),
-            body.bottomAnchor.constraint(equalTo: row.bottomAnchor)
-        ])
-        if item.hasBus {
-            let marker = CommuterBusMarkerView()
-            marker.translatesAutoresizingMaskIntoConstraints = false
-            row.addSubview(marker)
-            NSLayoutConstraint.activate([
-                marker.centerXAnchor.constraint(equalTo: rail.centerXAnchor),
-                marker.centerYAnchor.constraint(equalTo: row.topAnchor, constant: CommuterBoard.dotCenter + CommuterBoard.busOffset)
-            ])
-        }
-        return row
-    }
-
-    private func makeTime(_ item: CommuterStopRow) -> UILabel {
-        let known = item.stop.time != nil
-        let dim = !known || (item.isPassed && !item.isNear)
-        let color = dim ? SettingsStyle.Color.secondaryText
-            : (item.stop.isCampus || item.isNear ? SettingsStyle.Color.link : SettingsStyle.Color.text)
-        let label = CommuterText.label(item.stop.time ?? "—", size: 15, line: 20, color: color, bold: known, mono: true)
-        label.numberOfLines = 1
-        label.isAccessibilityElement = false
-        return label
-    }
-
-    private func makeBody(_ item: CommuterStopRow) -> UIView {
-        let body = UIView()
-        if item.hasSeparator {
-            let separator = UIView()
-            separator.backgroundColor = SettingsStyle.Color.separator
-            separator.translatesAutoresizingMaskIntoConstraints = false
-            body.addSubview(separator)
-            NSLayoutConstraint.activate([
-                separator.topAnchor.constraint(equalTo: body.topAnchor),
-                separator.leadingAnchor.constraint(equalTo: body.leadingAnchor),
-                separator.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -14),
-                separator.heightAnchor.constraint(equalToConstant: 1)
-            ])
-        }
-        let column = makeTextColumn(item)
-        column.translatesAutoresizingMaskIntoConstraints = false
-        body.addSubview(column)
-        NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: body.topAnchor, constant: 10),
-            column.leadingAnchor.constraint(equalTo: body.leadingAnchor),
-            column.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor, constant: -10)
-        ])
-        guard item.stop.hasCoordinate else {
-            column.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -14).isActive = true
-            return body
-        }
-        let map = makeMapButton(item)
-        map.translatesAutoresizingMaskIntoConstraints = false
-        body.addSubview(map)
-        NSLayoutConstraint.activate([
-            map.widthAnchor.constraint(equalToConstant: CommuterBoard.mapButton),
-            map.heightAnchor.constraint(equalToConstant: CommuterBoard.mapButton),
-            map.trailingAnchor.constraint(equalTo: body.trailingAnchor),
-            map.centerYAnchor.constraint(equalTo: body.centerYAnchor),
-            column.trailingAnchor.constraint(equalTo: map.leadingAnchor, constant: -8)
-        ])
-        return body
-    }
-
-    private func makeTextColumn(_ item: CommuterStopRow) -> UIStackView {
-        let name = CommuterText.label(
-            item.stop.name, size: 16, line: 20,
-            color: item.isPassed && !item.isNear ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.text, bold: true
-        )
-        name.numberOfLines = 1
-        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let nameRow = UIStackView(arrangedSubviews: [name])
-        nameRow.spacing = 6
-        nameRow.alignment = .center
-        var parts = [item.stop.time ?? "—", item.stop.name]
-        if let tag = item.tag {
-            let text = tag == .departure ? String(localized: "commuter.tag.departure") : String(localized: "commuter.tag.arrival")
-            nameRow.addArrangedSubview(makePill(text, near: item.isNear))
-            parts.append(text)
-        }
-        let spacer = UIView()
-        spacer.setContentHuggingPriority(.fittingSizeLevel, for: .horizontal)
-        nameRow.addArrangedSubview(spacer)
-        let column = UIStackView(arrangedSubviews: [nameRow])
-        column.axis = .vertical
-        column.spacing = 4
-        if !item.stop.detail.isEmpty {
-            let detail = CommuterText.label(item.stop.detail, size: 13, line: 18, color: SettingsStyle.Color.secondaryText)
-            detail.numberOfLines = 1
-            column.addArrangedSubview(detail)
-            parts.append(item.stop.detail)
-        }
-        if item.isNear { parts.append(String(localized: "commuter.near")) }
-        column.isAccessibilityElement = true
-        column.accessibilityLabel = parts.joined(separator: ", ")
-        return column
-    }
-
-    private func makePill(_ text: String, near: Bool) -> UIView {
-        let pill = UIView()
-        pill.backgroundColor = near ? CommuterBoard.surface : SettingsStyle.Color.brandTint
-        pill.layer.cornerRadius = 11
-        let label = CommuterText.label(text, size: 12, line: 16, color: SettingsStyle.Color.link, bold: true)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        pill.addSubview(label)
-        NSLayoutConstraint.activate([
-            pill.heightAnchor.constraint(greaterThanOrEqualToConstant: 22),
-            label.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -8),
-            label.topAnchor.constraint(greaterThanOrEqualTo: pill.topAnchor, constant: 3),
-            label.centerYAnchor.constraint(equalTo: pill.centerYAnchor)
-        ])
-        pill.setContentHuggingPriority(.required, for: .horizontal)
-        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
-        return pill
-    }
-
-    private func makeMapButton(_ item: CommuterStopRow) -> UIButton {
-        var config = UIButton.Configuration.plain()
-        config.image = UIImage(systemName: "map", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular))
-        config.baseForegroundColor = SettingsStyle.Color.link
-        config.cornerStyle = .capsule
-        let button = UIButton(configuration: config)
-        button.accessibilityLabel = String(localized: "commuter.map.accessibility.\(item.stop.name)")
-        button.accessibilityIdentifier = "commuter.map.\(item.index)"
-        let stop = item.stop
-        button.addAction(UIAction { [weak self] _ in self?.onOpenMap?(stop) }, for: .touchUpInside)
-        return button
+        group.timingFunction = CAMediaTimingFunction(controlPoints: 0, 0, 0.2, 1)
+        ping.layer.opacity = 0
+        ping.layer.add(group, forKey: "ping")
     }
 }

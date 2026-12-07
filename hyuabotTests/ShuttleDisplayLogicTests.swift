@@ -10,25 +10,7 @@ final class ShuttleDisplayLogicTests: XCTestCase {
         let stop: String
         let destination: String?
         let tag: String
-        let name: String
-        let kind: ShuttleDisplayLogic.RouteChipKind
-        let label: ShuttleDisplayLogic.RouteChipLabel
-
-        init(
-            _ stop: String,
-            _ destination: String?,
-            _ tag: String,
-            _ name: String,
-            _ kind: ShuttleDisplayLogic.RouteChipKind,
-            _ label: ShuttleDisplayLogic.RouteChipLabel
-        ) {
-            self.stop = stop
-            self.destination = destination
-            self.tag = tag
-            self.name = name
-            self.kind = kind
-            self.label = label
-        }
+        let expected: ShuttleDisplayLogic.RouteChipKind
     }
 
     private var calendar: Calendar {
@@ -59,24 +41,34 @@ final class ShuttleDisplayLogicTests: XCTestCase {
         let now = try date(hour: 8, minute: 30)
         let departure = now.addingTimeInterval(5 * 60)
         let remaining = ShuttleDisplayLogic.rowTimes(departure: departure, now: now, showsRemainingTime: true, calendar: calendar)
-        XCTAssertEqual(remaining.trailing, String(format: String(localized: "shuttle.row.minutes.%lld"), 5))
-        XCTAssertEqual(remaining.subtitle, String(format: String(localized: "shuttle.row.departs_at.%@"), "08:35"))
-        XCTAssertEqual(remaining.afterText, String(format: String(localized: "shuttle.row.after_minutes.%lld"), 5))
+        // Android row value: "5분" over "08:35 출발"; the clock mode shows "08:35" over "5분 후".
+        XCTAssertEqual(remaining.trailing, String(format: String(localized: "shuttle.c.minutes_value"), 5))
+        XCTAssertEqual(remaining.detail, String(format: String(localized: "shuttle.c.departs_at"), "08:35"))
         XCTAssertFalse(remaining.isSoon)
         let clock = ShuttleDisplayLogic.rowTimes(departure: departure, now: now, showsRemainingTime: false, calendar: calendar)
         XCTAssertEqual(clock.trailing, "08:35")
-        XCTAssertEqual(clock.subtitle, String(format: String(localized: "shuttle.row.after_minutes.%lld"), 5))
+        XCTAssertEqual(clock.detail, String(format: String(localized: "shuttle.c.after_minutes"), 5))
         let soon = ShuttleDisplayLogic.rowTimes(
             departure: now.addingTimeInterval(60), now: now, showsRemainingTime: true, calendar: calendar
         )
         XCTAssertTrue(soon.isSoon)
-        XCTAssertEqual(soon.trailing, String(localized: "shuttle.row.soon"))
-        XCTAssertEqual(soon.subtitle, String(format: String(localized: "shuttle.row.departs_at.%@"), "08:31"))
-        let soonClock = ShuttleDisplayLogic.rowTimes(
-            departure: now.addingTimeInterval(60), now: now, showsRemainingTime: false, calendar: calendar
+        XCTAssertEqual(soon.trailing, String(format: String(localized: "shuttle.c.minutes_value"), 1))
+    }
+
+    func testDedupedTimetableIndicesDropRepeatsAndPutAfterMidnightLast() {
+        // Android dedupe: one trip per day type and clock time, ordered by service time (00:10 after 23:30).
+        let indices = ShuttleDisplayLogic.dedupedTimetableIndices(
+            times: ["08:00:00", "00:10:00", "08:00:00", "08:00:00", "23:30:00"],
+            weekdays: [true, true, true, false, true]
         )
-        XCTAssertEqual(soonClock.trailing, "08:31")
-        XCTAssertEqual(soonClock.subtitle, String(localized: "shuttle.row.soon"))
+        XCTAssertEqual(indices, [0, 3, 4, 1])
+    }
+
+    func testTimetableChipStationToTerminalIsCircular() {
+        let chip = ShuttleDisplayLogic.timetableChip(
+            stopID: "station", destinationKey: "TERMINAL", routeTag: "DY", routeName: "DHDY"
+        )
+        XCTAssertEqual(chip.label, String(localized: "shuttle.type.circular"))
     }
 
     func testMinutesUntilTruncatesAndClamps() throws {
@@ -201,81 +193,29 @@ final class ShuttleDisplayLogicTests: XCTestCase {
         XCTAssertNil(ShuttleDisplayLogic.orderRowText(boardingStopID: "station", boardingTime: "08:05:00", stops: unknown))
     }
 
-    func testRealtimeChipRules() {
+    func testRouteChipRules() {
         let cases: [RouteCase] = [
-            // R1-R3: inbound stops follow the route name's S/D suffix.
-            .init("shuttlecock_i", nil, "C", "C_S", .circular, .shuttlecockFinish),
-            .init("shuttlecock_i", "CAMPUS", "C", "C_S", .terminal, .shuttlecock),
-            .init("terminal", nil, "DY", "DY_S", .terminal, .shuttlecock),
-            .init("terminal", "CAMPUS", "C", "C_D", .fallback, .dormitory),
-            .init("jungang_stn", nil, "DJ", "DJ_D", .fallback, .dormitory),
-            // R4-R10: departure order.
-            .init("station", nil, "DH", "DHS", .direct, .shuttlecock),
-            .init("station", nil, "DH", "DHD", .direct, .dormitory),
-            .init("dormitory_o", nil, "DH", "DHD", .direct, .station),
-            .init("dormitory_o", nil, "DY", "DYD", .terminal, .terminal),
-            .init("dormitory_o", nil, "DJ", "DJD", .jungang, .jungang),
-            .init("station", nil, "CDS", "CDS", .circular, .shuttlecockFinish),
-            .init("station", nil, "C", "CD", .circular, .circular),
-            .init("station", nil, "X", "XD", .fallback, .direct),
-            // R11-R17: by destination.
-            .init("station", "JUNGANG", "C", "CD", .circular, .circular),
-            .init("station", "TERMINAL", "CDS", "CDS", .circular, .circular),
-            .init("dormitory_o", "JUNGANG", "DJ", "DJD", .jungang, .jungang),
-            .init("station", "CAMPUS", "DJ", "DJD", .jungang, .jungang),
-            .init("station", "CAMPUS", "DH", "DHS", .direct, .shuttlecock),
-            .init("station", "CAMPUS", "DY", "DYD", .direct, .dormitory),
-            .init("dormitory_o", "TERMINAL", "DY", "DYD", .terminal, .direct),
-            .init("station", "TERMINAL", "DH", "DHD", .direct, .direct),
-            .init("dormitory_o", "STATION", "DJ", "DJD", .direct, .direct),
-            .init("station", "CAMPUS", "X", "XD", .fallback, .direct)
+            .init(stop: "dormitory_o", destination: nil, tag: "DH", expected: .direct),
+            .init(stop: "dormitory_o", destination: nil, tag: "DY", expected: .terminal),
+            .init(stop: "dormitory_o", destination: nil, tag: "DJ", expected: .jungang),
+            .init(stop: "station", destination: nil, tag: "C", expected: .circular),
+            .init(stop: "dormitory_o", destination: "STATION", tag: "DJ", expected: .direct),
+            .init(stop: "dormitory_o", destination: "TERMINAL", tag: "DY", expected: .direct),
+            .init(stop: "dormitory_o", destination: "JUNGANG", tag: "DJ", expected: .jungang),
+            .init(stop: "station", destination: "CAMPUS", tag: "DJ", expected: .jungang),
+            .init(stop: "station", destination: "TERMINAL", tag: "DH", expected: .circular),
+            .init(stop: "terminal", destination: "CAMPUS", tag: "DY", expected: .direct),
+            .init(stop: "terminal", destination: "CAMPUS", tag: "C", expected: .circular),
+            .init(stop: "station", destination: nil, tag: "X", expected: .fallback),
+            .init(stop: "station", destination: "CAMPUS", tag: "X", expected: .fallback),
+            .init(stop: "station", destination: "JUNGANG", tag: "C", expected: .circular)
         ]
         for routeCase in cases {
             XCTAssertEqual(
-                ShuttleDisplayLogic.realtimeChip(
-                    stopID: routeCase.stop,
-                    destinationKey: routeCase.destination,
-                    routeTag: routeCase.tag,
-                    routeName: routeCase.name
-                ),
-                ShuttleDisplayLogic.RouteChip(routeCase.kind, routeCase.label),
-                "\(routeCase.stop) \(routeCase.destination ?? "order") \(routeCase.tag) \(routeCase.name)"
+                ShuttleDisplayLogic.routeChipKind(stopID: routeCase.stop, destinationKey: routeCase.destination, routeTag: routeCase.tag),
+                routeCase.expected
             )
         }
-    }
-
-    func testTimetableChipRules() {
-        let cases: [RouteCase] = [
-            // T1: station to Yesulin is always circular.
-            .init("station", "TERMINAL", "DH", "DHD", .circular, .circular),
-            // T2-T3: inbound stops treat CDS as Shuttlecock too and never show the finishing label.
-            .init("shuttlecock_i", "CAMPUS", "CDS", "CDD", .terminal, .shuttlecock),
-            .init("terminal", "CAMPUS", "DY", "DYS", .terminal, .shuttlecock),
-            .init("jungang_stn", "CAMPUS", "DJ", "DJD", .fallback, .dormitory),
-            // T4: everything else follows the realtime direction rules.
-            .init("dormitory_o", "TERMINAL", "DY", "DYD", .terminal, .direct),
-            .init("dormitory_o", "JUNGANG", "C", "CD", .circular, .circular),
-            .init("station", "CAMPUS", "DY", "DYS", .direct, .shuttlecock),
-            .init("station", "CAMPUS", "CDS", "CDS", .circular, .circular)
-        ]
-        for routeCase in cases {
-            XCTAssertEqual(
-                ShuttleDisplayLogic.timetableChip(
-                    stopID: routeCase.stop,
-                    destinationKey: routeCase.destination ?? "",
-                    routeTag: routeCase.tag,
-                    routeName: routeCase.name
-                ),
-                ShuttleDisplayLogic.RouteChip(routeCase.kind, routeCase.label),
-                "\(routeCase.stop) \(routeCase.destination ?? "") \(routeCase.tag) \(routeCase.name)"
-            )
-        }
-    }
-
-    func testRouteChipLabelText() {
-        XCTAssertEqual(ShuttleDisplayLogic.RouteChipLabel.terminal.text, String(localized: "shuttle.chip.terminal"))
-        XCTAssertEqual(ShuttleDisplayLogic.RouteChipLabel.station.text, String(localized: "shuttle.chip.station"))
-        XCTAssertEqual(ShuttleDisplayLogic.RouteChipLabel.shuttlecockFinish.text, String(localized: "shuttle_type_shuttlecock_finishing"))
     }
 
     func testDestinationAndStopMappings() {

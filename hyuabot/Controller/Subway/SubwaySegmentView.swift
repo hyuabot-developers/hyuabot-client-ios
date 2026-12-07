@@ -15,6 +15,7 @@ final class SubwaySegmentView: UIView {
     private let columns: Int?
     private let stack = UIStackView()
     private var rowStacks: [UIStackView] = []
+    private var topRow: UIView?
     private var heightConstraint: Constraint?
     private var buttons: [UIButton] = []
     private var items: [Item] = []
@@ -62,9 +63,7 @@ final class SubwaySegmentView: UIView {
                     stack.addArrangedSubview(rowStack)
                     rowStacks.append(rowStack)
                 }
-                heightConstraint?
-                    .update(offset: CGFloat(rows) * SettingsStyle.Metric.segmentButtonHeight + CGFloat(rows - 1) * SettingsStyle.Metric
-                        .segmentInset + 2 * SettingsStyle.Metric.segmentInset)
+                updateGridHeight()
             } else {
                 heightConstraint?.update(offset: 44)
             }
@@ -98,14 +97,33 @@ final class SubwaySegmentView: UIView {
         applyShadow()
     }
 
-    /// Deselects every segment, for when a choice outside this control is active. A tap on any segment,
-    /// including the one selected before, then reports a selection again.
+    /// Shows every button unselected (the shuttle favourites tab sits outside the stop segment). Any tap then selects.
     func clearSelection() {
         selectedIndex = -1
         for (index, button) in buttons.enumerated() {
             style(button, item: items[index], selected: false)
         }
         applyShadow()
+    }
+
+    /// A full-width row above the grid, inside the same box (the shuttle favourites tab). Grid layouts only.
+    func setTopRow(_ view: UIView, isHidden: Bool) {
+        guard columns != nil else { return }
+        if topRow !== view {
+            topRow?.removeFromSuperview()
+            topRow = view
+            stack.insertArrangedSubview(view, at: 0)
+            view.snp.makeConstraints { $0.height.equalTo(SettingsStyle.Metric.segmentButtonHeight) }
+        }
+        view.isHidden = isHidden
+        updateGridHeight()
+    }
+
+    private func updateGridHeight() {
+        let rows = CGFloat(stack.arrangedSubviews.filter { !$0.isHidden }.count)
+        guard rows > 0 else { return }
+        let metric = SettingsStyle.Metric.self
+        heightConstraint?.update(offset: rows * metric.segmentButtonHeight + (rows + 1) * metric.segmentInset)
     }
 
     private func clearStacks() {
@@ -155,6 +173,9 @@ final class SubwaySegmentView: UIView {
         let title = UILabel()
         title.text = item.title
         title.lineBreakMode = .byTruncatingTail
+        // Longer translations ("Opp. Shuttlecock") shrink slightly before they truncate on 402pt phones.
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.8
         content.addArrangedSubview(title)
         if let count = item.count {
             let countLabel = UILabel()

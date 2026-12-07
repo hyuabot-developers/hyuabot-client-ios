@@ -8,90 +8,62 @@ import XCTest
 
 @MainActor
 final class ShuttleHeroTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
-    private let direct = ShuttleDisplayLogic.RouteChip(.direct, .direct)
+    func testSelectsFirstRowOfEachRunningDirection() {
+        let picked = ShuttleHeroLogic.selectCells(directions: [["a1", "a2"], [], ["c1"]])
+        XCTAssertEqual(picked.map(\.direction), [0, 2])
+        XCTAssertEqual(picked.map(\.row), ["a1", "c1"])
+    }
 
-    func testDirectionCellsSkipEndedDirectionsAndStopAtThree() {
-        let cells = (0 ..< 5).map { index in
-            ShuttleHeroCell(direction: "D\(index)", chip: direct, departure: now.addingTimeInterval(Double(index) * 60))
+    func testSelectsAtMostThreeCells() {
+        let picked = ShuttleHeroLogic.selectCells(directions: [["a"], ["b"], ["c"], ["d"]])
+        XCTAssertEqual(picked.map(\.row), ["a", "b", "c"])
+    }
+
+    func testNoRunningDirectionGivesNoCells() {
+        XCTAssertTrue(ShuttleHeroLogic.selectCells(directions: [[String](), []]).isEmpty)
+    }
+
+    func testLabelUsesFullTitleOnlyForSingleCell() {
+        XCTAssertEqual(ShuttleHeroLogic.label(cellCount: 1, title: "캠퍼스 방면", shortTitle: "캠퍼스"), "캠퍼스 방면")
+        XCTAssertEqual(ShuttleHeroLogic.label(cellCount: 3, title: "한대앞 방면", shortTitle: "한대앞"), "한대앞")
+    }
+
+    func testHeaderHidesHeroForEmptyCellsAndShowsSkeletonWhileLoading() {
+        let header = ShuttleRealtimeListHeaderView(stopTitles: ["A", "B", "C"])
+        header.setHero(.loading, showsDepartureTime: false)
+        XCTAssertTrue(header.heroView.isHidden)
+        header.setHero(.cells([]), showsDepartureTime: false)
+        XCTAssertTrue(header.heroView.isHidden)
+        let cell = ShuttleHeroCell(label: "한대앞", direction: "한대앞 방면", route: "직행", departure: Date().addingTimeInterval(600))
+        header.setHero(.cells([cell]), showsDepartureTime: false)
+        XCTAssertFalse(header.heroView.isHidden)
+        XCTAssertTrue(header.heroView.isAccessibilityElement)
+        XCTAssertEqual(header.heroView.accessibilityIdentifier, "shuttle.hero")
+        XCTAssertFalse(header.heroView.accessibilityLabel?.isEmpty ?? true)
+        header.setHero(.hidden, showsDepartureTime: false)
+        XCTAssertTrue(header.heroView.isHidden)
+    }
+
+    func testLongRouteFlagStaysInsideItsNarrowColumn() throws {
+        let hero = ShuttleHeroView()
+        let departure = Date().addingTimeInterval(600)
+        let cells = ["한대앞", "예술인", "캠퍼스"].map {
+            ShuttleHeroCell(label: $0, direction: $0, route: "Direct (Shuttlecock)", departure: departure)
         }
-        let picked = ShuttleHeroLogic.directionCells([nil, cells[0], nil, cells[1], cells[2], cells[3]])
-        XCTAssertEqual(picked.map(\.direction), ["D0", "D1", "D2"])
-        XCTAssertTrue(ShuttleHeroLogic.directionCells([nil, nil]).isEmpty)
+        hero.configure(cells: cells, showsDepartureTime: false)
+        hero.frame = CGRect(x: 0, y: 0, width: 288, height: 200)
+        hero.setNeedsLayout()
+        hero.layoutIfNeeded()
+
+        let flags = descendants(of: hero).compactMap { $0 as? ShuttleFlagView }
+        XCTAssertEqual(flags.count, 3)
+        for flag in flags {
+            let flagRow = try XCTUnwrap(flag.superview)
+            XCTAssertLessThanOrEqual(flag.frame.maxX, flagRow.bounds.width + 0.5)
+        }
     }
 
-    func testLabelsFollowTheCellCount() {
-        let one = ShuttleHeroLogic.items([cell("한대앞", minutes: 5)], now: now, showsRemainingTime: true)
-        XCTAssertEqual(one.map(\.label), [String(format: String(localized: "shuttle.hero.direction.%@"), "한대앞")])
-        let two = ShuttleHeroLogic.items([cell("한대앞", minutes: 5), cell("예술인", minutes: 9)], now: now, showsRemainingTime: true)
-        XCTAssertEqual(two.map(\.label), ["한대앞", "예술인"])
-        let order = ShuttleHeroLogic.items([cell(nil, minutes: 5)], now: now, showsRemainingTime: true)
-        XCTAssertEqual(order.map(\.label), [String(localized: "shuttle.hero.next")])
-    }
-
-    func testValueIsMinutesSoonOrClock() throws {
-        let minutes = try XCTUnwrap(ShuttleHeroLogic.items([cell("A", minutes: 7)], now: now, showsRemainingTime: true).first)
-        XCTAssertEqual(minutes.value, "7")
-        XCTAssertEqual(minutes.unit, String(localized: "shuttle.hero.minutes.unit"))
-        XCTAssertEqual(minutes.chip, direct.label.text)
-
-        let soon = try XCTUnwrap(ShuttleHeroLogic.items([cell("A", minutes: 1)], now: now, showsRemainingTime: true).first)
-        XCTAssertEqual(soon.value, String(localized: "shuttle.row.soon"))
-        XCTAssertNil(soon.unit)
-
-        let departure = now.addingTimeInterval(7 * 60)
-        let clock = try XCTUnwrap(ShuttleHeroLogic.items([cell("A", minutes: 7)], now: now, showsRemainingTime: false).first)
-        XCTAssertEqual(clock.value, ShuttleDisplayLogic.rowTimes(departure: departure, now: now, showsRemainingTime: false).clock)
-        XCTAssertNil(clock.unit)
-    }
-
-    func testAccessibilityReadsEveryCellAsOneSummary() {
-        let items = ShuttleHeroLogic.items([cell("A", minutes: 7), cell(nil, minutes: 1)], now: now, showsRemainingTime: false)
-        let times = ShuttleDisplayLogic.rowTimes(departure: now.addingTimeInterval(7 * 60), now: now, showsRemainingTime: true)
-        let first = String(
-            format: String(localized: "shuttle.hero.item.a11y.%@.%@.%@.%@"), "A", direct.label.text, times.clock, times.afterText
-        )
-        XCTAssertEqual(items[0].accessibilityText, first)
-        XCTAssertFalse(items[1].accessibilityText.hasPrefix(" "))
-        XCTAssertEqual(
-            ShuttleHeroLogic.accessibilityLabel(items),
-            String(format: String(localized: "shuttle.hero.a11y.%@"), items[0].accessibilityText + ". " + items[1].accessibilityText)
-        )
-    }
-
-    func testHeroIsHiddenOnFavoritesAndHaltAndWithoutRunningDirections() {
-        let items = ShuttleHeroLogic.items([cell("A", minutes: 7)], now: now, showsRemainingTime: true)
-        XCTAssertEqual(ShuttleHeroLogic.state(isFavorites: true, isHalted: false, isLoading: false, items: items), .hidden)
-        XCTAssertEqual(ShuttleHeroLogic.state(isFavorites: false, isHalted: true, isLoading: false, items: items), .hidden)
-        XCTAssertEqual(ShuttleHeroLogic.state(isFavorites: true, isHalted: false, isLoading: true, items: items), .hidden)
-        XCTAssertEqual(ShuttleHeroLogic.state(isFavorites: false, isHalted: false, isLoading: true, items: items), .loading)
-        XCTAssertEqual(ShuttleHeroLogic.state(isFavorites: false, isHalted: false, isLoading: false, items: []), .hidden)
-        XCTAssertEqual(ShuttleHeroLogic.state(isFavorites: false, isHalted: false, isLoading: false, items: items), .items(items))
-    }
-
-    func testViewStacksCellsAtLargeTextAndIsOneAccessibilityElement() throws {
-        let items = ShuttleHeroLogic.items([cell("A", minutes: 7), cell("B", minutes: 12)], now: now, showsRemainingTime: true)
-        let view = ShuttleRealtimeHeroView()
-        view.configure(.items(items))
-        XCTAssertFalse(view.isHidden)
-        let card = try XCTUnwrap(view.subviews.first)
-        XCTAssertTrue(card.isAccessibilityElement)
-        XCTAssertEqual(card.accessibilityLabel, ShuttleHeroLogic.accessibilityLabel(items))
-        XCTAssertEqual(card.layer.cornerRadius, 20)
-        let stack = try XCTUnwrap(card.subviews.first as? UIStackView)
-        XCTAssertEqual(stack.axis, .horizontal)
-        XCTAssertEqual(stack.arrangedSubviews.count, 3)
-
-        // The view re-renders itself when the text size changes.
-        view.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
-        view.updateTraitsIfNeeded()
-        XCTAssertEqual(stack.axis, .vertical)
-
-        view.configure(.hidden)
-        XCTAssertTrue(view.isHidden)
-    }
-
-    private func cell(_ direction: String?, minutes: Int) -> ShuttleHeroCell {
-        ShuttleHeroCell(direction: direction, chip: direct, departure: now.addingTimeInterval(Double(minutes) * 60))
+    private func descendants(of view: UIView) -> [UIView] {
+        view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 }

@@ -3,21 +3,19 @@
 //  hyuabot
 //
 
-import SafariServices
 import SnapKit
 import UIKit
-import WidgetKit
 
 final class SettingVC: UIViewController, SettingsStyledScreen {
     private let scrollView = UIScrollView()
     private var scrollLeadingConstraint: Constraint?
     private var scrollTrailingConstraint: Constraint?
     private let contentStack = UIStackView()
-    private let campusCard = SettingsCampusCardView()
-    private let themePicker = SettingsThemePickerView()
+    let campusCard = SettingsCampusCardView()
     private let analyticsSwitch = UISwitch()
-    private var languageRow: SettingsRowView?
-    private var startScreenRow: SettingsRowView?
+    private(set) var themeRow: SettingsTileRowView?
+    private(set) var languageRow: SettingsTileRowView?
+    private(set) var startScreenRow: SettingsTileRowView?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -30,8 +28,6 @@ final class SettingVC: UIViewController, SettingsStyledScreen {
         buildLayout()
         campusCard.setCampusID(UserDefaults.standard.integer(forKey: "campusID"))
         campusCard.onSelectCampus = { [weak self] in self?.applyCampus($0) }
-        themePicker.setThemeID(UserDefaults.standard.integer(forKey: "themeID"))
-        themePicker.onSelectTheme = { [weak self] in self?.applyTheme($0) }
         analyticsSwitch.accessibilityIdentifier = "setting.analytics_switch"
         analyticsSwitch.isOn = AnalyticsManager.isCollectionEnabled
         analyticsSwitch.addAction(UIAction { [weak self] action in
@@ -100,26 +96,31 @@ final class SettingVC: UIViewController, SettingsStyledScreen {
     }
 
     private func buildCampusSection() {
-        let topInset = UIView()
-        topInset.snp.makeConstraints { $0.height.equalTo(4) }
-        contentStack.addArrangedSubview(topInset)
-        let container = UIView()
-        container.addSubview(campusCard)
-        campusCard.snp.makeConstraints {
-            $0.top.bottom.equalToSuperview()
-            $0.leading.trailing.equalToSuperview().inset(16)
-        }
-        contentStack.addArrangedSubview(container)
+        contentStack.addArrangedSubview(SettingsHeadingSpacerView(title: String(localized: "setting.c.campus_label")))
+        contentStack.addArrangedSubview(inset(campusCard))
     }
 
     private func buildDisplaySection() {
-        let card = SettingsCardView()
-        card.addRow(themePicker)
-        let startRow = SettingsRowView(
-            symbolName: "house.fill",
-            tileColor: SettingsStyle.Tile.blue,
-            title: String(localized: "setting.start_screen"),
-            accessory: .menu(AppStartScreen.current().title)
+        contentStack.addArrangedSubview(SettingsHeadingSpacerView(title: String(localized: "setting.c.section_display")))
+        let card = SettingsTileCardView()
+        let theme = SettingsTileRowView(
+            symbolName: "circle.lefthalf.filled",
+            title: String(localized: "setting.c.theme"),
+            accessory: .dropdown(SettingsThemeOption.title(for: UserDefaults.standard.integer(forKey: "themeID"))),
+            first: true
+        )
+        theme.accessibilityIdentifier = "setting.theme_row"
+        theme.addAction(UIAction { _ in
+            AnalyticsManager.logSelect(.settingSelectRow, type: .listItem, name: "setting.theme")
+        }, for: .menuActionTriggered)
+        themeRow = theme
+        updateThemeMenu()
+        card.addRow(theme)
+        let startRow = SettingsTileRowView(
+            symbolName: "house",
+            title: String(localized: "setting.c.start_screen"),
+            accessory: .dropdown(AppStartScreen.current().title),
+            first: false
         )
         startRow.accessibilityIdentifier = "setting.start_screen"
         startRow.addAction(UIAction { _ in
@@ -129,15 +130,14 @@ final class SettingVC: UIViewController, SettingsStyledScreen {
         updateStartScreenMenu()
         card.addRow(startRow)
         let locale = Locale.current.localizedString(forIdentifier: Bundle.main.preferredLocalizations.first ?? "ko") ?? ""
-        let row = SettingsRowView(
+        let row = SettingsTileRowView(
             symbolName: "globe",
-            tileColor: SettingsStyle.Tile.teal,
-            title: String(localized: "setting.language"),
-            accessory: .valueAndExternalLink(
-                locale,
-                accessibilityLabel: String(localized: "setting.language.open_settings")
-            )
+            title: String(localized: "setting.c.language"),
+            accessory: .value(locale, external: true),
+            first: false
         )
+        row.setExternalHint(String(localized: "setting.c.open_in_system"))
+        row.accessibilityIdentifier = "setting.language"
         row.onTap = {
             AnalyticsManager.logSelect(.settingSelectRow, type: .listItem, name: "setting.language")
             guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
@@ -145,74 +145,61 @@ final class SettingVC: UIViewController, SettingsStyledScreen {
         }
         languageRow = row
         card.addRow(row)
-        contentStack.addArrangedSubview(SettingsSectionView(
-            header: String(localized: "setting.section.display"),
-            content: card
-        ))
-    }
-
-    private func updateStartScreenMenu() {
-        let current = AppStartScreen.current()
-        startScreenRow?.setValueText(current.title)
-        let actions = AppStartScreen.allCases.map { screen in
-            UIAction(title: screen.title, state: screen == current ? .on : .off) { [weak self] _ in
-                AppStartScreen.save(screen)
-                self?.updateStartScreenMenu()
-            }
-        }
-        startScreenRow?.menu = UIMenu(children: actions)
+        contentStack.addArrangedSubview(inset(card))
     }
 
     private func buildPrivacySection() {
-        let card = SettingsCardView()
-        let analytics = SettingsRowView(
-            symbolName: "chart.bar.fill",
-            tileColor: SettingsStyle.Tile.slate,
-            title: String(localized: "setting.analytics"),
-            subtitle: String(localized: "setting.analytics.subtitle"),
+        contentStack.addArrangedSubview(SettingsHeadingSpacerView(title: String(localized: "setting.c.section_privacy")))
+        let card = SettingsTileCardView()
+        card.addRow(SettingsTileRowView(
+            symbolName: "chart.bar.xaxis",
+            title: String(localized: "setting.c.analytics"),
+            subtitle: String(localized: "setting.c.analytics_summary"),
             accessory: .toggle(analyticsSwitch),
-            verticalPadding: 12
-        )
-        card.addRow(analytics)
+            first: true,
+            tall: true
+        ))
         card.addRow(makeActionRow(
-            "lock.shield.fill", SettingsStyle.Tile.slate, "setting.privacy_policy", .externalLink, "setting.privacy_policy"
+            "checkmark.shield", "setting.c.privacy_policy", .external, "setting.privacy_policy"
         ) { $0.openPrivacyPolicy() })
-        contentStack.addArrangedSubview(SettingsSectionView(header: String(localized: "setting.section.privacy"), content: card))
+        contentStack.addArrangedSubview(inset(card))
     }
 
     private func buildSupportSection() {
-        let card = SettingsCardView()
+        contentStack.addArrangedSubview(SettingsHeadingSpacerView(title: String(localized: "setting.c.section_help")))
+        let card = SettingsTileCardView()
         card.addRow(makeActionRow(
-            "questionmark.circle.fill", SettingsStyle.Tile.blue, "setting.help", .externalLink, "setting.help"
+            "questionmark.circle", "setting.c.help", .external, "setting.help", first: true
         ) { $0.openHelp() })
         card.addRow(makeActionRow(
-            "sparkles", SettingsStyle.Tile.blue, "setting.coachmark.reset",
-            .action(String(localized: "setting.coachmark.reset.action")), "setting.coachmark.reset"
+            "sparkles", "setting.c.coachmark_reset",
+            .action(String(localized: "setting.c.coachmark_reset_action")), "setting.coachmark.reset"
         ) { controller in
             controller.resetCoachMarks()
             SettingsToastView.show(
-                message: String(localized: "toast.coachmark.reset.complete"),
+                message: String(localized: "setting.c.coachmark_reset_complete"),
                 in: controller.navigationController?.view ?? controller.view
             )
         })
         card.addRow(makeActionRow(
-            "doc.text.fill", SettingsStyle.Tile.slate, "setting.open_source_licenses", .chevron,
-            "setting.open_source_licenses"
+            "doc.text", "setting.c.licenses", .none, "setting.open_source_licenses"
         ) { controller in
             let licenses = OpenSourceLicensesVC()
             licenses.hidesBottomBarWhenPushed = true
             controller.navigationController?.pushViewController(licenses, animated: true)
         })
-        contentStack.addArrangedSubview(SettingsSectionView(header: String(localized: "setting.section.support"), content: card))
+        contentStack.addArrangedSubview(inset(card))
     }
 
     #if DEBUG
+    /// iOS-only debug entry (no Android counterpart); kept after Help in its own card.
     private func buildDebugSection() {
-        let card = SettingsCardView()
+        contentStack.addArrangedSubview(SettingsHeadingSpacerView(title: String(localized: "setting.section.debug")))
+        let card = SettingsTileCardView()
         card.addRow(makeActionRow(
-            "birthday.cake.fill", SettingsStyle.Tile.blue, "setting.debug.birthday", .chevron, "setting.debug.birthday"
+            "birthday.cake", "setting.debug.birthday", .none, "setting.debug.birthday", first: true
         ) { BirthdayVC.present(from: $0, ignoreHideFlag: true) })
-        contentStack.addArrangedSubview(SettingsSectionView(header: String(localized: "setting.section.debug"), content: card))
+        contentStack.addArrangedSubview(inset(card))
     }
     #endif
 
@@ -225,96 +212,42 @@ final class SettingVC: UIViewController, SettingsStyledScreen {
         let version = info?["CFBundleShortVersionString"] as? String ?? ""
         contentStack.addArrangedSubview(SettingsAppInfoFooterView(
             appName: appName,
-            versionText: "\(String(localized: "setting.version")) · \(version)",
-            developerText: "\(String(localized: "setting.developer")) · \(String(localized: "setting.developer.info"))"
+            versionText: String(format: String(localized: "setting.c.version_format"), version),
+            developerText: String(localized: "setting.c.developer_footer")
         ))
+    }
+
+    /// Cards sit 20pt in from the screen edges (SettingParts.kt SettingsCard).
+    private func inset(_ content: UIView) -> UIView {
+        let container = UIView()
+        container.addSubview(content)
+        content.snp.makeConstraints { make in
+            make.top.bottom.equalToSuperview()
+            make.leading.trailing.equalToSuperview().inset(20)
+        }
+        return container
     }
 
     private func makeActionRow(
         _ symbol: String,
-        _ color: UIColor,
         _ titleKey: String,
-        _ accessory: SettingsRowAccessory,
+        _ accessory: SettingsTileRowAccessory,
         _ analyticsName: String,
+        first: Bool = false,
         action: @escaping (SettingVC) -> Void
-    ) -> SettingsRowView {
-        let row = SettingsRowView(
+    ) -> SettingsTileRowView {
+        let row = SettingsTileRowView(
             symbolName: symbol,
-            tileColor: color,
             title: String(localized: String.LocalizationValue(titleKey)),
-            accessory: accessory
+            accessory: accessory,
+            first: first
         )
+        row.accessibilityIdentifier = analyticsName
         row.onTap = { [weak self] in
             guard let self else { return }
             AnalyticsManager.logSelect(.settingSelectRow, type: .listItem, name: analyticsName)
             action(self)
         }
         return row
-    }
-
-    private func applyCampus(_ campusID: Int) {
-        let campusName = campusID == 1 ? String(localized: "campus.seoul") : String(localized: "campus.erica")
-        AnalyticsManager.logSelect(.settingSelectCampus, type: .menu, name: campusID == 1 ? "seoul" : "erica")
-        UserDefaults.standard.set(campusID, forKey: "campusID")
-        UserDefaults(suiteName: "group.net.jaram.hyuabot")?.set(campusID, forKey: "campusID")
-        WidgetCenter.shared.reloadTimelines(ofKind: "CafeteriaWidget")
-        SettingsToastView.show(
-            message: String(format: String(localized: "toast.campus.changed.%@"), campusName),
-            in: navigationController?.view ?? view
-        )
-    }
-
-    private func applyTheme(_ themeID: Int) {
-        let name = ["system", "light", "dark"].indices.contains(themeID) ? ["system", "light", "dark"][themeID] : "system"
-        themePicker.setThemeID(themeID)
-        AnalyticsManager.logSelect(.settingSelectTheme, type: .menu, name: name)
-        UserDefaults.standard.set(themeID, forKey: "themeID")
-        let style: UIUserInterfaceStyle = themeID == 1 ? .light : themeID == 2 ? .dark : .unspecified
-        view.window?.overrideUserInterfaceStyle = style
-        tabBarController?.setNeedsStatusBarAppearanceUpdate()
-    }
-
-    private func setAnalyticsConsent(_ isEnabled: Bool) { AnalyticsManager.setCollectionEnabled(isEnabled) }
-
-    private func openHelp() {
-        let lang = Bundle.main.preferredLocalizations.first ?? "ko"
-        let localePath = lang.hasPrefix("en") ? "en/" : lang.hasPrefix("ja") ? "ja/" : lang.hasPrefix("zh") ? "zh-Hans/" : ""
-        guard let url = URL(string: "https://hyuabot-developers.github.io/\(localePath)docs/ios") else { return }
-        let safari = SFSafariViewController(url: url)
-        safari.dismissButtonStyle = .close
-        present(safari, animated: true)
-    }
-
-    private func openPrivacyPolicy() {
-        guard let url = URL(string: "https://hyuabot-developers.github.io/privacy-policy") else { return }
-        let safari = SFSafariViewController(url: url)
-        safari.dismissButtonStyle = .close
-        present(safari, animated: true)
-    }
-
-    private func resetCoachMarks() { CoachMarkManager.shared.resetAll() }
-
-    private func presentSettingsCoachMarks() {
-        let items = [
-            CoachMarkItem(
-                id: "setting.0",
-                targetView: campusCard,
-                title: String(localized: "coach.setting.campus.title"),
-                message: String(localized: "coach.setting.campus.message")
-            ),
-            CoachMarkItem(
-                id: "setting.1",
-                targetView: themePicker,
-                title: String(localized: "coach.setting.theme.title"),
-                message: String(localized: "coach.setting.theme.message")
-            ),
-            CoachMarkItem(
-                id: "setting.2",
-                targetView: languageRow ?? campusCard,
-                title: String(localized: "coach.setting.language.title"),
-                message: String(localized: "coach.setting.language.message")
-            )
-        ]
-        presentCoachMarks(pageId: "setting", items: items)
     }
 }

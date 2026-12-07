@@ -34,11 +34,10 @@ final class StateViewTests: XCTestCase {
         XCTAssertTrue(didTap)
     }
 
-    func testEmptyWithCustomTitleShowsTitleSymbolAndButton() {
+    func testEmptyWithCustomTitleShowsTitleMascotAndButton() {
         let content = StateContent.empty(
             title: "‘abc’ 연락처가 없어요",
             message: "msg",
-            symbolName: "magnifyingglass",
             action: StateAction(title: "Reset", handler: {})
         )
 
@@ -47,17 +46,18 @@ final class StateViewTests: XCTestCase {
 
         XCTAssertTrue(text.contains("‘abc’ 연락처가 없어요"))
         XCTAssertTrue(text.contains("msg"))
+        XCTAssertEqual(content.illustration, .empty)
         XCTAssertNotNil(configuration.image)
+        XCTAssertEqual(configuration.imageProperties.maximumSize, CGSize(width: 160, height: 160))
         XCTAssertEqual(configuration.button.title, "Reset")
     }
 
-    func testErrorShowsWarningIconAndRetryButtonRunsCallback() throws {
+    func testErrorShowsMascotAndRetryButtonRunsCallback() throws {
         var retried = false
-        let configuration = StateView.makeConfiguration(
-            for: .error(onRetry: { retried = true }),
-            traits: traits
-        )
+        let content = StateContent.error(onRetry: { retried = true })
+        let configuration = StateView.makeConfiguration(for: content, traits: traits)
 
+        XCTAssertEqual(content.illustration, .error)
         XCTAssertNotNil(configuration.image)
         XCTAssertEqual(configuration.button.title, String(localized: "state.action.retry"))
         XCTAssertEqual(configuration.attributedText?.string, String(localized: "state.error.title"))
@@ -65,7 +65,41 @@ final class StateViewTests: XCTestCase {
         XCTAssertTrue(retried)
     }
 
-    func testOnlyErrorShowsIcon() {
+    func testPlainEmptyShowsMascotOnlyWhenRequested() {
+        let content = StateContent.empty(message: "x", illustration: .empty)
+
+        XCTAssertNotNil(StateView.makeConfiguration(for: content, traits: traits).image)
+    }
+
+    func testMascotAssetsLoad() {
+        XCTAssertNotNil(StateIllustration.error.image)
+        XCTAssertNotNil(StateIllustration.empty.image)
+    }
+
+    func testMascotViewTrimsTransparentBottomFromLayout() {
+        let view = MascotImageView(.error)
+
+        XCTAssertEqual(view.intrinsicContentSize, CGSize(width: 160, height: 148))
+        XCTAssertEqual(view.alignmentRectInsets.bottom, 12)
+        XCTAssertFalse(view.isAccessibilityElement)
+    }
+
+    func testMascotViewDrawsFullSquareAndPullsNextViewUp() {
+        let mascot = MascotImageView(.empty)
+        let label = UILabel()
+        label.text = "title"
+        let stack = UIStackView(arrangedSubviews: [mascot, label])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 4
+        stack.frame = CGRect(x: 0, y: 0, width: 320, height: 400)
+        stack.layoutIfNeeded()
+
+        XCTAssertEqual(mascot.frame.size, CGSize(width: 160, height: 160), "artwork must not be squashed")
+        XCTAssertEqual(label.frame.minY - mascot.frame.minY, 152, accuracy: 0.5)
+    }
+
+    func testStatesWithoutIllustrationShowNoImage() {
         let nonError: [StateContent] = [
             .empty(message: "x"),
             .ended(onShowTimetable: {}),

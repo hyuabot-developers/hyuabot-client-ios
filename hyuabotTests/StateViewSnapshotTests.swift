@@ -53,7 +53,9 @@ final class StateViewSnapshotTests: XCTestCase {
     private func assertState(_ content: StateContent, traits: UITraitCollection, name: String) {
         let view = StateView(sourceScreen: .map)
         view.apply(content)
-        let canvas = traits.preferredContentSizeCategory.isAccessibilityCategory ? axSize : size
+        var canvas = traits.preferredContentSizeCategory.isAccessibilityCategory ? axSize : size
+        // The mascot artwork is 160pt tall, far taller than the symbol icons the canvases were sized for.
+        if content.illustration != nil { canvas.height += MascotImageView.side }
         view.frame = CGRect(origin: .zero, size: canvas)
         view.overrideUserInterfaceStyle = traits.userInterfaceStyle
         view.backgroundColor = .systemBackground

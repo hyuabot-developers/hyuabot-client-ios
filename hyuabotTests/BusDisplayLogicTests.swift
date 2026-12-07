@@ -66,7 +66,7 @@ final class BusDisplayLogicTests: XCTestCase {
         )
     }
 
-    func testMergedTimetableMarksOnlyUnionEndpointsAndEveryTileShowsItsRoute() throws {
+    func testMergedTimetableShowsRouteBadgeOnEveryRowAndChipsOnlyAtUnionEndpoints() throws {
         let entries = BusDisplayLogic.entries(items: [
             try item("A", "weekdays", 5, 0), try item("A", "weekdays", 8, 0),
             try item("B", "weekdays", 6, 0), try item("B", "weekdays", 23, 30)
@@ -75,8 +75,6 @@ final class BusDisplayLogicTests: XCTestCase {
         XCTAssertEqual(entries.map(\.isLast), [false, false, false, true])
         let folded = BusDisplayLogic.layout(entries: entries, isToday: true, nowMinutes: 480, expanded: false)
         XCTAssertGreaterThan(folded.hiddenPastCount, 0)
-        let tiles = folded.groups.flatMap { BusTimetableGrid.block($0, stopID: 1, themeRoute: "A").tiles }
-        XCTAssertEqual(tiles.map(\.caption), folded.groups.flatMap { $0.rows.map(\.entry.route) })
     }
 
     func testDepartureLogFoldingKeepsRecentPastAndHighlightsNextInEachColumn() {
@@ -161,20 +159,20 @@ final class BusDisplayLogicTests: XCTestCase {
     }
 
     func testRouteColorsAndArrivalRows() {
-        XCTAssertEqual(BusDisplayLogic.routeColor("1"), .busGreen)
-        XCTAssertEqual(BusDisplayLogic.routeColor("3100"), .busRed)
-        XCTAssertEqual(BusDisplayLogic.routeColor("3100N"), .busRed)
-        XCTAssertEqual(BusDisplayLogic.routeColor("3101"), .busRed)
-        XCTAssertEqual(BusDisplayLogic.routeColor("3102"), .busRed)
-        XCTAssertEqual(BusDisplayLogic.routeColor("7070"), .busRed)
-        XCTAssertEqual(BusDisplayLogic.routeColor("9090"), .busRed)
-        XCTAssertEqual(BusDisplayLogic.routeColor("4-1"), .busGreen)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "1"), SettingsStyle.Android.busBadgeGreen)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "3100"), SettingsStyle.Android.busBadgeRed)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "3100N"), SettingsStyle.Android.busBadgeRed)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "3101"), SettingsStyle.Android.busBadgeRed)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "3102"), SettingsStyle.Android.busBadgeRed)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "7070"), SettingsStyle.Android.busBadgeRed)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "9090"), SettingsStyle.Android.busBadgeRed)
+        XCTAssertEqual(SettingsStyle.Android.busBadgeFill(routeName: "4-1"), SettingsStyle.Android.busBadgeGreen)
         let scheduledInput = BusArrivalRowInput(
             route: "A", isRealtime: false, stops: nil, seats: nil, realtimeMinutes: nil,
             scheduledMinutes: -2, isLowFloor: true, destinationArrival: "08:30"
         )
         let scheduled = BusDisplayLogic.arrivalRow(scheduledInput)
-        XCTAssertNil(scheduled?.stopsBefore)
+        XCTAssertEqual(scheduled?.primary, .waitingAtOrigin)
         XCTAssertEqual(scheduled?.remaining, .minutes(0))
         XCTAssertEqual(scheduled?.seats, .unknown)
         XCTAssertEqual(
@@ -182,9 +180,9 @@ final class BusDisplayLogicTests: XCTestCase {
                 route: "3102", isRealtime: true, stops: 2, seats: 5, realtimeMinutes: 7,
                 scheduledMinutes: 5, isLowFloor: false, destinationArrival: nil
             )),
-            BusArrivalRowModel(route: "3102", isRealtime: false, stopsBefore: nil,
+            BusArrivalRowModel(route: "3102", isRealtime: false, primary: .waitingAtOrigin,
                                remaining: .minutes(5), seats: .unknown, isLowFloor: false,
-                               destinationArrival: nil)
+                               destinationArrival: nil, minutes: 5)
         )
         let soonStops = BusDisplayLogic.arrivalRow(BusArrivalRowInput(
             route: "A", isRealtime: true, stops: 1, seats: -1, realtimeMinutes: 9,
@@ -204,7 +202,6 @@ final class BusDisplayLogicTests: XCTestCase {
         ))
         XCTAssertEqual(minutes?.remaining, .minutes(7))
         XCTAssertEqual(minutes?.seats, .available(3))
-        XCTAssertEqual(minutes?.stopsBefore, 3)
         let incomplete = BusArrivalRowInput(
             route: "A", isRealtime: true, stops: nil, seats: 3, realtimeMinutes: 7,
             scheduledMinutes: nil, isLowFloor: false, destinationArrival: nil
@@ -262,7 +259,7 @@ final class BusDisplayLogicTests: XCTestCase {
         XCTAssertEqual(BusDisplayLogic.today(date: try date(9, 4, 0), tabs: mergedTabs), .weekdays)
     }
 
-    func testMergedBoundariesAndFilteredRoutes() throws {
+    func testMergedBoundariesAndFilteredRouteBadges() throws {
         let items = try [
             item("A", "saturday", 5, 0), item("A", "saturday", 22, 0),
             item("B", "saturday", 6, 0), item("B", "saturday", 23, 30),
@@ -347,9 +344,46 @@ extension BusDisplayLogicTests {
 }
 
 extension BusDisplayLogicTests {
-    func testRouteTextColors() {
-        XCTAssertEqual(BusDisplayLogic.routeTextColor("3101"), SettingsStyle.Color.busRouteTextRed)
-        XCTAssertEqual(BusDisplayLogic.routeTextColor("3100N"), SettingsStyle.Color.busRouteTextRed)
-        XCTAssertEqual(BusDisplayLogic.routeTextColor("10-1"), SettingsStyle.Color.busRouteTextGreen)
+    private func heroRow(_ route: String, _ minutes: Int, soon: Bool = false) -> BusArrivalRowModel {
+        BusArrivalRowModel(route: route, isRealtime: true, primary: .stopsBefore(soon ? 1 : 5),
+                           remaining: soon ? .soon : .minutes(minutes), seats: .unknown, isLowFloor: false,
+                           destinationArrival: nil, minutes: minutes)
+    }
+
+    /// Android BusDisplayLogic.heroEntries: one card gives its next two buses; several cards give each card's
+    /// earliest bus, earliest first, at most two. Soon rows sort by their raw minutes.
+    func testHeroEntriesFollowAndroid() {
+        let single = BusDisplayLogic.heroEntries(cards: [(stopID: 1, rows: [heroRow("10-1", 9), heroRow("10-1", 3), heroRow("10-1", 20)])])
+        XCTAssertEqual(single.map(\.row.minutes), [3, 9])
+        XCTAssertEqual(single.map(\.stopID), [1, 1])
+
+        let several = BusDisplayLogic.heroEntries(cards: [
+            (stopID: 1, rows: [heroRow("3102", 12), heroRow("3102", 30)]),
+            (stopID: 2, rows: []),
+            (stopID: 3, rows: [heroRow("3101", 1, soon: true)]),
+            (stopID: 4, rows: [heroRow("3100", 7)])
+        ])
+        XCTAssertEqual(several.map(\.stopID), [3, 4])
+        XCTAssertEqual(several.first?.row.remaining, .soon)
+        XCTAssertTrue(BusDisplayLogic.heroEntries(cards: [(stopID: 1, rows: []), (stopID: 2, rows: [])]).isEmpty)
+    }
+
+    func testArrivalRowKeepsRawMinutesForSoonRows() {
+        let row = BusDisplayLogic.arrivalRow(BusArrivalRowInput(
+            route: "62", isRealtime: true, stops: 1, seats: -1, realtimeMinutes: 3, scheduledMinutes: nil,
+            isLowFloor: false, destinationArrival: nil
+        ))
+        XCTAssertEqual(row?.remaining, .soon)
+        XCTAssertEqual(row?.minutes, 3)
+    }
+
+    func testCardDirectionUsesDestinationOrDefault() {
+        let withDestination = BusRealtimeSectionSpec(stopID: 216_000_379, routes: [1], routeNames: ["10-1"], stopName: "",
+                                                     destinationStopID: 216_000_138)
+        XCTAssertEqual(BusRealtimeSections.directionName(for: withDestination),
+                       String(localized: "bus.realtime.destination.sangnoksu"))
+        let noDestination = BusRealtimeSectionSpec(stopID: 216_000_152, routes: [1], routeNames: ["62"], stopName: "")
+        XCTAssertEqual(BusRealtimeSections.directionName(for: noDestination), String(localized: "bus.c.direction_jungang"))
+        XCTAssertEqual(BusRealtimeSections.shortName(for: 216_000_379), String(localized: "home.bus.stop.convention.short"))
     }
 }

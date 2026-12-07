@@ -73,9 +73,6 @@ enum SettingsStyle {
         static let sunday = adaptive(light: 0xC62828, dark: 0xFF8A80)
         static let weekSaturday = adaptive(light: 0x1D5FB8, dark: 0x8AB4F8)
         static let cafeteriaGrabber = HYUColor.Sheet.grabber
-        static let subwaySoon = adaptive(light: 0xC2410C, dark: 0xFDBA74)
-        static let subwayLastFill = adaptive(light: 0xFEE2E2, dark: 0x3A1616)
-        static let subwayLastText = adaptive(light: 0xB91C1C, dark: 0xFCA5A5)
         static let subwayPast = adaptive(light: 0x8A93A1, dark: 0x6B7480)
         static let subwayCompactBar = UIColor { traits in
             traits.userInterfaceStyle == .dark
@@ -136,60 +133,28 @@ enum SettingsStyle {
         static let shuttleRouteTerminal = adaptive(light: 0xC2410C, dark: 0xC2410C)
         static let shuttleRouteFallback = adaptive(light: 0x5B6472, dark: 0x5B6472)
 
-        // Android parity tokens (md_* colours and per-screen styles in the Android client).
-        static let accentText = adaptive(light: 0xA85600, dark: 0xFFB259)
-        static let accentStrong = adaptive(light: 0xF08100, dark: 0xFF9F2E)
-        static let error = adaptive(light: 0xD70015, dark: 0xFF453A)
-        static let brandTint = adaptive(light: 0xE7EFF8, dark: 0x7FB2E5, darkAlpha: 0.16)
-        static let brandDeep = adaptive(light: 0x0E4A84, dark: 0x14304D)
-        static let tonalFill = adaptive(light: 0xD6E3F7, dark: 0x1F3D63)
-        static let tonalInk = adaptive(light: 0x0E4A84, dark: 0xD6E3FF)
-        static let shuttleLastFill = adaptive(light: 0xFDECEC, dark: 0xFF453A, darkAlpha: 0.18)
-        static let shuttleLastText = adaptive(light: 0xB3001A, dark: 0xFF8A80)
-        static let shuttleWarnInk = adaptive(light: 0x9A3412, dark: 0xFFB259)
-        static let shuttleRouteDirectInk = adaptive(light: 0xD1001C, dark: 0xFF7A7A)
-        static let shuttleRouteCircularInk = adaptive(light: 0x1D4ED8, dark: 0x8AB4FF)
-        static let shuttleRouteJungangInk = adaptive(light: 0x15803D, dark: 0x5BD48A)
-        static let shuttleRouteTerminalInk = adaptive(light: 0xC2410C, dark: 0xFF9F6B)
-        static let shuttleRouteFallbackInk = adaptive(light: 0x5B6472, dark: 0xA1A1A8)
-        static let busRouteTextGreen = adaptive(light: 0x007A52, dark: 0x33CC99)
-        static let busRouteTextRed = adaptive(light: 0xC8000F, dark: 0xFF453A)
-        static let busHeroGreen = adaptive(light: 0x00875A, dark: 0x33CC99)
-        static let busHeroRed = adaptive(light: 0xB71C1C, dark: 0xB3261E)
-        static let subwayLine4Surface = adaptive(light: 0x0078A8, dark: 0x0078A8)
-        static let subwaySuinSurface = adaptive(light: 0x3D2A00, dark: 0x3D2A00)
-        static let subwaySuinBadge = adaptive(light: 0xFABE00, dark: 0xFABE00)
-        static let commuterRailDone = adaptive(light: 0xD3D7DD, dark: 0x3A3A3C)
-        static let commuterBusMarker = adaptive(light: 0xA85600, dark: 0xA85600)
-
-        private static func adaptive(light: UInt32, dark: UInt32, darkAlpha: CGFloat = 1) -> UIColor {
+        private static func adaptive(light: UInt32, dark: UInt32) -> UIColor {
             UIColor { traits in
-                traits.userInterfaceStyle == .dark ? hex(dark, alpha: darkAlpha) : hex(light)
+                hex(traits.userInterfaceStyle == .dark ? dark : light)
             }
         }
 
-        private static func hex(_ value: UInt32, alpha: CGFloat = 1) -> UIColor {
+        private static func hex(_ value: UInt32) -> UIColor {
             UIColor(
                 red: CGFloat((value >> 16) & 0xFF) / 255,
                 green: CGFloat((value >> 8) & 0xFF) / 255,
                 blue: CGFloat(value & 0xFF) / 255,
-                alpha: alpha
+                alpha: 1
             )
         }
-    }
-
-    enum Tile {
-        static let blue = UIColor(red: 0x0E / 255, green: 0x4A / 255, blue: 0x84 / 255, alpha: 1)
-        static let indigo = UIColor(red: 0x4F / 255, green: 0x46 / 255, blue: 0xE5 / 255, alpha: 1)
-        static let teal = UIColor(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255, alpha: 1)
-        static let slate = UIColor(red: 0x47 / 255, green: 0x55 / 255, blue: 0x69 / 255, alpha: 1)
     }
 
     enum Metric {
         static let cardRadius: CGFloat = HYUMetrics.Radius.card
         static let cardInset: CGFloat = 16
         static let sectionHeaderTop: CGFloat = HYUMetrics.Layout.cardGap
-        static let sectionHeaderInsetX: CGFloat = 8
+        /// Headers outside a card line up with the card's text (card inset + card padding), not 8pt left of the card.
+        static let sectionHeaderInsetX: CGFloat = cardInset + HYUMetrics.Space.large
         static let rowMinHeight: CGFloat = 52
         static let iconTileSize: CGFloat = 30
         static let iconTileRadius: CGFloat = 8
@@ -200,12 +165,6 @@ enum SettingsStyle {
         static let chipHeight: CGFloat = 20
         static let chipRadius: CGFloat = 10
         static let capsuleRadius: CGFloat = 16
-    }
-
-    /// Text about 1.3x larger than the default (Android isLargeFont, fontScale >= 1.3): grids drop a column and
-    /// side-by-side summary cells stack.
-    static func isLargeText(_ category: UIContentSizeCategory) -> Bool {
-        category >= .extraExtraExtraLarge
     }
 
     static func font(_ size: CGFloat, bold: Bool = false) -> UIFont {
@@ -240,6 +199,8 @@ enum SettingsStyle {
         paragraphStyle.maximumLineHeight = scaled
         paragraphStyle.alignment = alignment
         paragraphStyle.lineBreakMode = lineBreakMode
+        // Wrap Korean at word boundaries (a paragraph style otherwise overrides the label's own strategy).
+        paragraphStyle.lineBreakStrategy = .hangulWordPriority
         return NSAttributedString(
             string: text,
             attributes: [

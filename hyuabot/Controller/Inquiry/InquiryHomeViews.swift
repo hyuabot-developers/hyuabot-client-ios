@@ -169,12 +169,7 @@ final class InquiryErrorCardView: UIView {
         backgroundColor = SettingsStyle.Color.card
         layer.cornerRadius = HYUMetrics.Radius.card
         layer.cornerCurve = .continuous
-        let iconImage = UIImage(
-            systemName: "arrow.triangle.2.circlepath",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
-        )
-        let icon = UIImageView(image: iconImage)
-        icon.tintColor = SettingsStyle.Color.secondaryText
+        let mascot = MascotImageView(.error)
         let title = UILabel()
         title.attributedText = SettingsStyle.attributedText(
             String(localized: "inquiry.loadFailed"),
@@ -210,10 +205,11 @@ final class InquiryErrorCardView: UIView {
         retry.accessibilityIdentifier = "inquiry.retry"
         retry.addAction(UIAction { [weak self] _ in self?.onRetry?() }, for: .touchUpInside)
         retry.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
-        let stack = UIStackView(arrangedSubviews: [icon, textStack, retry])
+        let stack = UIStackView(arrangedSubviews: [mascot, textStack, retry])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 12
+        stack.setCustomSpacing(HYUMetrics.Space.large - MascotImageView.bottomTrim, after: mascot)
         addSubview(stack)
         stack.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 24, left: 16, bottom: 24, right: 16)) }
     }

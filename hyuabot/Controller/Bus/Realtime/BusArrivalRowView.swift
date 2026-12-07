@@ -2,16 +2,20 @@
 //  BusArrivalRowView.swift
 //  hyuabot
 //
+//  Android BusComponents.kt BusArrivalRowItem: padding 16/10 (min 52 on iOS: user feedback), route number as plain text in the
+//  theme colour on the left, minutes over "2전 · 22석 · 15:05 도착" on the right.
+//
 
 import SnapKit
 import UIKit
 
-/// One arrival row on a bus stop card (Android BusArrivalRowItem): the route number on the left and,
-/// on the right, the minutes over a "7 away · 38 seats · 14:56 arrival" subtitle. Every row has an inset divider above it.
 final class BusArrivalRowView: UIView {
+    /// Minimum row height. Two-line rows size to 10 + 22 + 1 + 16 + 10 = 59.
+    static let minHeight: CGFloat = 52
+
     private let routeLabel = UILabel()
-    private let subtitleLabel = UILabel()
     private let minutesLabel = UILabel()
+    private let subtitleLabel = UILabel()
     private let separator = UIView()
 
     override init(frame: CGRect) {
@@ -19,108 +23,129 @@ final class BusArrivalRowView: UIView {
         buildView()
     }
 
-    func configure(_ model: BusArrivalRowModel) {
+    func configure(_ model: BusArrivalRowModel, showsSeparator: Bool = true) {
         isAccessibilityElement = true
-        routeLabel.text = model.route
-        routeLabel.textColor = BusDisplayLogic.routeTextColor(model.route)
-        configureMinutes(model.remaining, isRealtime: model.isRealtime)
+        routeLabel.attributedText = SettingsStyle.attributedText(
+            model.route, font: SettingsStyle.monospacedDigitFont(17, bold: true),
+            color: SettingsStyle.Android.busTheme(routeName: model.route).text, lineHeight: 22
+        )
+        configureMinutes(model)
         let subtitle = Self.subtitle(model)
         subtitleLabel.attributedText = subtitle
         subtitleLabel.isHidden = subtitle.length == 0
-        accessibilityLabel = BusDisplayLogic.arrivalAccessibilityLabel(model)
+        separator.isHidden = !showsSeparator
+        accessibilityLabel = Self.accessibilityText(model)
     }
 
-    /// "7전 · 38석 · 14:56 도착", with only a "0석" span in bold error red (Android rowSubtitle).
+    /// "7전 · 38석 · 14:56 도착". "0석" is bold in the error colour. Timetable-based rows show only the arrival time.
     static func subtitle(_ model: BusArrivalRowModel) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .right
-        paragraph.lineBreakMode = .byTruncatingTail
-        let base: [NSAttributedString.Key: Any] = [
-            .font: SettingsStyle.monospacedDigitFont(13),
-            .foregroundColor: SettingsStyle.Color.secondaryText,
-            .paragraphStyle: paragraph
-        ]
+        let base = SettingsStyle.attributedText(
+            " ", font: SettingsStyle.monospacedDigitFont(13), color: SettingsStyle.Color.secondaryText,
+            lineHeight: 16, alignment: .right
+        ).attributes(at: 0, effectiveRange: nil)
+        var full = base
+        full[.font] = SettingsStyle.monospacedDigitFont(13, bold: true)
+        full[.foregroundColor] = SettingsStyle.Android.error
         var parts: [NSAttributedString] = []
-        if let stops = model.stopsBefore {
-            parts.append(NSAttributedString(
-                string: String(format: String(localized: "bus.realtime.stops_before.short.%lld"), stops),
-                attributes: base
-            ))
+        if model.isRealtime, case let .stopsBefore(count) = model.primary {
+            parts.append(NSAttributedString(string: String(format: String(localized: "bus.c.stops_before"), count), attributes: base))
         }
-        switch model.seats {
-        case let .available(count):
-            parts.append(NSAttributedString(string: String(format: String(localized: "bus.realtime.seats.%lld"), count), attributes: base))
-        case .full:
-            var full = base
-            full[.font] = SettingsStyle.monospacedDigitFont(13, bold: true)
-            full[.foregroundColor] = SettingsStyle.Color.error
-            parts.append(NSAttributedString(string: String(format: String(localized: "bus.realtime.seats.%lld"), 0), attributes: full))
-        case .unknown:
-            break
+        if model.isRealtime {
+            switch model.seats {
+            case let .available(count):
+                parts.append(NSAttributedString(string: String(format: String(localized: "bus.c.seats"), count), attributes: base))
+            case .full:
+                parts.append(NSAttributedString(string: String(format: String(localized: "bus.c.seats"), 0), attributes: full))
+            case .unknown:
+                break
+            }
         }
         if let arrival = model.destinationArrival {
-            parts.append(NSAttributedString(
-                string: String(format: String(localized: "bus.realtime.arrive_time.%@"), arrival),
-                attributes: base
-            ))
+            parts.append(NSAttributedString(string: String(format: String(localized: "bus.c.arrive_time"), arrival), attributes: base))
         }
         let result = NSMutableAttributedString()
         for (index, part) in parts.enumerated() {
-            if index > 0 {
-                result.append(NSAttributedString(string: " · ", attributes: base))
-            }
+            if index > 0 { result.append(NSAttributedString(string: " · ", attributes: base)) }
             result.append(part)
         }
         return result
     }
 
-    private func configureMinutes(_ remaining: BusArrivalRowModel.Remaining, isRealtime: Bool) {
-        let value = BusDisplayLogic.remainingText(remaining)
-        let isSoon = remaining == .soon
-        let color = isSoon
-            ? SettingsStyle.Color.accentText
-            : (isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText)
-        minutesLabel.text = value
+    /// Android `busRowA11y`: "3101번 10분, 7정류장 전, 잔여 41석, 강남역 15:11 도착", plus "시간표 기준" for timetable rows.
+    static func accessibilityText(_ model: BusArrivalRowModel) -> String {
+        var parts: [String] = []
+        switch model.remaining {
+        case .soon:
+            parts.append(String(format: String(localized: "bus.c.row_a11y_soon"), model.route))
+        case let .minutes(minutes):
+            parts.append(String(format: String(localized: "bus.c.row_a11y_minutes"), model.route, minutes))
+        }
+        if model.isRealtime, case let .stopsBefore(count) = model.primary {
+            parts.append(String(format: String(localized: "bus.realtime.stops_before.%lld"), count))
+        }
+        if model.isRealtime {
+            switch model.seats {
+            case let .available(count):
+                parts.append(String(format: String(localized: "bus.realtime.seats_left.%lld"), count))
+            case .full:
+                parts.append(String(format: String(localized: "bus.realtime.seats_left.%lld"), 0))
+            case .unknown:
+                break
+            }
+        }
+        if let eta = BusDisplayLogic.destinationETA(model) {
+            parts.append(eta)
+        }
+        if !model.isRealtime {
+            parts.append(String(localized: "bus.c.a11y_timetable_based"))
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private func configureMinutes(_ model: BusArrivalRowModel) {
+        let text: String
+        let color: UIColor
+        let bold: Bool
+        switch model.remaining {
+        case .soon:
+            text = String(localized: "bus.c.soon_arrival")
+            color = SettingsStyle.Android.accentText
+            bold = true
+        case let .minutes(minutes):
+            text = String(format: String(localized: "bus.realtime.minutes.%lld"), minutes)
+            color = model.isRealtime ? SettingsStyle.Color.text : SettingsStyle.Color.secondaryText
+            bold = model.isRealtime
+        }
         minutesLabel.attributedText = SettingsStyle.attributedText(
-            value,
-            font: SettingsStyle.monospacedDigitFont(20, bold: isRealtime || isSoon),
-            color: color,
-            lineHeight: 24,
-            alignment: .right
+            text, font: SettingsStyle.monospacedDigitFont(20, bold: bold), color: color,
+            lineHeight: 22, alignment: .right
         )
-        minutesLabel.adjustsFontForContentSizeCategory = true
     }
 
     private func buildView() {
-        routeLabel.font = SettingsStyle.monospacedDigitFont(16, bold: true)
-        routeLabel.adjustsFontForContentSizeCategory = true
-        routeLabel.numberOfLines = 1
-        routeLabel.accessibilityIdentifier = "bus.row.route"
+        [routeLabel, minutesLabel, subtitleLabel].forEach {
+            $0.adjustsFontForContentSizeCategory = true
+            $0.numberOfLines = 1
+        }
         routeLabel.setContentHuggingPriority(.required, for: .horizontal)
         routeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        subtitleLabel.numberOfLines = 1
-        subtitleLabel.textAlignment = .right
-        subtitleLabel.adjustsFontForContentSizeCategory = true
-        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         minutesLabel.textAlignment = .right
-        minutesLabel.setContentHuggingPriority(.required, for: .horizontal)
-        minutesLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
+        subtitleLabel.textAlignment = .right
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let rightColumn = UIStackView(arrangedSubviews: [minutesLabel, subtitleLabel])
         rightColumn.axis = .vertical
         rightColumn.alignment = .trailing
-        rightColumn.spacing = 2
+        rightColumn.spacing = 1
         separator.backgroundColor = SettingsStyle.Color.separator
-        addSubview(routeLabel)
-        addSubview(rightColumn)
-        addSubview(separator)
+        [routeLabel, rightColumn, separator].forEach(addSubview)
         routeLabel.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(16)
             make.centerY.equalToSuperview()
         }
         rightColumn.snp.makeConstraints { make in
-            make.leading.greaterThanOrEqualTo(routeLabel.snp.trailing).offset(12)
             make.trailing.equalToSuperview().inset(16)
+            make.leading.greaterThanOrEqualTo(routeLabel.snp.trailing).offset(12)
             make.top.greaterThanOrEqualToSuperview().inset(10)
             make.bottom.lessThanOrEqualToSuperview().inset(10)
             make.centerY.equalToSuperview()
@@ -130,9 +155,12 @@ final class BusArrivalRowView: UIView {
             make.top.equalToSuperview()
             make.leading.equalToSuperview().inset(16)
             make.trailing.equalToSuperview()
-            make.height.equalTo(1 / UIScreen.main.scale)
+            make.height.equalTo(1)
         }
-        snp.makeConstraints { $0.height.greaterThanOrEqualTo(64) }
+        snp.makeConstraints { $0.height.greaterThanOrEqualTo(Self.minHeight) }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Self, _: UITraitCollection) in
+            view.subtitleLabel.numberOfLines = view.traitCollection.preferredContentSizeCategory >= .extraExtraExtraLarge ? 2 : 1
+        }
     }
 
     @available(*, unavailable)

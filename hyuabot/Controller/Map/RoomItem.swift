@@ -3,7 +3,7 @@
 //  hyuabot
 //
 
-struct RoomItem {
+struct RoomItem: Equatable {
     let name: String
     let number: String
     let building: String

@@ -9,31 +9,27 @@ import RxRelay
 import RxSwift
 import UIKit
 
-private struct MapBuildingIdentity: Hashable {
-    let name: String
-    let latitude: Double
-    let longitude: Double
+final class MapBuildingAnnotation: MKPointAnnotation {
+    let building: MapBuilding
 
-    init(_ building: MapPageQuery.Data.Building) {
-        name = building.name
-        latitude = building.latitude
-        longitude = building.longitude
-    }
-}
-
-private final class MapBuildingAnnotation: MKPointAnnotation {
-    let identity: MapBuildingIdentity
-
-    init(_ building: MapPageQuery.Data.Building) {
-        identity = MapBuildingIdentity(building)
+    init(_ building: MapBuilding) {
+        self.building = building
         super.init()
         coordinate = CLLocationCoordinate2D(latitude: building.latitude, longitude: building.longitude)
         title = building.name
     }
 }
 
+/// The single pin shown for a room result.
+final class MapResultAnnotation: MKPointAnnotation {}
+
 extension MapVC: MKMapViewDelegate {
-    var cachedBuildings: [MapPageQuery.Data.Building] { MapData.shared.buildingResult.value }
+    var cachedBuildings: [MapBuilding] { MapData.shared.buildingResult.value }
+
+    var selectedBuilding: MapBuilding? {
+        if case .building(let building) = mode { return building }
+        return nil
+    }
 
     func reloadBuildings() {
         let northWest = mapView.northWestCoordinate
@@ -45,61 +41,68 @@ extension MapVC: MKMapViewDelegate {
             east: southEast.longitude
         ) else { return }
         let token = buildingGate.begin()
-        isLoadingBuildings = true
-        if !isResultMode { statusPill.apply(.loading) }
         Task {
             let response = try? await Network.shared.client.fetch(query: MapPageQuery(
                 north: northWest.latitude, south: southEast.latitude, west: northWest.longitude, east: southEast.longitude
             ))
             guard buildingGate.isCurrent(token) else { return }
-            isLoadingBuildings = false
+            let wasLoading = loadingBuildings
+            loadingBuildings = false
             if let data = response?.data {
-                MapData.shared.buildingResult.accept(data.building)
-            } else if !isResultMode {
-                statusPill.apply(.count(cachedBuildings.count))
+                // A failed fetch keeps the previous pins and shows no error (Android does the same).
+                MapData.shared.buildingResult.accept(data.building.map(MapBuilding.init))
+            } else if wasLoading {
+                render(animated: false)
             }
         }
     }
 
-    func applyBuildings(_ buildings: [MapPageQuery.Data.Building]) {
-        guard !isResultMode, !isSearchMode else { return }
-        let selectedBuilding: MapPageQuery.Data.Building? = {
-            if case .building(let building) = mode { return building }; return nil
-        }()
-        let selectedIdentity = selectedBuilding.map(MapBuildingIdentity.init)
-        var existing = mapView.annotations.compactMap { $0 as? MapBuildingAnnotation }
-            .reduce(into: [MapBuildingIdentity: MapBuildingAnnotation]()) { $0[$1.identity] = $1 }
-        var desired = Set(buildings.map(MapBuildingIdentity.init))
-        // Keep the selected pin even when a pan moves it outside the fetched region.
-        if let selectedIdentity { desired.insert(selectedIdentity) }
+    func applyBuildings(_ buildings: [MapBuilding]) {
+        guard !isResultMode else { return }
+        // The region result can carry the selected building's guide link (search results do not).
+        if let selected = selectedBuilding, selected.url == nil,
+           let match = buildings.first(where: { $0.name == selected.name }) {
+            mode = .building(match)
+        }
+        applyAnnotations()
+        render(animated: false)
+    }
+
+    /// Reconciles building pins with the region cache. The selected building stays pinned, unclustered,
+    /// even when a pan moves it out of the fetched region.
+    func applyAnnotations() {
+        guard !isResultMode else { return }
+        let selected = selectedBuilding
+        var desired = cachedBuildings
+        if let selected, !desired.contains(where: { $0.name == selected.name }) { desired.append(selected) }
+        let desiredNames = Set(desired.map(\.name))
         isReconcilingAnnotations = true
         defer { isReconcilingAnnotations = false }
-        mapView.removeAnnotations(mapView.annotations.filter { annotation in
-            guard !(annotation is MKUserLocation), !(annotation is MKClusterAnnotation) else { return false }
-            guard let building = annotation as? MapBuildingAnnotation else { return true }
-            return !desired.contains(building.identity)
-        })
-        var additions: [MapBuildingAnnotation] = []
-        for building in buildings {
-            let identity = MapBuildingIdentity(building)
-            if existing[identity] == nil {
-                let annotation = MapBuildingAnnotation(building)
-                existing[identity] = annotation
-                additions.append(annotation)
-            }
-            if identity == selectedIdentity {
-                mode = .building(building)
-            }
+        let existing = mapView.annotations.compactMap { $0 as? MapBuildingAnnotation }
+        let stale = mapView.annotations.filter { annotation in
+            if annotation is MKUserLocation || annotation is MKClusterAnnotation { return false }
+            guard let pin = annotation as? MapBuildingAnnotation else { return true }
+            guard desiredNames.contains(pin.building.name) else { return true }
+            // Re-create the pin whose selected state changed so `viewFor` rebuilds it (un)clustered.
+            let isSelected = pin.building.name == selected?.name
+            let viewSelected = (mapView.view(for: pin) as? MapPinAnnotationView)?.isSelected ?? false
+            return isSelected != viewSelected || (isSelected && !mapView.selectedAnnotations.contains { $0 === pin })
         }
-        if let selectedBuilding, let selectedIdentity, existing[selectedIdentity] == nil {
-            let annotation = MapBuildingAnnotation(selectedBuilding)
-            additions.append(annotation)
-        }
+        mapView.removeAnnotations(stale)
+        let kept = Set(existing.filter { pin in !stale.contains { $0 === pin } }.map(\.building.name))
+        let additions = desired.filter { !kept.contains($0.name) }.map(MapBuildingAnnotation.init)
         mapView.addAnnotations(additions)
-        if let recreatedSelection = additions.first(where: { $0.identity == selectedIdentity }) {
-            mapView.selectAnnotation(recreatedSelection, animated: false)
+        if let selected,
+           let pin = mapView.annotations.compactMap({ $0 as? MapBuildingAnnotation }).first(where: { $0.building.name == selected.name }),
+           !mapView.selectedAnnotations.contains(where: { $0 === pin }) {
+            mapView.selectAnnotation(pin, animated: false)
         }
-        statusPill.apply(.count(buildings.count))
+    }
+
+    func deselectAnnotations() {
+        isReconcilingAnnotations = true
+        mapView.selectedAnnotations.forEach { mapView.deselectAnnotation($0, animated: false) }
+        isReconcilingAnnotations = false
     }
 
     func mapViewDidFinishLoadingMap(_ mapView: MKMapView) {
@@ -111,23 +114,18 @@ extension MapVC: MKMapViewDelegate {
     }
 
     func refreshBuildingsForVisibleRegion() {
-        guard !mapView.bounds.isEmpty,
-              MapData.shared.searchMode.value == false,
-              !isResultMode, !isSearchMode else { return }
+        guard !mapView.bounds.isEmpty, !isResultMode, !isSearchMode else { return }
         reloadBuildings()
     }
 
     func reloadBuildingsIfNeeded() {
-        guard !mapView.bounds.isEmpty,
-              MapData.shared.searchMode.value == false,
-              !isResultMode, !isSearchMode,
-              cachedBuildings.isEmpty, !isLoadingBuildings else { return }
+        guard !mapView.bounds.isEmpty, !isResultMode, !isSearchMode,
+              cachedBuildings.isEmpty, loadingBuildings else { return }
         reloadBuildings()
     }
 
     func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
         guard !(annotation is MKUserLocation) else { return nil }
-        mapView.register(MapPinAnnotationView.self, forAnnotationViewWithReuseIdentifier: MapPinAnnotationView.reuseIdentifier)
         mapView.register(MapClusterAnnotationView.self, forAnnotationViewWithReuseIdentifier: MapClusterAnnotationView.reuseIdentifier)
         if annotation is MKClusterAnnotation {
             return mapView.dequeueReusableAnnotationView(withIdentifier: MapClusterAnnotationView.reuseIdentifier, for: annotation)
@@ -139,106 +137,169 @@ extension MapVC: MKMapViewDelegate {
             ?? MapPinAnnotationView(annotation: annotation, reuseIdentifier: MapPinAnnotationView.reuseIdentifier)
         view.annotation = annotation
         view.clustersWithBuildings = annotation is MapBuildingAnnotation
-        if case .building(let building) = mode, let pin = annotation as? MapBuildingAnnotation {
-            let isSelected = pin.identity == MapBuildingIdentity(building)
-            view.setSelected(isSelected, animated: false)
-            view.isDimmed = !isSelected
-        } else {
-            view.setSelected(mapView.selectedAnnotations.contains { $0 === annotation }, animated: false)
-            view.isDimmed = false
-        }
+        let isSelected: Bool = {
+            if let pin = annotation as? MapBuildingAnnotation { return pin.building.name == selectedBuilding?.name }
+            return annotation is MapResultAnnotation
+        }()
+        view.setSelected(isSelected, animated: false)
         return view
     }
 
     func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
-        guard !isReconcilingAnnotations else { return }
-        guard let annotation = view.annotation else { return }
+        guard !isReconcilingAnnotations, let annotation = view.annotation else { return }
         if let cluster = annotation as? MKClusterAnnotation {
             mapView.deselectAnnotation(cluster, animated: false)
-            zoomToCluster(cluster)
+            zoomIn(on: cluster)
             return
         }
-        if isSearchMode { return }
-        if isResultMode { updateDimming(selected: annotation); return }
-        guard let building = cachedBuildings.first(where: {
-            $0.latitude == annotation.coordinate.latitude && $0.longitude == annotation.coordinate.longitude
-        }) else { return }
-        mode = .building(building)
-        updateDimming(selected: annotation)
-        let hasGuide = building.url.flatMap(URL.init(string:)) != nil
-        let caption = hasGuide
-            ? String(localized: "map.building.caption.available")
-            : String(localized: "map.building.caption.unavailable")
-        showCard(.init(
-            title: building.name,
-            caption: caption,
-            translatesCaption: false,
-            hasGuide: hasGuide,
-            showsShowAll: false
-        ))
+        guard let pin = annotation as? MapBuildingAnnotation else { return }
+        // A tap on the selected pin does nothing; any other pin selects its building without moving the camera.
+        if pin.building.name == selectedBuilding?.name { return }
+        selectBuilding(pin.building, moveCamera: false)
     }
 
     func mapView(_ mapView: MKMapView, didDeselect view: MKAnnotationView) {
         guard !isReconcilingAnnotations else { return }
-        guard !(view.annotation is MKClusterAnnotation) else { return }
-        if case .building = mode {
-            mode = .browse
-            hideCard()
-            updateDimming(selected: nil)
+        guard let pin = view.annotation as? MapBuildingAnnotation, pin.building.name == selectedBuilding?.name else { return }
+        // Tapping empty map clears the selection; switching pins re-selects in didSelect.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.selectedBuilding?.name == pin.building.name,
+                  !mapView.selectedAnnotations.contains(where: { $0 is MapBuildingAnnotation }) else { return }
+            self.deselect()
         }
     }
 
-    private func zoomToCluster(_ cluster: MKClusterAnnotation) {
-        guard !isSearchMode, !isResultMode else { return }
-        let rect = cluster.memberAnnotations.reduce(MKMapRect.null) { rect, annotation in
-            let point = MKMapPoint(annotation.coordinate)
-            return rect.union(MKMapRect(x: point.x, y: point.y, width: 1, height: 1))
-        }
-        guard !rect.isNull else { return }
-        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(
-            top: view.safeAreaInsets.top + 96,
-            left: 48,
-            bottom: view.safeAreaInsets.bottom + max(96, buildingCard.isHidden ? 0 : buildingCard.bounds.height + 24),
-            right: 48
-        ), animated: true)
+    /// Android zooms a cluster in by 1.5 levels, capped at 18, centred on the cluster.
+    private func zoomIn(on cluster: MKClusterAnnotation) {
+        let camera = MKMapCamera(
+            lookingAtCenter: cluster.coordinate,
+            fromDistance: MapSheetLogic.clusterDistance(from: mapView.camera.centerCoordinateDistance),
+            pitch: mapView.camera.pitch,
+            heading: mapView.camera.heading
+        )
+        mapView.setCamera(camera, animated: true)
     }
 
-    func updateDimming(selected: MKAnnotation?) {
-        for annotation in mapView.annotations where !(annotation is MKUserLocation) {
-            (mapView.view(for: annotation) as? MapPinAnnotationView)?.isDimmed = selected != nil && annotation !== selected
+    /// Row, result and marker taps. `moveCamera` centres on the building and keeps the zoom.
+    func selectBuilding(_ building: MapBuilding, moveCamera: Bool) {
+        let fromSearch = isSearchMode
+        invalidateSearch()
+        if fromSearch { searchBarView.textField.resignFirstResponder() }
+        let enriched = cachedBuildings.first { $0.name == building.name && $0.url != nil } ?? building
+        mode = .building(enriched)
+        if fromSearch { listExpanded = false }
+        query = ""
+        search = .idle
+        applyAnnotations()
+        render(animated: true)
+        if moveCamera {
+            mapView.setCenter(CLLocationCoordinate2D(latitude: building.latitude, longitude: building.longitude), animated: true)
         }
     }
 
+    /// A room result: that room's pin only, zoom 17, the room number in the search field.
+    func selectResult(_ item: RoomItem) {
+        AnalyticsManager.logSelect(.mapSelectSearchResult, type: .listItem, name: item.name)
+        invalidateSearch()
+        searchBarView.textField.resignFirstResponder()
+        mode = .result(item)
+        listExpanded = false
+        query = item.number
+        search = .idle
+        isReconcilingAnnotations = true
+        mapView.removeAnnotations(mapView.annotations.filter { !($0 is MKUserLocation) })
+        let annotation = MapResultAnnotation()
+        annotation.coordinate = CLLocationCoordinate2D(latitude: item.latitude, longitude: item.longitude)
+        annotation.title = MapSheetLogic.resultLabel(building: item.building, numberText: MapSearchLogic.roomNumberText(item.number))
+        mapView.addAnnotation(annotation)
+        mapView.selectAnnotation(annotation, animated: false)
+        isReconcilingAnnotations = false
+        render(animated: true)
+        mapView.setRegion(region(center: annotation.coordinate, zoom: MapSheetLogic.resultZoom), animated: false)
+    }
+
+    /// Closing a result or "Show all buildings": back to browse with the region's pins.
     func showAllBuildings() {
-        searchFieldTextGate.invalidate()
-        searchBarView.text = ""
-        MapData.shared.searchKeyword.accept(nil)
+        invalidateSearch()
         mode = .browse
-        hideCard()
-        applyBuildings(cachedBuildings)
-        MapData.shared.searchMode.accept(false)
+        query = ""
+        search = .idle
+        isReconcilingAnnotations = true
+        mapView.removeAnnotations(mapView.annotations.filter { $0 is MapResultAnnotation })
+        isReconcilingAnnotations = false
+        applyAnnotations()
+        render(animated: true)
+        reloadBuildings()
     }
 
     func openGuide() {
-        let buildingName: String
-        let url: URL?
+        let name: String
         switch mode {
-        case .building(let building): buildingName = building.name; url = building.url.flatMap(URL.init(string:))
-        case .result(let item): buildingName = item.building; url = resultGuideURL(item)
+        case .building(let building): name = building.name
+        case .result(let item): name = item.building
         default: return
         }
-        guard let url else { return }
-        let controller = BuildingVC(buildingName: buildingName, url: url)
-        present(controller, animated: true)
+        guard let url = guideURL(for: name) else { return }
+        present(BuildingVC(buildingName: name, url: url), animated: true)
     }
 
-    @objc
-    func recenter() {
-        if case .result(let item) = mode {
-            let coordinate = CLLocationCoordinate2D(latitude: item.latitude, longitude: item.longitude)
-            mapView.camera = MKMapCamera(lookingAtCenter: coordinate, fromDistance: 2000, pitch: 0, heading: 0)
-        } else {
-            mapView.camera = MKMapCamera(lookingAtCenter: Self.campusCenter, fromDistance: 4000, pitch: 0, heading: 0)
+    func moveToCampusCenter(animated: Bool = true) {
+        mapView.setRegion(region(center: Self.campusCenter, zoom: MapSheetLogic.campusZoom), animated: animated)
+    }
+
+    func region(center: CLLocationCoordinate2D, zoom: Double) -> MKCoordinateRegion {
+        let span = MapSheetLogic.span(zoom: zoom, size: mapView.bounds.size, latitude: center.latitude)
+        return MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: span.latitudeDelta, longitudeDelta: span.longitudeDelta)
+        )
+    }
+}
+
+// MARK: My location
+
+extension MapVC: @preconcurrency CLLocationManagerDelegate {
+    /// Asks for permission when needed, then centres on the user keeping the zoom.
+    /// Denied or unavailable: a toast, then the campus centre.
+    func locateMe() {
+        switch locationManager.authorizationStatus {
+        case .notDetermined:
+            pendingLocate = true
+            locationManager.requestWhenInUseAuthorization()
+        case .denied, .restricted:
+            showToastMessage(image: nil, message: String(localized: "map.c.location_denied"))
+            moveToCampusCenter()
+        default:
+            pendingLocate = true
+            locationManager.requestLocation()
         }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard pendingLocate else { return }
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            return
+        case .denied, .restricted:
+            pendingLocate = false
+            showToastMessage(image: nil, message: String(localized: "map.c.location_denied"))
+            moveToCampusCenter()
+        default:
+            manager.requestLocation()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard pendingLocate, let location = locations.last else { return }
+        pendingLocate = false
+        mapView.showsUserLocation = true
+        mapView.setCenter(location.coordinate, animated: true)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        guard pendingLocate else { return }
+        pendingLocate = false
+        showToastMessage(image: nil, message: String(localized: "map.c.location_error"))
+        moveToCampusCenter()
     }
 }

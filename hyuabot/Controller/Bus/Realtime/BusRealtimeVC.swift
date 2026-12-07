@@ -20,6 +20,13 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
     private var lastAppliedNoticeLanguage: String?
     /// False once the backend rejected logLimit/logAfter as unknown input fields; never reset for this controller.
     private var serverSupportsLogWindow = true
+    /// Whether the latest finished request failed. The error block shows only while nothing loaded covers the
+    /// current cards (BusRealtimeTopState.resolve); otherwise the last arrivals stay on screen.
+    private var lastRequestFailed = false
+    /// The (route, stop) pairs of the last successful response, to tell whether the current cards have data.
+    private var loadedRouteStops: Set<BusRouteStop> = []
+    private var lastRequestedBusInput: [BusRouteStopInput]?
+    private var lastRequestedNoticeLanguage: String?
     private var selectedTab: BusRealtimeType = .city
     private var layout: BusRealtimeLayout {
         BusRealtimeLayout.layout(
@@ -154,6 +161,12 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
             AnalyticsManager.logSelect(.busRefresh)
             self?.fetchBusRealtimeData()
         }
+        contentView.onRetry = { [weak self] in
+            self?.lastRequestFailed = false
+            BusRealtimeData.shared.isLoading.accept(true)
+            self?.render()
+            self?.fetchBusRealtimeData()
+        }
         contentView.onSettingsTap = { [weak self] in self?.openQuickSettings() }
         contentView.onStopInfoTap = { [weak self] in self?.openBusStopVC($0.stopID, $0.routes) }
         contentView.onLogTap = { [weak self] in self?.openDepartureLogSheet($0.stopID, $0.routes) }
@@ -186,16 +199,13 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
                 direction: BusRealtimeSections.directionName(for: spec)
             )
         }
-        let heroEntries = BusHeroLogic.entries(zip(specs, contents).map { ($0.stopID, $1.rows) })
-        let hero: TransitHeroView.State = if isLoading {
-            .loading(height: BusHeroLogic.skeletonHeight)
-        } else if let model = BusHeroLogic.model(heroEntries) {
-            .content(model)
-        } else {
-            .hidden
-        }
-        contentView.render(tab: selectedTab, specs: specs, contents: contents, hero: hero)
-
+        let top = BusRealtimeTopState.resolve(
+            lastRequestFailed: lastRequestFailed,
+            hasData: BusRealtimeTopState.hasData(for: specs, loaded: loadedRouteStops),
+            isLoading: isLoading,
+            hero: BusDisplayLogic.heroEntries(cards: zip(specs, contents).map { ($0.stopID, $1.rows) })
+        )
+        contentView.render(tab: selectedTab, specs: specs, contents: contents, top: top)
     }
 
     private func selectNearestBusStop() {
@@ -444,32 +454,50 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
         return inputs
     }
 
+    #if DEBUG
+        /// UI-test hooks that pin the loading skeleton or the error block. Returns true when one applied.
+        private func applyDebugFetchOverride() -> Bool {
+            if ProcessInfo.processInfo.arguments.contains("-UIDebugBusLoading") {
+                BusRealtimeData.shared.isLoading.accept(true)
+                return true
+            }
+            if ProcessInfo.processInfo.arguments.contains("-UIDebugBusError") {
+                lastRequestFailed = true
+                BusRealtimeData.shared.isLoading.accept(false)
+                render()
+                return true
+            }
+            return false
+        }
+    #endif
+
+    private var noticeLanguage: String {
+        let currentLanguage = Locale.current.language.languageCode?.identifier ?? "ko"
+        return currentLanguage.starts(with: "ko") ? "KOREAN" : "ENGLISH"
+    }
+
     private func fetchBusRealtimeData() {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-UIDebugBusLoading") {
-            BusRealtimeData.shared.isLoading.accept(true)
-            return
-        }
+            if applyDebugFetchOverride() { return }
         #endif
         latestRequestGeneration += 1
         let requestGeneration = latestRequestGeneration
-        var currentLanguage: String {
-            Locale.current.language.languageCode?.identifier ?? "ko"
-        }
-        var noticeLanguage: String {
-            if currentLanguage.starts(with: "ko") {
-                "KOREAN"
-            } else {
-                "ENGLISH"
-            }
-        }
+        let noticeLanguage = noticeLanguage
         // Refresh holidays in the background; until then the empty set gives the
         // existing weekday/Saturday/Sunday classification without delaying this poll.
         BusHolidayCalendar.shared.refreshIfNeeded { [weak self] in self?.fetchBusRealtimeData() }
         let dates = BusRecentDates.logRequestDates(holidays: BusHolidayCalendar.shared.holidays)
         let busInput = busRealtimeInput(dates: dates)
-        if lastAppliedBusInput != busInput || lastAppliedNoticeLanguage != noticeLanguage {
+        let inputChanged = lastAppliedBusInput != busInput || lastAppliedNoticeLanguage != noticeLanguage
+        let requestChanged = lastRequestedBusInput != busInput || lastRequestedNoticeLanguage != noticeLanguage
+        lastRequestedBusInput = busInput
+        lastRequestedNoticeLanguage = noticeLanguage
+        // New stops or language load like the first time (skeleton, then cards or the error block). Polls that repeat
+        // a failed request retry quietly so the error block does not flicker to the skeleton.
+        if inputChanged, !lastRequestFailed || requestChanged {
+            lastRequestFailed = false
             BusRealtimeData.shared.isLoading.accept(true)
+            render()
         }
         let logAfter = BusRealtimeLogRequest.logAfter(now: Foundation.Date())
         Task {
@@ -488,21 +516,34 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
                 // selected stops changed or a newer response was already rendered.
                 guard requestGeneration > lastAppliedRequestGeneration,
                       busInput == busRealtimeInput(dates: dates) else { return }
-                if let data = outcome.data {
-                    lastAppliedRequestGeneration = requestGeneration
-                    lastAppliedBusInput = busInput
-                    lastAppliedNoticeLanguage = noticeLanguage
-                    BusRealtimeData.shared.busRealtimeData.accept(data.bus)
-                    self.hasLoadedInitialNotices = true
-                    BusRealtimeData.shared.notices.accept(data.notices.flatMap(\.notices))
-                    self.render()
-                    if data.bus.isEmpty {
-                        BusRealtimeData.shared.isLoading.accept(false)
-                    }
-                } else {
-                    BusRealtimeData.shared.isLoading.accept(false)
-                }
+                applyRealtimeResponse(
+                    outcome.data, generation: requestGeneration, busInput: busInput, noticeLanguage: noticeLanguage
+                )
             }
+        }
+    }
+
+    private func applyRealtimeResponse(
+        _ data: BusRealtimePageQuery.Data?, generation: Int, busInput: [BusRouteStopInput], noticeLanguage: String
+    ) {
+        guard let data else {
+            lastRequestFailed = true
+            BusRealtimeData.shared.isLoading.accept(false)
+            render()
+            contentView.endRefreshing()
+            return
+        }
+        lastRequestFailed = false
+        lastAppliedRequestGeneration = generation
+        lastAppliedBusInput = busInput
+        lastAppliedNoticeLanguage = noticeLanguage
+        loadedRouteStops = Set(busInput.map { BusRouteStop(route: $0.route, stop: $0.stop) })
+        BusRealtimeData.shared.busRealtimeData.accept(data.bus)
+        hasLoadedInitialNotices = true
+        BusRealtimeData.shared.notices.accept(data.notices.flatMap(\.notices))
+        render()
+        if data.bus.isEmpty {
+            BusRealtimeData.shared.isLoading.accept(false)
         }
     }
 
@@ -548,7 +589,10 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
     }
 
     private func openDepartureLogSheet(_ stopID: Int32, _ routes: [Int32]) {
-        let spec = layout.sections(for: selectedTab).first { $0.stopID == stopID && $0.routes == routes }
+        // Try the selected tab first, then every tab, so a sheet opened by link still gets its badges and stop name.
+        let spec = ([selectedTab] + [BusRealtimeType.city, .seoul, .suwon]).lazy
+            .compactMap { tab in self.layout.sections(for: tab).first { $0.stopID == stopID && $0.routes == routes } }
+            .first
         let vc = BusLogVC(stopID: stopID, routes: routes, routeNames: spec?.routeNames ?? [], stopName: spec?.stopName ?? "")
         if let sheet = vc.sheetPresentationController {
             sheet.detents = [.large()]
@@ -559,10 +603,7 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
 
     private func openBusStopVC(_ stopID: Int32, _ routes: [Int32]) {
         let vc = BusStopInfoVC(input: routes.map { BusRouteStopInput(route: $0, stop: stopID) })
-        if let sheet = vc.sheetPresentationController {
-            sheet.detents = [.large()]
-            sheet.prefersGrabberVisible = true
-        }
+        vc.sheetPresentationController?.prefersGrabberVisible = true
         presentOrShowDuoDetail(vc)
     }
 

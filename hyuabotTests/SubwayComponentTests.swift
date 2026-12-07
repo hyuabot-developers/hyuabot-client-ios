@@ -7,21 +7,20 @@ import XCTest
 
 @MainActor
 final class SubwayComponentTests: XCTestCase {
+    // Android SubwayBadge is 22 (was 24 on iOS); the large variant stays 28.
     func testBadgeSizesAndLongLabel() {
         let regular = SubwayLineBadgeView(size: .regular)
-        regular.configure(.line4)
+        regular.configure(.line(.line4))
         XCTAssertEqual(fit(regular).height, 22, accuracy: 1)
         XCTAssertEqual(fit(regular).width, 22, accuracy: 1)
-        XCTAssertEqual(regular.backgroundColor, SettingsStyle.Color.subwayLine4Surface)
         let large = SubwayLineBadgeView(size: .large)
-        large.configure(.line4)
+        large.configure(.line(.line4))
         XCTAssertEqual(fit(large).height, 28, accuracy: 1)
         XCTAssertEqual(fit(large).width, 28, accuracy: 1)
         let suin = SubwayLineBadgeView(size: .regular)
-        suin.configure(.suin)
+        suin.configure(.line(.suin))
         XCTAssertEqual(fit(suin).height, 22, accuracy: 1)
         XCTAssertGreaterThan(fit(suin).width, 22)
-        XCTAssertEqual(suin.backgroundColor, SettingsStyle.Color.subwaySuinBadge)
     }
 
     func testSegmentHeightAndAccessibilityIdentifier() throws {
@@ -59,16 +58,18 @@ final class SubwayComponentTests: XCTestCase {
         XCTAssertEqual(segment.selectedIndex, 2)
     }
 
+    // Tight two-line rows (user feedback): 10 vertical padding, 1pt title/subtitle gap, min 52 (was 64 tall).
     func testArrivalSubtitleHeight() {
         let row = SubwayArrivalRowView()
-        row.configure(arrival(subtitle: "곧 도착"))
-        XCTAssertEqual(fit(row).height, 64, accuracy: 1)
+        row.configure(arrival(subtitle: "곧 도착"), showsSeparator: false)
+        XCTAssertGreaterThanOrEqual(fit(row).height, SubwayArrivalRowView.minimumHeight - 0.5)
+        XCTAssertLessThanOrEqual(fit(row).height, 60)
     }
 
     func testArrivalSubtitleSitsUnderMinutes() throws {
         let row = SubwayArrivalRowView()
-        row.configure(arrival(subtitle: "곧 도착"))
-        row.frame = CGRect(x: 0, y: 0, width: 375, height: 64)
+        row.configure(arrival(subtitle: "곧 도착"), showsSeparator: false)
+        row.frame = CGRect(x: 0, y: 0, width: 375, height: SubwayArrivalRowView.minimumHeight)
         row.layoutIfNeeded()
 
         func findSubtitle(in view: UIView) -> UILabel? {
@@ -88,55 +89,55 @@ final class SubwayComponentTests: XCTestCase {
         XCTAssertGreaterThan(subtitleFrame.minX, row.bounds.midX)
     }
 
+    // Android SubwayDirectionCard: a 48 header, rows that draw their own inset dividers (no header separator),
+    // an empty line of at least 60, and the "전체 시간표" footer (1 divider + 44) only when a timetable exists.
     func testSectionCardEmptyAndFourArrivalHeights() {
         let empty = SubwaySectionCardView()
         empty.configure(section(rows: []))
-        XCTAssertEqual(fit(empty).height, 48 + 60, accuracy: 1)
+        XCTAssertEqual(
+            fit(empty).height, SubwaySectionCardView.headerHeight + SubwaySectionCardView.emptyLineHeight, accuracy: 1
+        )
+        let rowHeight = fit(configuredRow()).height
         let four = SubwaySectionCardView()
         four.configure(section(rows: Array(repeating: arrival(subtitle: "곧 도착"), count: 4)))
-        XCTAssertEqual(fit(four).height, 48 + 4 * 64, accuracy: 1)
-    }
-
-    func testLastTrainBadgeUsesPageSurfaceAndErrorText() throws {
-        let row = SubwayArrivalRowView()
-        row.configure(.init(
-            destination: "인천", minutesText: "3분", subtitle: nil, isRealtime: true,
-            isSoon: false, isLast: true, accessibilityLabel: "인천 3분"
-        ))
-        let badge = try XCTUnwrap(descendants(of: row).first { $0.accessibilityIdentifier == "subway.row.last" } as? UILabel)
-        XCTAssertEqual(badge.layer.cornerRadius, 11)
-        XCTAssertEqual(badge.backgroundColor, SettingsStyle.Color.background)
-        XCTAssertEqual(badge.textColor, SettingsStyle.Color.error)
-    }
-
-    func testTransferCardDrawsRouteIconAndDropsLineName() throws {
-        let card = SubwaySectionCardView()
-        let leg = SubwayTransferLegModel(
-            line: .line4, destination: "오이도행", lineName: "4호선", trailingText: "5분 후", isStrong: true, isSoon: false
+        XCTAssertEqual(fit(four).height, SubwaySectionCardView.headerHeight + 4 * rowHeight, accuracy: 1)
+        let linked = SubwaySectionCardView()
+        linked.configure(section(rows: Array(repeating: arrival(subtitle: "곧 도착"), count: 4), timetable: target()))
+        XCTAssertEqual(
+            fit(linked).height,
+            SubwaySectionCardView.headerHeight + 4 * rowHeight + 1 + SubwaySectionCardView.footerHeight,
+            accuracy: 1
         )
-        let second = SubwayTransferLegModel(
-            line: .suin, destination: "인천행", lineName: "수인분당선", trailingText: "14:21 출발", isStrong: false, isSoon: false
-        )
-        card.configure(.init(
-            badge: .transfer(from: .line4, to: .suin),
-            title: "한대앞 출발",
-            timetable: nil,
-            rows: .transfers([.init(first: leg, transferStation: "오이도", waitText: "4분 대기", second: second, accessibilityLabel: "a")]),
-            emptyMessage: ""
-        ))
-        card.frame = CGRect(x: 0, y: 0, width: 358, height: 300)
-        card.layoutIfNeeded()
-        let icon = try XCTUnwrap(descendants(of: card).first { $0.accessibilityIdentifier == "subway.transfer.icon" })
-        XCTAssertFalse(icon.isHidden)
-        XCTAssertEqual(icon.bounds.size, SubwayTransferIconView.size)
-        let texts = descendants(of: card).compactMap { ($0 as? UILabel)?.attributedText?.string ?? ($0 as? UILabel)?.text }
-        XCTAssertFalse(texts.contains("4호선"))
-        XCTAssertFalse(texts.contains("오이도"))
-        XCTAssertTrue(texts.contains("4분 대기"))
     }
 
-    private func descendants(of view: UIView) -> [UIView] {
-        view.subviews.flatMap { [$0] + descendants(of: $0) }
+    // Android: a single train that is not the last one gets a "no more trains" line under it.
+    func testSingleNonLastArrivalAddsNoMoreLine() {
+        let rowHeight = fit(configuredRow()).height
+        let single = SubwaySectionCardView()
+        single.configure(section(rows: [arrival(subtitle: "곧 도착")]))
+        XCTAssertEqual(
+            fit(single).height,
+            SubwaySectionCardView.headerHeight + rowHeight + SubwaySectionCardView.emptyLineHeight,
+            accuracy: 1
+        )
+    }
+
+    // New hero: both halves render, and both-ended content reports service ended (the VC swaps in the card).
+    func testHeroContentAndServiceEnded() throws {
+        let live = try XCTUnwrap(SubwayHeroContent(
+            sections: [section(rows: [arrival(subtitle: nil)]), section(rows: [])], line: .line4
+        ))
+        XCTAssertNotNil(live.up)
+        XCTAssertNil(live.down)
+        XCTAssertFalse(live.isServiceEnded)
+        let ended = try XCTUnwrap(SubwayHeroContent(sections: [section(rows: []), section(rows: [])], line: .suin))
+        XCTAssertTrue(ended.isServiceEnded)
+        XCTAssertNil(SubwayHeroContent(sections: [section(rows: [])], line: .line4))
+        let hero = SubwayHeroView()
+        hero.configure(live)
+        XCTAssertEqual(hero.accessibilityIdentifier, "subway.hero")
+        XCTAssertGreaterThan(fit(hero).height, 120)
+        XCTAssertGreaterThanOrEqual(fit(SubwayServiceEndedCardView()).height, 136)
     }
 
     func testCompactBarRevealAndAccessibility() {
@@ -178,11 +179,41 @@ final class SubwayComponentTests: XCTestCase {
         )
     }
 
-    private func section(rows: [SubwayArrivalRowModel]) -> SubwaySectionContent {
+    private func configuredRow() -> SubwayArrivalRowView {
+        let row = SubwayArrivalRowView()
+        row.configure(arrival(subtitle: "곧 도착"), showsSeparator: true)
+        return row
+    }
+
+    private func target() -> SubwayTimetableTarget {
+        .init(line: .line4, heading: .up, accessibilityLabel: "시간표")
+    }
+
+    /// A failed refetch shows the error block only while no data is loaded for the current language; it never
+    /// turns an empty list into "service ended".
+    func testTopStateShowsErrorOnlyWithoutDataForCurrentKeys() throws {
+        let live = try XCTUnwrap(SubwayHeroContent(
+            sections: [section(rows: [arrival(subtitle: nil)]), section(rows: [])], line: .line4
+        ))
+        let ended = try XCTUnwrap(SubwayHeroContent(sections: [section(rows: []), section(rows: [])], line: .line4))
+        func top(failed: Bool, hasData: Bool, transfer: Bool = false, _ hero: SubwayHeroContent?) -> SubwayRealtimeTopState {
+            SubwayRealtimeTopState.resolve(lastRequestFailed: failed, hasData: hasData, isTransfer: transfer, hero: hero)
+        }
+        // After a language change cleared the data, a failed fetch is an error, not "service ended".
+        XCTAssertEqual(top(failed: true, hasData: false, ended), .failed)
+        XCTAssertEqual(top(failed: true, hasData: false, transfer: true, nil), .failed)
+        // Stale data stays on screen when a poll fails.
+        XCTAssertEqual(top(failed: true, hasData: true, live), .hero(live))
+        XCTAssertEqual(top(failed: false, hasData: true, ended), .serviceEnded)
+        XCTAssertEqual(top(failed: false, hasData: true, transfer: true, live), SubwayRealtimeTopState.none)
+        XCTAssertEqual(top(failed: false, hasData: false, nil), SubwayRealtimeTopState.none)
+    }
+
+    private func section(rows: [SubwayArrivalRowModel], timetable: SubwayTimetableTarget? = nil) -> SubwaySectionContent {
         .init(
             badge: .line(.line4),
             title: "인천 방면",
-            timetable: nil,
+            timetable: timetable,
             rows: .arrivals(rows),
             emptyMessage: "도착 정보가 없습니다."
         )

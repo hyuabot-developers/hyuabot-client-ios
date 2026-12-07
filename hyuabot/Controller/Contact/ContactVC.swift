@@ -19,12 +19,10 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     var loadsContactsOnLoad = true
     private var notificationToken: NotificationToken?
 
-    let campusPill = ContactCampusPillView()
     let searchField = ContactSearchFieldView()
     let chipBar = ContactFilterChipBarView()
     let tableView = UITableView(frame: .zero, style: .grouped)
     let loadingView = ContactLoadingView()
-    let summaryView = ContactSummaryView()
     let footerView = ContactListFooterView()
     private let headerView = UIView()
     private var headerLeadingConstraint: Constraint?
@@ -37,10 +35,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         return value == 0 ? 2 : value
     }
 
-    var campusName: String {
-        String(localized: campusID == 1 ? "campus.seoul" : "campus.erica")
-    }
-
     var isFiltering: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedDepartment != nil
     }
@@ -50,10 +44,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         view.backgroundColor = SettingsStyle.Color.background
         SettingsNavigationStyle.apply(to: self, largeTitle: true)
         navigationItem.title = String(localized: "contact.title")
-        let pillItem = UIBarButtonItem(customView: campusPill)
-        if #available(iOS 26.0, *) { pillItem.hidesSharedBackground = true }
-        navigationItem.rightBarButtonItem = pillItem
-        campusPill.addTarget(self, action: #selector(openSettings), for: .touchUpInside)
         layoutViews()
         searchField.onTextChange = { [weak self] text in
             self?.query = text
@@ -69,11 +59,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         }
     }
 
-    @objc
-    private func openSettings() {
-        navigationController?.pushViewController(SettingVC(), animated: true)
-    }
-
     func layoutViews() {
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
@@ -81,18 +66,14 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         }
         setContentScrollView(tableView, for: .top)
         let searchWrapper = UIView()
-        let summaryWrapper = UIView()
         searchWrapper.addSubview(searchField)
         searchField.snp.makeConstraints { make in
             make.top.leading.trailing.equalToSuperview().inset(16)
             make.bottom.equalToSuperview()
         }
-        summaryWrapper.addSubview(summaryView)
-        summaryView.snp.makeConstraints { $0.edges.equalToSuperview() }
-        let headerStack = UIStackView(arrangedSubviews: [searchWrapper, chipBar, summaryWrapper])
+        let headerStack = UIStackView(arrangedSubviews: [searchWrapper, chipBar])
         headerStack.axis = .vertical
         headerStack.spacing = 12
-        headerStack.setCustomSpacing(4, after: chipBar)
         headerView.addSubview(headerStack)
         headerStack.snp.makeConstraints { make in
             make.top.equalToSuperview().offset(4)
@@ -131,7 +112,6 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: false)
         SettingsNavigationStyle.screenWillAppear(self)
-        campusPill.setCampusName(campusName)
         reloadEntries()
     }
 
@@ -174,12 +154,8 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
     func applyFilter() {
         let filtered = ContactDirectory.filter(allEntries, query: query, department: selectedDepartment)
         sections = ContactDirectory.sections(for: filtered)
-        summaryView.setText(isFiltering
-            ? String(format: String(localized: "contact.summary.results.%lld"), filtered.count)
-            : String(format: String(localized: "contact.summary.all.%@.%lld"), campusName, allEntries.count))
         tableView.tableHeaderView = headerView
         tableView.tableFooterView = isLoading ? loadingView : ((isFiltering || sections.isEmpty) ? nil : footerView)
-        footerView.setVersion(UserDefaults.standard.string(forKey: "contactVersion"))
         tableView.reloadData()
         view.setNeedsLayout()
         if pendingItemCoachMark, !sections.isEmpty {
@@ -192,6 +168,12 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         query = ""
         selectedDepartment = nil
         searchField.setText("")
+        chipBar.setDepartments(ContactDirectory.departments(in: allEntries), selected: nil)
+        applyFilter()
+    }
+
+    func clearDepartmentFilter() {
+        selectedDepartment = nil
         chipBar.setDepartments(ContactDirectory.departments(in: allEntries), selected: nil)
         applyFilter()
     }
@@ -267,17 +249,25 @@ extension ContactVC: UITableViewDataSource, UITableViewDelegate {
             if isFiltering {
                 let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 let title = trimmedQuery.isEmpty ? (selectedDepartment ?? "") : trimmedQuery
-                let action = StateAction(title: String(localized: "contact.empty.reset")) { [weak self] in
-                    self?.resetSearch()
-                }
+                // A department chip can hide matches elsewhere: offer to widen the search instead of wiping it.
+                let otherMatches = (trimmedQuery.isEmpty || selectedDepartment == nil)
+                    ? 0 : ContactDirectory.filter(allEntries, query: query, department: nil).count
+                let action = otherMatches > 0
+                    ? StateAction(title: String(localized: "contact.empty.search_all")) { [weak self] in
+                        self?.clearDepartmentFilter()
+                    }
+                    : StateAction(title: String(localized: "contact.empty.reset")) { [weak self] in
+                        self?.resetSearch()
+                    }
                 cell.configure(.empty(
                     title: String(format: String(localized: "contact.empty.title.%@"), title),
-                    message: String(localized: "contact.empty.message"),
-                    symbolName: "magnifyingglass",
+                    message: otherMatches > 0
+                        ? String(format: String(localized: "contact.empty.other_departments.%lld"), otherMatches)
+                        : String(localized: "contact.empty.message"),
                     action: action
                 ))
             } else {
-                cell.configure(.empty(message: String(localized: "contact.search.empty")))
+                cell.configure(.empty(message: String(localized: "contact.search.empty"), illustration: .empty))
             }
             return cell
         }

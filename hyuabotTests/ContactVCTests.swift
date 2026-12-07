@@ -101,6 +101,23 @@ final class ContactVCTests: XCTestCase {
         XCTAssertEqual(controller.tableView.numberOfSections, 2)
     }
 
+    func testClearDepartmentFilterKeepsQuery() {
+        let controller = makeController()
+        injectFixture(into: controller)
+        controller.selectedDepartment = "수업"
+        controller.query = "4001"
+        controller.applyFilter()
+        XCTAssertTrue(controller.tableView(controller.tableView, cellForRowAt: IndexPath(row: 0, section: 0))
+            is ContactSearchEmptyCellView)
+
+        controller.clearDepartmentFilter()
+
+        XCTAssertNil(controller.selectedDepartment)
+        XCTAssertEqual(controller.query, "4001")
+        XCTAssertEqual(controller.tableView.numberOfSections, 1)
+        XCTAssertEqual(controller.tableView(controller.tableView, numberOfRowsInSection: 0), 1)
+    }
+
     func testLongContactNameWrapsAndGrowsRow() {
         let longCell = ContactSearchResultCellView(
             style: .default,

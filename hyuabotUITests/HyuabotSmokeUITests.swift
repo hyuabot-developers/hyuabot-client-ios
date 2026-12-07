@@ -57,16 +57,13 @@ final class HyuabotSmokeUITests: XCTestCase {
             let expected = app.descendants(matching: .any)[destination.expected]
             XCTAssertTrue(expected.waitForExistence(timeout: 10), "\(destination.expected) should open")
 
-            if destination.tool == "map" {
-                app.buttons["tab.campus"].tap()
-            } else {
-                let navigationBackButton = app.navigationBars.buttons.firstMatch
-                let backButton = navigationBackButton.waitForExistence(timeout: 2)
-                    ? navigationBackButton
-                    : app.buttons["BackButton"]
-                XCTAssertTrue(backButton.waitForExistence(timeout: 5), "Back button should exist")
-                backButton.tap()
-            }
+            // The map now has a navigation bar like the other tools (and hides the tab bar), so all go back the same way.
+            let navigationBackButton = app.navigationBars.buttons.firstMatch
+            let backButton = navigationBackButton.waitForExistence(timeout: 2)
+                ? navigationBackButton
+                : app.buttons["BackButton"]
+            XCTAssertTrue(backButton.waitForExistence(timeout: 5), "Back button should exist")
+            backButton.tap()
             XCTAssertTrue(app.buttons["campus.tool.map"].waitForExistence(timeout: 5))
         }
     }

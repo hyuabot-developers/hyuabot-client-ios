@@ -10,6 +10,8 @@
             case day
             case late
             case loading
+            /// Nothing ever loaded: the realtime and timetable screens show the error block.
+            case error
         }
 
         static var activeMode: Mode? {

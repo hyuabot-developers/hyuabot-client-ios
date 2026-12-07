@@ -90,19 +90,21 @@ class CalendarEventCellView: UITableViewCell {
         separatorView.snp.makeConstraints { make in
             make.top.equalToSuperview()
             make.leading.equalToSuperview().inset(32)
-            make.trailing.equalToSuperview()
+            // Ends at the 20pt content gutter (the list sits 4pt in, so 16 here), like the row text.
+            make.trailing.equalToSuperview().inset(16)
             make.height.equalTo(1)
         }
     }
 
-    func setupUI(item: Event, showsSeparator: Bool) {
+    /// Android shows the category name only when the calendar has more than one category.
+    func setupUI(item: Event, showsSeparator: Bool, showsCategory: Bool = false) {
         stripeView.backgroundColor = SettingsStyle.Color.calendarCategoryStrong(item.categoryID)
         stripeView.alpha = item.isPast ? 0.4 : 1
         separatorView.isHidden = !showsSeparator
         titleLabel.text = item.title
         titleLabel.textColor = item.isPast ? SettingsStyle.Color.faint : SettingsStyle.Color.text
         metaLabel.text = CalendarLayoutLogic.metaText(
-            categoryName: item.categoryName,
+            categoryName: showsCategory ? item.categoryName : "",
             start: String(item.startDate.prefix(10)),
             end: String(item.endDate.prefix(10)),
             locale: .autoupdatingCurrent

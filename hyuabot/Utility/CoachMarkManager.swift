@@ -23,6 +23,7 @@ final class CoachMarkManager {
         "map",
         "readingroom",
         "root.more",
+        "root.campus",
         "setting",
         "shuttle.realtime",
         "shuttle.timetable",

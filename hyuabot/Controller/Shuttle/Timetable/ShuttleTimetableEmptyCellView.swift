@@ -45,6 +45,6 @@ class ShuttleTimetableEmptyCellView: UITableViewCell {
             make.bottom.equalTo(cardView.snp.bottom).inset(28)
             make.trailing.equalTo(cardView.snp.trailing).inset(24)
         }
-        stateView.apply(.empty(message: String(localized: "shuttle.timetable.empty")))
+        stateView.apply(.empty(message: String(localized: "shuttle.timetable.empty"), illustration: .empty))
     }
 }

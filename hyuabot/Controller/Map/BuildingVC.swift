@@ -170,15 +170,7 @@ final class BuildingVC: UIViewController, WKNavigationDelegate {
 
     private func configureErrorView() {
         errorView.isHidden = true
-        let iconCircle = UIView()
-        iconCircle.backgroundColor = SettingsStyle.Color.segmentBackground
-        iconCircle.layer.cornerRadius = 28
-        iconCircle.layer.cornerCurve = .continuous
-        let icon = UIImageView(image: UIImage(systemName: "wifi.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22)))
-        icon.tintColor = SettingsStyle.Color.secondaryText
-        iconCircle.addSubview(icon)
-        icon.snp.makeConstraints { $0.center.equalToSuperview() }
-        iconCircle.snp.makeConstraints { $0.size.equalTo(56) }
+        let mascot = MascotImageView(.error)
 
         let title = UILabel()
         title.text = String(localized: "map.sheet.error.title")
@@ -209,10 +201,11 @@ final class BuildingVC: UIViewController, WKNavigationDelegate {
         retryButton.configuration = retry
         retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
         retryButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
-        let stack = UIStackView(arrangedSubviews: [iconCircle, textStack, retryButton])
+        let stack = UIStackView(arrangedSubviews: [mascot, textStack, retryButton])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 16
+        stack.setCustomSpacing(HYUMetrics.Space.large - MascotImageView.bottomTrim, after: mascot)
         errorView.addSubview(stack)
         view.addSubview(errorView)
         stack.snp.makeConstraints { make in
@@ -278,15 +271,11 @@ final class BuildingVC: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        didLoadOnce = true
         setLoading(false)
-    }
-
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         didLoadOnce = true
-        setSkeletonVisible(false)
     }
 
+    // The skeleton stays until didFinish: at didCommit the guide page is still blank white for several seconds.
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         handleFailure(error)
     }

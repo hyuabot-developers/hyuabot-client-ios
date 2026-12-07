@@ -32,9 +32,11 @@ class SubwayRealtimeVC: UIViewController {
     private var lastAppliedGeneration = 0
     private let disposeBag = DisposeBag()
     private let contentView = SubwayRealtimeContentView()
-    private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .subwayRealtime)
     private var selectedTab: SubwayTabType = .line4
     private var subscription: Disposable?
+    /// Whether the latest finished request failed. The error block shows only while no data is loaded for the
+    /// current language (SubwayRealtimeTopState.resolve); otherwise the last arrivals stay on screen.
+    private var lastRequestFailed = false
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -135,6 +137,13 @@ class SubwayRealtimeVC: UIViewController {
             AnalyticsManager.logSelect(.subwayRefresh)
             self?.fetchSubwayRealtimeData()
         }
+        contentView.onRetry = { [weak self] in
+            guard let self else { return }
+            lastRequestFailed = false
+            SubwayRealtimeData.shared.isLoading.accept(true)
+            render()
+            fetchSubwayRealtimeData()
+        }
     }
 
     private func render() {
@@ -144,53 +153,51 @@ class SubwayRealtimeVC: UIViewController {
                 SubwayRealtimeData.shared.isLoading.value
             ))
             let now = fixtureMode != nil ? SubwayDebugFixture.now : Date.now
-            let hasData = fixtureMode != nil || !SubwayRealtimeData.shared.realtimeData.value.isEmpty
+            let lastFailed = fixtureMode == .error || (fixtureMode == nil && lastRequestFailed)
+            let hasData = fixtureMode != nil ? fixtureMode != .error : !SubwayRealtimeData.shared.realtimeData.value.isEmpty
         #else
             let isLoading = SubwayRealtimeData.shared.isLoading.value
             let now = Date.now
+            let lastFailed = lastRequestFailed
             let hasData = !SubwayRealtimeData.shared.realtimeData.value.isEmpty
         #endif
         let sections: [SubwaySectionContent]
-        var hero = TransitHeroView.State.hidden
         switch selectedTab {
-        case .line4, .lineSuin:
-            let line: SubwayLine = selectedTab == .line4 ? .line4 : .suin
-            let up = arrivals(line, .up)
-            let down = arrivals(line, .down)
-            sections = SubwayDisplayLogic.lineSections(line: line, up: up, down: down)
-            // Like Android, the card shows only once arrivals have loaded: not under a failed first load.
-            if isLoading {
-                hero = .loading(height: SubwayHeroLogic.skeletonHeight)
-            } else if hasData {
-                hero = .content(SubwayHeroLogic.model(line: line, up: up, down: down))
-            }
+        case .line4:
+            sections = SubwayDisplayLogic.lineSections(line: .line4, up: arrivals(.line4, .up), down: arrivals(.line4, .down))
+        case .lineSuin:
+            sections = SubwayDisplayLogic.lineSections(line: .suin, up: arrivals(.suin, .up), down: arrivals(.suin, .down))
         case .transfer:
-            let toIncheon: [SubwayTransferRouteInfo]
-            let toHanyang: [SubwayTransferRouteInfo]
-            #if DEBUG
-                if let fixtureMode {
-                    toIncheon = SubwayDebugFixture.transferRoutes(toIncheon: true, mode: fixtureMode)
-                    toHanyang = SubwayDebugFixture.transferRoutes(toIncheon: false, mode: fixtureMode)
-                } else {
-                    toIncheon = SubwayRealtimeData.shared.transferUp.value.map {
-                        SubwayTransferRouteInfo(item: $0, transferStation: String(localized: "subway.station.k258"), showsPosition: false)
-                    }
-                    toHanyang = SubwayRealtimeData.shared.transferDown.value.map {
-                        SubwayTransferRouteInfo(item: $0, transferStation: String(localized: "subway.station.k258"), showsPosition: true)
-                    }
-                }
-            #else
-                toIncheon = SubwayRealtimeData.shared.transferUp.value.map {
-                    SubwayTransferRouteInfo(item: $0, transferStation: String(localized: "subway.station.k258"), showsPosition: false)
-                }
-                toHanyang = SubwayRealtimeData.shared.transferDown.value.map {
-                    SubwayTransferRouteInfo(item: $0, transferStation: String(localized: "subway.station.k258"), showsPosition: true)
-                }
-            #endif
-            sections = SubwayDisplayLogic.transferSections(toIncheon: toIncheon, toHanyang: toHanyang, now: now)
+            let routes = transferRoutes()
+            sections = SubwayDisplayLogic.transferSections(toIncheon: routes.toIncheon, toHanyang: routes.toHanyang, now: now)
         }
+        let top = SubwayRealtimeTopState.resolve(
+            lastRequestFailed: lastFailed, hasData: hasData, isTransfer: selectedTab == .transfer,
+            hero: SubwayHeroContent(sections: sections, line: selectedTab == .line4 ? .line4 : .suin)
+        )
+        let failed = top == .failed
         splitWide = syncDuoSecondary(contentView.duoColumn)
-        contentView.render(tab: selectedTab, isLoading: isLoading, sections: sections, hero: hero, splitSecond: splitWide)
+        contentView.render(tab: selectedTab, isLoading: isLoading && !failed, sections: sections, top: top, splitSecond: splitWide)
+    }
+
+    private func transferRoutes() -> (toIncheon: [SubwayTransferRouteInfo], toHanyang: [SubwayTransferRouteInfo]) {
+        #if DEBUG
+            if let fixtureMode = SubwayDebugFixture.activeMode {
+                return (
+                    SubwayDebugFixture.transferRoutes(toIncheon: true, mode: fixtureMode),
+                    SubwayDebugFixture.transferRoutes(toIncheon: false, mode: fixtureMode)
+                )
+            }
+        #endif
+        let station = String(localized: "subway.station.k258")
+        return (
+            SubwayRealtimeData.shared.transferUp.value.map {
+                SubwayTransferRouteInfo(item: $0, transferStation: station, showsPosition: false)
+            },
+            SubwayRealtimeData.shared.transferDown.value.map {
+                SubwayTransferRouteInfo(item: $0, transferStation: station, showsPosition: true)
+            }
+        )
     }
 
     private func arrivals(_ line: SubwayLine, _ heading: SubwayHeadingEnum) -> [SubwayArrivalInfo] {
@@ -327,33 +334,23 @@ class SubwayRealtimeVC: UIViewController {
                 // A slow response from an earlier timer tick is still applied while the tab (and thus the keys) is unchanged.
                 let currentDay = Calendar.current.component(.weekday, from: .now)
                 let currentWeekday = (currentDay == 1 || currentDay == 7) ? "weekends" : "weekdays"
-                guard generation > self.lastAppliedGeneration,
-                      keys == SubwayPayloadSelection.allKeys(weekday: currentWeekday),
-                      language == LanguageManager.shared.apiLanguageTag else { return }
+                // A newer response is already on screen (and owns the loading state).
+                guard generation > self.lastAppliedGeneration else { return }
+                guard keys == SubwayPayloadSelection.allKeys(weekday: currentWeekday),
+                      language == LanguageManager.shared.apiLanguageTag else {
+                    // The day or language changed while this was in flight. If no newer request is pending, ask again
+                    // with the current keys so the loading state (and the disabled segment) does not stick.
+                    if generation == self.requestGeneration { self.fetchSubwayRealtimeData() }
+                    return
+                }
                 if let data = response?.data {
                     self.lastAppliedGeneration = generation
                     SubwayRealtimeData.shared.realtimeData.accept(data.subway)
-                    SubwayRealtimeData.shared.isLoading.accept(false)
-                    self.render()
-                    self.contentView.endRefreshing()
-                } else {
-                    SubwayRealtimeData.shared.isLoading.accept(false)
-                    self.contentView.endRefreshing()
                 }
-                // A failed poll keeps the arrivals already shown; only a failed first load shows the error.
-                self.loadFailureOverlay.update(
-                    visible: LoadFailurePolicy.showsError(
-                        requestFailed: response?.data == nil,
-                        hasData: !SubwayRealtimeData.shared.realtimeData.value.isEmpty
-                    ),
-                    in: self.view,
-                    onRetry: { [weak self] in
-                        guard let self else { return }
-                        loadFailureOverlay.update(visible: false, in: view, onRetry: {})
-                        SubwayRealtimeData.shared.isLoading.accept(true)
-                        fetchSubwayRealtimeData()
-                    }
-                )
+                self.lastRequestFailed = response?.data == nil
+                SubwayRealtimeData.shared.isLoading.accept(false)
+                self.render()
+                self.contentView.endRefreshing()
             }
         }
     }

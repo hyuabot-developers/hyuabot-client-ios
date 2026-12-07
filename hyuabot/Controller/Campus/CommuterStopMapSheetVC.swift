@@ -2,84 +2,69 @@
 //  CommuterStopMapSheetVC.swift
 //  hyuabot
 //
-//  Stop location sheet (Android CommuterStopMapSheet.kt): the stop pinned on an embedded,
-//  non-interactive map. iOS keeps a hand-off to external map apps behind a button.
+//  Android CommuterStopMapSheet.kt: the stop's name and detail over a static map with one pin.
+//  Android embeds a Naver map; iOS uses MapKit.
 //
 
 import MapKit
+import SnapKit
 import UIKit
 
 final class CommuterStopMapSheetVC: UIViewController {
     private let stop: CommuterStop
-    private let choices: [CommuterMapChoice]
-    let mapView = MKMapView()
+    private let mapView = MKMapView()
 
-    init(stop: CommuterStop, choices: [CommuterMapChoice]) {
+    init(stop: CommuterStop) {
         self.stop = stop
-        self.choices = choices
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
+        if let sheet = sheetPresentationController {
+            sheet.detents = [.custom(identifier: .init("commuter.map")) { [weak self] context in
+                min(self?.preferredHeight ?? 480, context.maximumDetentValue)
+            }]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 28
+        }
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private var preferredHeight: CGFloat {
+        let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        let fitted = view.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+        )
+        return fitted.height
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = SettingsStyle.Color.busSheetBackground
         view.accessibilityIdentifier = "commuter.map_sheet"
-        HYUSheet.applyBackground(to: view)
-        HYUSheet.configure(self, detents: [.large()])
-        configureContent()
-    }
 
-    private func configureContent() {
-        let name = CommuterText.label(stop.name, size: 17, line: 22, color: SettingsStyle.Color.text, bold: true)
-        name.numberOfLines = 2
-        name.accessibilityTraits = .header
-        let header = UIStackView(arrangedSubviews: [name])
+        let title = UILabel()
+        title.numberOfLines = 2
+        title.accessibilityTraits = .header
+        title.attributedText = SettingsStyle.attributedText(
+            stop.name, font: SettingsStyle.font(22, bold: true), color: SettingsStyle.Color.text, lineHeight: 28,
+            lineBreakMode: .byTruncatingTail
+        )
+        let header = UIStackView(arrangedSubviews: [title])
         header.axis = .vertical
         header.spacing = 4
         if !stop.detail.isEmpty {
-            let detail = CommuterText.label(stop.detail, size: 14, line: 20, color: SettingsStyle.Color.secondaryText)
+            let detail = UILabel()
             detail.numberOfLines = 0
+            detail.attributedText = SettingsStyle.attributedText(
+                stop.detail, font: SettingsStyle.font(14), color: SettingsStyle.Color.secondaryText, lineHeight: 20
+            )
             header.addArrangedSubview(detail)
         }
 
-        configureMap()
-
-        var config = UIButton.Configuration.filled()
-        config.baseBackgroundColor = SettingsStyle.Color.brandTint
-        config.baseForegroundColor = SettingsStyle.Color.link
-        config.cornerStyle = .large
-        config.image = UIImage(systemName: "arrow.up.forward.app")
-        config.imagePadding = 6
-        config.attributedTitle = AttributedString(CommuterText.attributed(
-            String(localized: "commuter.map.chooser.title"), size: 16, line: 22, color: SettingsStyle.Color.link, bold: true
-        ))
-        let openButton = UIButton(configuration: config)
-        openButton.accessibilityIdentifier = "commuter.map_sheet.open"
-        openButton.addAction(UIAction { [weak self] _ in self?.presentChooser() }, for: .touchUpInside)
-
-        let stack = UIStackView(arrangedSubviews: [header, mapView, openButton])
-        stack.axis = .vertical
-        stack.spacing = 12
-        stack.setCustomSpacing(16, after: mapView)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 32),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
-            mapView.heightAnchor.constraint(equalToConstant: 360),
-            openButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
-        ])
-        header.isLayoutMarginsRelativeArrangement = true
-        header.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
-    }
-
-    private func configureMap() {
-        mapView.accessibilityIdentifier = "commuter.map_sheet.map"
         mapView.isScrollEnabled = false
         mapView.isZoomEnabled = false
         mapView.isRotateEnabled = false
@@ -88,21 +73,46 @@ final class CommuterStopMapSheetVC: UIViewController {
         mapView.layer.cornerRadius = 16
         mapView.layer.cornerCurve = .continuous
         mapView.clipsToBounds = true
-        // The map only shows where the stop is, so VoiceOver reads it as one element.
-        mapView.isAccessibilityElement = true
-        mapView.accessibilityLabel = String(localized: "commuter.map.accessibility.\(stop.name)")
+        mapView.delegate = self
+        mapView.accessibilityElementsHidden = true
+        let mapHolder = UIView()
+        mapHolder.isAccessibilityElement = true
+        mapHolder.accessibilityLabel = String(format: String(localized: "commuter.c.map_a11y"), stop.name)
+        mapHolder.accessibilityIdentifier = "commuter.map_sheet.map"
+        mapHolder.addSubview(mapView)
+        mapView.snp.makeConstraints { $0.edges.equalToSuperview() }
+
+        view.addSubview(header)
+        view.addSubview(mapHolder)
+        // Grabber 16 + 4 + 12 as on Android, then the title.
+        header.snp.makeConstraints {
+            $0.top.equalToSuperview().offset(32)
+            $0.leading.equalToSuperview().inset(20)
+            $0.trailing.equalToSuperview().inset(36)
+        }
+        mapHolder.snp.makeConstraints {
+            $0.top.equalTo(header.snp.bottom).offset(12)
+            $0.leading.trailing.equalToSuperview().inset(16)
+            $0.height.equalTo(360)
+            $0.bottom.equalTo(view.safeAreaLayoutGuide).inset(16)
+        }
+
         let coordinate = CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude)
-        mapView.setRegion(
-            MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.005, longitudeDelta: 0.005)),
-            animated: false
-        )
+        // Naver zoom 16 is roughly a 700 m wide view at this latitude.
+        mapView.setRegion(MKCoordinateRegion(center: coordinate, latitudinalMeters: 600, longitudinalMeters: 600), animated: false)
         let pin = MKPointAnnotation()
         pin.coordinate = coordinate
         pin.title = stop.name
         mapView.addAnnotation(pin)
     }
+}
 
-    private func presentChooser() {
-        present(CommuterMapChooserVC(stopName: stop.name, choices: choices), animated: true)
+extension CommuterStopMapSheetVC: MKMapViewDelegate {
+    func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+        let view = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: "commuterStop")
+        view.markerTintColor = SettingsStyle.Android.brandDeep
+        view.glyphImage = UIImage(systemName: "bus.fill")
+        view.titleVisibility = .visible
+        return view
     }
 }

@@ -117,18 +117,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             let query = { (name: String) -> String? in
                 params?.first(where: { $0.name == name })?.value
             }
-            let int = { (name: String, fallback: Int32) -> Int32 in
-                query(name).flatMap(Int32.init) ?? fallback
-            }
-
-            let topViewController = rootVC.selectedViewController?.presentedViewController
-                ?? (rootVC.selectedViewController as? UINavigationController)?.topViewController
 
             switch route {
             case "shuttle-quick-settings":
                 rootVC.selectedViewController = rootVC.shuttleNC
                 rootVC.shuttleNC.openShuttle(stopID: query("stop"), destinationID: query("to"))
                 (rootVC.shuttleNC.topViewController as? ShuttleRealtimeVC)?.presentDebugQuickSettings()
+
+            case "subway-timetable":
+                // hyuabot://debug/subway-timetable?stationID=K449|K251&heading=up|down (Android DEBUG_DEEPLINKS).
+                rootVC.selectedViewController = rootVC.subwayNC
+                rootVC.subwayNC.popToRootViewController(animated: false)
+                rootVC.subwayNC.moveToTimetableVC(
+                    line: query("stationID") == "K251" ? .suin : .line4,
+                    heading: query("heading") == "down" ? .down : .up
+                )
 
             case "bus-quick-settings":
                 rootVC.selectedViewController = rootVC.busNC
@@ -140,6 +143,28 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 let stop = query("stop") == "station" ? ShuttleStopEnum.station : .dormiotryOut
                 (rootVC.shuttleNC.topViewController as? ShuttleRealtimeVC)?.presentDebugStopSheet(stop)
 
+            case "commuter":
+                // hyuabot://debug/commuter?fixture=standard|five|from|loading|noLocation|vacation|weekend|off|departed|error
+                CommuterDebugFixture.overrideMode = query("fixture").flatMap(CommuterDebugFixture.Mode.init(rawValue:))
+                rootVC.openCampus(.commuterBus)
+
+            default:
+                return handleDebugSheetRoute(route, rootVC: rootVC, query: query)
+            }
+            return true
+        }
+
+        /// Debug routes that open a bottom sheet or modal page over a tab
+        /// (hyuabot://debug/bus-departure-sheet, bus-stop-sheet, cafeteria-info-sheet, map-building-sheet, web-sheet).
+        private func handleDebugSheetRoute(
+            _ route: String,
+            rootVC: RootVC,
+            query: @escaping (String) -> String?
+        ) -> Bool {
+            let int = { (name: String, fallback: Int32) -> Int32 in
+                query(name).flatMap(Int32.init) ?? fallback
+            }
+            switch route {
             case "bus-departure-sheet":
                 rootVC.selectedViewController = rootVC.busNC
                 (rootVC.busNC.topViewController as? BusRealtimeVC)?.presentDebugDepartureLog(
@@ -169,6 +194,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 top.present(vc, animated: false)
 
             case "web-sheet":
+                let topViewController = rootVC.selectedViewController?.presentedViewController
+                    ?? (rootVC.selectedViewController as? UINavigationController)?.topViewController
                 guard let top = topViewController else { return true }
                 guard let url = URL(string: query("url") ?? "https://hyuabot.app") else { return true }
                 let vc = WebViewVC(url: url)
@@ -185,6 +212,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private func handleDeepLink(_ url: URL) {
         guard let rootVC = window?.rootViewController as? RootVC,
               let route = routePath(for: url) else { return }
+        // A link can pop or replace the screen an open tour points at, even within the same tab.
+        rootVC.dismissActiveCoachMarks()
         let params = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
 
         switch route {
@@ -240,6 +269,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         case "campus":
             rootVC.campusNC.popToRootViewController(animated: false)
             rootVC.selectedViewController = rootVC.campusNC
+            #if DEBUG
+                // hyuabot://debug/campus?state=commuter|departed|seoul|loading|failed|commuterOff|liveOff|live
+                if let state = params?.first(where: { $0.name == "state" })?.value {
+                    (rootVC.campusNC.viewControllers.first as? CampusVC)?.applyDebugState(state)
+                }
+            #endif
 
         default:
             break

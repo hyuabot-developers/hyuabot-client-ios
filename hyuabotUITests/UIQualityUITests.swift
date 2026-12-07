@@ -265,6 +265,11 @@ final class UIQualityUITests: XCTestCase {
             waitForPageToSettle(app)
             capture("\(pageName)-scroll-\(index)", app: app)
             if pageName == "contact" {
+                // The search field scrolls away with the list (as on Android), so check it only at the top.
+                guard index == 0 else {
+                    app.swipeUp()
+                    continue
+                }
                 issues.append(contentsOf: auditElements(
                     identifiers: ["contact.search_text_field"],
                     pageName: "\(pageName)-scroll-\(index)",
@@ -394,22 +399,6 @@ final class UIQualityUITests: XCTestCase {
         return issues
     }
 
-    private func tapSegmentedControl(identifier: String, name: String, app: XCUIApplication) -> [String] {
-        let element = app.segmentedControls[identifier]
-        guard element.waitForExistence(timeout: 5), element.isHittable else {
-            return ["\(name): \(identifier) is missing or not hittable"]
-        }
-        let buttons = element.buttons.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-        if let target = buttons.last {
-            target.tap()
-        } else {
-            element.tap()
-        }
-        waitForPageToSettle(app)
-        capture(name, app: app)
-        return auditVisibleLayout(app: app, pageName: name)
-    }
-
     private func enterSearchText(identifier: String, name: String, app: XCUIApplication) -> [String] {
         let field = app.searchFields[identifier].exists ? app.searchFields[identifier] : app.textFields[identifier]
         guard field.waitForExistence(timeout: 5), field.isHittable else {
@@ -489,11 +478,30 @@ final class UIQualityUITests: XCTestCase {
     }
 
     private func exerciseSettingInteractions(_ app: XCUIApplication) -> [String] {
-        scrollSettingUntilHittable(identifier: "setting.campus_control", app: app)
-        var issues = tapSegmentedControl(identifier: "setting.campus_control", name: "setting-campus-control", app: app)
+        scrollSettingUntilHittable(identifier: "setting.campus_option.erica", app: app)
+        var issues = tapAndAudit(identifier: "setting.campus_option.erica", name: "setting-campus-control", app: app)
         waitForSettingToastToDisappear(app)
-        scrollSettingUntilHittable(identifier: "setting.theme_option.system", app: app)
+        scrollSettingUntilHittable(identifier: "setting.theme_row", app: app)
+        // Theme is a native pull-down menu; its UIAction identifiers surface as the menu items' identifiers.
+        issues.append(contentsOf: tapAndAudit(
+            identifier: "setting.theme_row",
+            name: "setting-theme-menu",
+            app: app,
+            requiredElementIdentifier: "setting.theme_option.system",
+            auditAfterTap: false
+        ))
         issues.append(contentsOf: tapAndAudit(identifier: "setting.theme_option.system", name: "setting-theme-option", app: app))
+        scrollSettingUntilHittable(identifier: "setting.start_screen", app: app)
+        issues.append(contentsOf: tapAndAudit(
+            identifier: "setting.start_screen",
+            name: "setting-start-screen-menu",
+            app: app,
+            requiredElementIdentifier: "setting.start_screen_option.shuttle",
+            auditAfterTap: false
+        ))
+        // Dismiss the pull-down menu by tapping outside it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        waitForPageToSettle(app)
         scrollSettingUntilHittable(identifier: "setting.analytics_switch", app: app)
         issues.append(contentsOf: tapAndAudit(identifier: "setting.analytics_switch", name: "setting-analytics-switch", app: app))
         return issues

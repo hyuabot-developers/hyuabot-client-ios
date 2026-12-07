@@ -2,24 +2,30 @@
 //  SubwayTimetableHeaderView.swift
 //  hyuabot
 //
+//  Android SubwayTimetableScreen.kt above the hour blocks: the direction title, the day segment (Line 4 or Suin tone),
+//  the merged legend, the loading skeleton, the error block and the "지난 열차 N회 보기" fold.
+//
 import SnapKit
 import UIKit
 
 final class SubwayTimetableHeaderView: UIView {
     var onSelectDay: ((SubwayDayType) -> Void)?
     var onExpand: (() -> Void)?
+    var onRetry: (() -> Void)?
 
     private let contentStack = UIStackView()
+    /// Title and day segment, pinned above the table by the VC (like the shuttle timetable) so the segment stays
+    /// reachable and scrolled hour blocks clip 10pt below it instead of right under the navigation bar.
+    let pinnedView = UIView()
+    private let pinnedStack = UIStackView()
+    private var pinnedInsetConstraints: (leading: Constraint, trailing: Constraint)?
     private let titleLabel = UILabel()
-    private let badgeStack = UIStackView()
-    private let segment = SubwaySegmentView(buttonIdentifierPrefix: "subway.timetable.day")
+    let segment = HYUCapsuleSegmentView(buttonIdentifierPrefix: "subway.timetable.day", tone: SettingsStyle.Android.line4Tone)
     private let legendStack = UIStackView()
-    // Inside the 16pt header inset: 4 more puts the skeleton on the grid's 20pt gutter.
-    private let skeleton = TimetableGridSkeletonView(hourBarWidth: 44, horizontalInset: 4)
-    private let foldButton = TimetableFoldButton(identifier: "subway.timetable.fold")
+    private let skeleton = SubwayTimetableSkeletonView()
+    private let errorBlock = SubwayErrorBlockView(title: String(localized: "subway.c.timetable_error_title"))
     private let foldContainer = UIView()
-    private var currentLine: SubwayLine?
-    private var currentHeading: SubwayHeadingEnum?
+    private let foldButton = UIButton(type: .system)
     private var stackInsetConstraints: (leading: Constraint, trailing: Constraint)?
 
     override func layoutSubviews() {
@@ -28,8 +34,10 @@ final class SubwayTimetableHeaderView: UIView {
         let width = window?.bounds.width ?? bounds.width
         let wide = DuoLayout.isWide(width: width, idiom: traitCollection.userInterfaceIdiom)
         let insets = wide ? UIEdgeInsets.zero : safeAreaInsets
-        stackInsetConstraints?.leading.update(inset: 16 + insets.left)
-        stackInsetConstraints?.trailing.update(inset: 16 + insets.right)
+        stackInsetConstraints?.leading.update(inset: 20 + insets.left)
+        stackInsetConstraints?.trailing.update(inset: 20 + insets.right)
+        pinnedInsetConstraints?.leading.update(inset: 20 + insets.left)
+        pinnedInsetConstraints?.trailing.update(inset: 20 + insets.right)
     }
 
     override init(frame: CGRect) {
@@ -38,27 +46,39 @@ final class SubwayTimetableHeaderView: UIView {
         contentStack.spacing = 0
         addSubview(contentStack)
         contentStack.snp.makeConstraints {
-            $0.top.equalToSuperview().offset(1)
-            let leading = $0.leading.equalToSuperview().inset(16).constraint
-            let trailing = $0.trailing.equalToSuperview().inset(16).constraint
+            $0.top.equalToSuperview()
+            let leading = $0.leading.equalToSuperview().inset(20).constraint
+            let trailing = $0.trailing.equalToSuperview().inset(20).constraint
             stackInsetConstraints = (leading, trailing)
             $0.bottom.equalToSuperview()
         }
+        pinnedView.backgroundColor = SettingsStyle.Color.background
+        pinnedStack.axis = .vertical
+        pinnedView.addSubview(pinnedStack)
+        pinnedStack.snp.makeConstraints {
+            $0.top.equalToSuperview().offset(1)
+            let leading = $0.leading.equalToSuperview().inset(20).constraint
+            let trailing = $0.trailing.equalToSuperview().inset(20).constraint
+            pinnedInsetConstraints = (leading, trailing)
+            $0.bottom.equalToSuperview()
+        }
         makeTitleRow()
-        contentStack.addArrangedSubview(spacer(20))
-        contentStack.addArrangedSubview(segment)
+        pinnedStack.addArrangedSubview(spacer(20))
+        pinnedStack.addArrangedSubview(segment)
+        pinnedStack.addArrangedSubview(spacer(10))
         segment.onSelect = { [weak self] index in
             self?.onSelectDay?(index == 0 ? .weekdays : .weekends)
         }
-        legendStack.axis = .horizontal
-        legendStack.alignment = .center
-        legendStack.spacing = 12
+        makeLegend()
         contentStack.addArrangedSubview(legendStack)
         contentStack.addArrangedSubview(skeleton)
+        errorBlock.onRetry = { [weak self] in self?.onRetry?() }
+        contentStack.addArrangedSubview(errorBlock)
         makeFoldButton()
         contentStack.addArrangedSubview(foldContainer)
         legendStack.isHidden = true
         skeleton.isHidden = true
+        errorBlock.isHidden = true
         foldContainer.isHidden = true
     }
 
@@ -67,58 +87,41 @@ final class SubwayTimetableHeaderView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    // swiftlint:disable:next function_parameter_count
     func configure(
         line: SubwayLine,
         heading: SubwayHeadingEnum,
         day: SubwayDayType,
-        weekdayCount: Int?,
-        weekendCount: Int?,
         isLoading: Bool,
+        isFailed: Bool,
         hiddenPastCount: Int
     ) {
-        currentLine = line
-        currentHeading = heading
         let merged = SubwayDisplayLogic.isMerged(line: line, heading: heading)
-        configureBadges(line: line, heading: heading, merged: merged)
-        updateTitle()
-        legendStack.isHidden = !merged
-        configureLegend()
+        titleLabel.attributedText = Self.titleText(SubwayDisplayLogic.title(line: line, heading: heading))
+        // Suin uses the Suin tone; Line 4 (including the merged Line 4 · Suin list) uses the Line 4 tone.
+        segment.tone = line == .suin ? SettingsStyle.Android.suinTone : SettingsStyle.Android.line4Tone
         segment.configure(
             items: [
-                .init(title: String(localized: "subway.timetable.weekdays"), dotColors: [], count: weekdayCount.map(countText)),
-                .init(title: String(localized: "subway.timetable.weekends.holidays"), dotColors: [], count: weekendCount.map(countText))
+                .init(title: String(localized: "subway.timetable.weekdays")),
+                .init(title: String(localized: "subway.timetable.weekends.holidays"))
             ],
             selected: day == .weekdays ? 0 : 1
         )
-        skeleton.isHidden = !isLoading
-        foldContainer.isHidden = isLoading || hiddenPastCount <= 0
+        segment.isUserInteractionEnabled = !isLoading
+        segment.alpha = isLoading ? 0.5 : 1
+        let ready = !isLoading && !isFailed
+        legendStack.isHidden = !(ready && merged)
+        skeleton.isHidden = !isLoading || isFailed
+        skeleton.setAnimating(isLoading && !isFailed)
+        errorBlock.isHidden = !isFailed
+        foldContainer.isHidden = !ready || hiddenPastCount <= 0
         if hiddenPastCount > 0 {
-            foldButton.configure(
-                title: String(format: String(localized: "subway.timetable.fold.%lld"), hiddenPastCount),
-                color: SettingsStyle.Color.link
-            )
+            var configuration = foldButton.configuration ?? .plain()
+            configuration.attributedTitle = AttributedString(SettingsStyle.attributedText(
+                String(format: String(localized: "subway.timetable.fold.%lld"), hiddenPastCount),
+                font: SettingsStyle.monospacedDigitFont(15, bold: true), color: SettingsStyle.Color.link, lineHeight: 20
+            ))
+            foldButton.configuration = configuration
         }
-    }
-
-    /// T8 removes this adapter once its caller moves to the C9 header contract.
-    func configure(
-        line: SubwayLine,
-        heading: SubwayHeadingEnum,
-        day: SubwayDayType,
-        counts: (weekday: Int?, weekend: Int?),
-        isLoading: Bool,
-        layout: SubwayTimetableLayout
-    ) {
-        configure(
-            line: line,
-            heading: heading,
-            day: day,
-            weekdayCount: counts.weekday,
-            weekendCount: counts.weekend,
-            isLoading: isLoading,
-            hiddenPastCount: layout.hiddenPastCount
-        )
     }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
@@ -129,99 +132,73 @@ final class SubwayTimetableHeaderView: UIView {
         ).height
     }
 
+    private static func titleText(_ text: String) -> NSAttributedString {
+        let attributed = NSMutableAttributedString(attributedString: SettingsStyle.attributedText(
+            text, font: SettingsStyle.font(32, bold: true), color: SettingsStyle.Color.text, lineHeight: 40
+        ))
+        attributed.addAttribute(.kern, value: -0.5, range: NSRange(location: 0, length: attributed.length))
+        return attributed
+    }
+
     private func makeTitleRow() {
-        let row = UIStackView()
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 10
-        row.isLayoutMarginsRelativeArrangement = true
-        row.layoutMargins = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        badgeStack.axis = .horizontal
-        badgeStack.spacing = 4
-        row.addArrangedSubview(badgeStack)
         titleLabel.numberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        row.addArrangedSubview(titleLabel)
-        contentStack.addArrangedSubview(row)
-        row.snp.makeConstraints { $0.height.equalTo(40) }
-        titleLabel.snp.makeConstraints { $0.height.equalTo(40) }
-    }
-
-    private func configureBadges(line: SubwayLine, heading: SubwayHeadingEnum, merged: Bool) {
-        badgeStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let lines: [SubwayRouteLine] = merged ? [.line4, .suin] : [SubwayDisplayLogic.routeLine(line)]
-        for route in lines {
-            let badge = SubwayLineBadgeView(size: .large)
-            badge.configure(route)
-            badgeStack.addArrangedSubview(badge)
-        }
-        updateTitle()
-    }
-
-    private func updateTitle() {
-        guard let line = currentLine, let heading = currentHeading else { return }
-        let text = SubwayDisplayLogic.title(line: line, heading: heading)
-        let attributed = NSMutableAttributedString(
-            attributedString: SettingsStyle.attributedText(
-                text,
-                font: SettingsStyle.font(32, bold: true),
-                color: SettingsStyle.Color.text,
-                lineHeight: 40
-            )
-        )
-        attributed.addAttribute(.kern, value: -0.5, range: NSRange(location: 0, length: attributed.length))
-        titleLabel.attributedText = attributed
         titleLabel.accessibilityTraits = .header
+        let row = UIView()
+        row.addSubview(titleLabel)
+        titleLabel.snp.makeConstraints { $0.edges.equalToSuperview() }
+        row.snp.makeConstraints { $0.height.equalTo(40) }
+        pinnedStack.addArrangedSubview(row)
     }
 
-    private func configureLegend() {
-        legendStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    /// Android SubwayLegend: a 6 dot, 6 gap and the line name in 13/18 bold, items 12 apart, 16 above.
+    private func makeLegend() {
+        legendStack.axis = .horizontal
+        legendStack.alignment = .center
+        legendStack.spacing = 12
         legendStack.isLayoutMarginsRelativeArrangement = true
-        legendStack.layoutMargins = UIEdgeInsets(top: 16, left: 4, bottom: 0, right: 4)
-        legendStack.addArrangedSubview(legendItem(line: .line4, title: String(localized: "subway.line.name.line4")))
-        legendStack.addArrangedSubview(legendItem(line: .suin, title: String(localized: "subway.line.name.suin")))
-        let note = UILabel()
-        note.numberOfLines = 0
-        note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        note.attributedText = SettingsStyle.attributedText(
-            String(localized: "subway.timetable.merged.note"),
-            font: SettingsStyle.font(12),
-            color: SettingsStyle.Color.commuterFaint,
-            lineHeight: 16
-        )
-        legendStack.addArrangedSubview(note)
+        legendStack.layoutMargins = UIEdgeInsets(top: 16, left: 0, bottom: 0, right: 0)
+        for line in [SubwayLine.line4, .suin] {
+            let dot = UIView()
+            dot.backgroundColor = SubwayTimetableHourBlockCell.dotColor(line)
+            dot.layer.cornerRadius = 3
+            dot.snp.makeConstraints { $0.size.equalTo(6) }
+            dot.isAccessibilityElement = false
+            let label = UILabel()
+            label.attributedText = SettingsStyle.attributedText(
+                SubwayDisplayLogic.routeLine(line).name, font: SettingsStyle.font(13, bold: true),
+                color: SettingsStyle.Color.text, lineHeight: 18
+            )
+            let item = UIStackView(arrangedSubviews: [dot, label])
+            item.axis = .horizontal
+            item.alignment = .center
+            item.spacing = 6
+            legendStack.addArrangedSubview(item)
+        }
+        legendStack.addArrangedSubview(UIView())
     }
 
-    private func legendItem(line: SubwayLine, title: String) -> UIView {
-        let row = UIStackView()
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 6
-        let dot = UIView()
-        dot.backgroundColor = SubwayTimetableGrid.dotColor(line)
-        dot.layer.cornerRadius = 3
-        dot.snp.makeConstraints { $0.size.equalTo(6) }
-        let label = UILabel()
-        label.attributedText = SettingsStyle.attributedText(
-            title,
-            font: SettingsStyle.font(13, bold: true),
-            color: SettingsStyle.Color.text,
-            lineHeight: 18
-        )
-        row.addArrangedSubview(dot)
-        row.addArrangedSubview(label)
-        return row
-    }
-
+    /// Android SubwayFoldButton: centred, 16 above, at least 44 high, 20 side padding, titleSmall link + chevron down.
     private func makeFoldButton() {
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: "chevron.down")?.applyingSymbolConfiguration(
+            UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
+        )
+        configuration.imagePlacement = .trailing
+        configuration.imagePadding = 4
+        configuration.baseForegroundColor = SettingsStyle.Color.link
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+        configuration.background.cornerRadius = 22
+        foldButton.configuration = configuration
+        foldButton.accessibilityIdentifier = "subway.timetable.fold"
         foldButton.addTarget(self, action: #selector(expand), for: .touchUpInside)
         foldContainer.addSubview(foldButton)
-        foldButton.snp.makeConstraints {
-            $0.top.equalToSuperview().inset(16)
-            $0.bottom.centerX.equalToSuperview()
-            $0.leading.greaterThanOrEqualToSuperview()
+        foldButton.snp.makeConstraints { make in
+            // 16 above in Android; the pinned segment already leaves 10 below it.
+            make.top.equalToSuperview().inset(6)
+            make.bottom.centerX.equalToSuperview()
+            make.leading.greaterThanOrEqualToSuperview()
+            make.height.greaterThanOrEqualTo(44)
         }
     }
 
@@ -231,40 +208,47 @@ final class SubwayTimetableHeaderView: UIView {
         return view
     }
 
-    private func countText(_ count: Int) -> String {
-        String(format: String(localized: "subway.timetable.count.%lld"), count)
-    }
-
     @objc
     private func expand() {
         onExpand?()
     }
 }
 
-final class SubwayTimetableCardFooterView: UIView {
-    private let footnoteLabel = UILabel()
-    private let stack = UIStackView()
+/// Android SubwayTimetableSkeleton: five hour blocks 16 apart, 16 above; each a 44 × 20 hour bar (16 down)
+/// and four 52-high radius-12 cells, pulsing.
+final class SubwayTimetableSkeletonView: UIView {
+    private var bars: [UIView] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = HYUMetrics.Layout.contentToFootnote
-        addSubview(stack)
-        stack.snp.makeConstraints {
-            $0.top.equalToSuperview().offset(HYUMetrics.Layout.contentToFootnote)
-            $0.leading.trailing.equalToSuperview()
-            $0.bottom.equalToSuperview().inset(40)
+        isAccessibilityElement = false
+        accessibilityIdentifier = "subway.timetable.skeleton"
+        let blocks = UIStackView()
+        blocks.axis = .vertical
+        blocks.spacing = 16
+        addSubview(blocks)
+        blocks.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 16, left: 0, bottom: 0, right: 0)) }
+        for _ in 0 ..< 5 {
+            let row = UIView()
+            let hour = bar(radius: 6)
+            row.addSubview(hour)
+            hour.snp.makeConstraints {
+                $0.leading.equalToSuperview()
+                $0.top.equalToSuperview().inset(16)
+                $0.size.equalTo(CGSize(width: 44, height: 20))
+            }
+            let cells = UIStackView(arrangedSubviews: (0 ..< 4).map { _ in bar(radius: 12) })
+            cells.axis = .horizontal
+            cells.distribution = .fillEqually
+            cells.spacing = 6
+            row.addSubview(cells)
+            cells.snp.makeConstraints { make in
+                make.leading.equalTo(hour.snp.trailing).offset(12)
+                make.top.bottom.trailing.equalToSuperview()
+                make.height.equalTo(SubwayTimetableHourBlockCell.cellMinHeight)
+            }
+            blocks.addArrangedSubview(row)
         }
-        footnoteLabel.numberOfLines = 0
-        footnoteLabel.attributedText = SettingsStyle.attributedText(
-            String(localized: "subway.timetable.footnote"),
-            font: SettingsStyle.font(12),
-            color: SettingsStyle.Color.commuterFaint,
-            lineHeight: 16
-        )
-        stack.addArrangedSubview(footnoteLabel)
-        footnoteLabel.snp.makeConstraints { $0.leading.trailing.equalToSuperview().inset(20) }
     }
 
     @available(*, unavailable)
@@ -272,15 +256,27 @@ final class SubwayTimetableCardFooterView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(showsFootnote: Bool) {
-        footnoteLabel.isHidden = !showsFootnote
+    func setAnimating(_ animating: Bool) {
+        for view in bars {
+            view.layer.removeAnimation(forKey: "subway.timetable.skeleton.pulse")
+            guard animating else { continue }
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.45
+            pulse.duration = 0.8
+            pulse.autoreverses = true
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            pulse.repeatCount = .infinity
+            view.layer.add(pulse, forKey: "subway.timetable.skeleton.pulse")
+        }
     }
 
-    func fittingHeight(width: CGFloat) -> CGFloat {
-        systemLayoutSizeFitting(
-            CGSize(width: width, height: 0),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel
-        ).height
+    private func bar(radius: CGFloat) -> UIView {
+        let view = UIView()
+        view.backgroundColor = SettingsStyle.Color.segmentBackground
+        view.layer.cornerRadius = radius
+        view.layer.cornerCurve = .continuous
+        bars.append(view)
+        return view
     }
 }

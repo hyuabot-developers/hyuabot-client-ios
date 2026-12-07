@@ -116,18 +116,26 @@ enum BusLogMerging {
 }
 
 struct BusArrivalRowModel: Equatable {
+    enum Primary: Equatable { case stopsBefore(Int), waitingAtOrigin }
     enum Remaining: Equatable { case soon, minutes(Int) }
     enum Seats: Equatable { case unknown, available(Int), full }
 
     let route: String
     let isRealtime: Bool
-    /// Stops away for a realtime arrival; nil on a row estimated from the timetable.
-    let stopsBefore: Int?
+    let primary: Primary
     let remaining: Remaining
     let seats: Seats
     let isLowFloor: Bool
     let destinationArrival: String?
     var destinationName: String?
+    /// Raw remaining minutes, kept for `.soon` rows too so the hero orders cards like Android.
+    var minutes: Int = 0
+}
+
+/// One hero cell: the stop the row belongs to and its earliest arrival.
+struct BusHeroEntry: Equatable {
+    let stopID: Int32
+    let row: BusArrivalRowModel
 }
 
 enum BusTimetableDay: Equatable { case weekdays, saturday, sunday, weekends }
@@ -206,79 +214,52 @@ enum BusDisplayLogic {
         return BusDepartureLogLayout(columns: rows, hiddenPastCount: hiddenCount)
     }
 
-    /// 광역/직행 노선(3100·3101·3102·7070·9090 계열)은 빨강, 그 외 시내버스는 초록
-    static func isRedRoute(_ route: String) -> Bool {
-        ["3100", "3100N", "3101", "3102", "7070", "9090"].contains(route)
-    }
-
-    static func routeColor(_ route: String) -> UIColor {
-        isRedRoute(route) ? .busRed : .busGreen
-    }
-
-    /// Whether the timetable times at this stop are the route's origin departures (Android isOriginStop).
-    /// Elsewhere the times are origin-based, so the next bus does not read out "in N min".
-    static func isOriginStop(stopID: Int32, route: String) -> Bool {
-        (stopID == 216_000_379 && route == "3102") || stopID == 213_000_487
-    }
-
-    /// Route number colour on arrival rows (Android BusRouteNumber): red for the intercity routes, green otherwise.
-    static func routeTextColor(_ route: String) -> UIColor {
-        routeColor(route) == .busRed ? SettingsStyle.Color.busRouteTextRed : SettingsStyle.Color.busRouteTextGreen
-    }
-
-    /// "3101번 10분, 7정류장 전, 잔여 41석, 강남역 15:11 도착", plus "시간표 기준" on timetable rows (Android busRowA11y).
-    static func arrivalAccessibilityLabel(_ model: BusArrivalRowModel) -> String {
-        var parts: [String] = []
-        switch model.remaining {
-        case .soon:
-            parts.append(String(format: String(localized: "bus.realtime.a11y.soon.%@"), model.route))
-        case let .minutes(minutes):
-            parts.append(String(format: String(localized: "bus.realtime.a11y.minutes.%@.%lld"), model.route, minutes))
-        }
-        if let stops = model.stopsBefore {
-            parts.append(String(format: String(localized: "bus.realtime.stops_before.%lld"), stops))
-        }
-        switch model.seats {
-        case let .available(count):
-            parts.append(String(format: String(localized: "bus.realtime.seats_left.%lld"), count))
-        case .full:
-            parts.append(String(format: String(localized: "bus.realtime.seats_left.%lld"), 0))
-        case .unknown:
-            break
-        }
-        if let eta = destinationETA(model) {
-            parts.append(eta)
-        } else if let arrival = model.destinationArrival {
-            parts.append(String(format: String(localized: "bus.realtime.arrive_time.%@"), arrival))
-        }
-        if model.stopsBefore == nil {
-            parts.append(String(localized: "bus.realtime.a11y.timetable"))
-        }
-        return parts.joined(separator: ", ")
-    }
-
     static func arrivalRow(_ input: BusArrivalRowInput) -> BusArrivalRowModel? {
-        let stopsBefore: Int?
+        let primary: BusArrivalRowModel.Primary
         let remaining: BusArrivalRowModel.Remaining
         let seats: BusArrivalRowModel.Seats
         let isRealtime: Bool
+        let minutes: Int
         if let scheduled = input.scheduledMinutes {
-            stopsBefore = nil
+            primary = .waitingAtOrigin
             remaining = .minutes(max(0, scheduled))
             seats = .unknown
             isRealtime = false
+            minutes = max(0, scheduled)
         } else if input.isRealtime, let stops = input.stops, let seatCount = input.seats,
-                  let minutes = input.realtimeMinutes {
-            stopsBefore = stops
-            remaining = (stops <= 1 || minutes <= 1) ? .soon : .minutes(minutes)
+                  let realtimeMinutes = input.realtimeMinutes {
+            primary = .stopsBefore(stops)
+            remaining = (stops <= 1 || realtimeMinutes <= 1) ? .soon : .minutes(realtimeMinutes)
+            minutes = realtimeMinutes
             seats = seatCount < 0 ? .unknown : seatCount == 0 ? .full : .available(seatCount)
             isRealtime = input.isRealtime
         } else {
             return nil
         }
-        return BusArrivalRowModel(route: input.route, isRealtime: isRealtime, stopsBefore: stopsBefore,
+        return BusArrivalRowModel(route: input.route, isRealtime: isRealtime, primary: primary,
                                   remaining: remaining, seats: seats, isLowFloor: input.isLowFloor,
-                                  destinationArrival: input.destinationArrival, destinationName: input.destinationName)
+                                  destinationArrival: input.destinationArrival, destinationName: input.destinationName,
+                                  minutes: minutes)
+    }
+
+    static let heroCount = 2
+
+    /// Android `BusDisplayLogic.heroEntries`: with one card, its next two buses; otherwise the earliest
+    /// row of each card, earliest first, at most two.
+    static func heroEntries(cards: [(stopID: Int32, rows: [BusArrivalRowModel])]) -> [BusHeroEntry] {
+        func earliestFirst(_ entries: [BusHeroEntry]) -> [BusHeroEntry] {
+            entries.enumerated().sorted { lhs, rhs in
+                lhs.element.row.minutes == rhs.element.row.minutes
+                    ? lhs.offset < rhs.offset : lhs.element.row.minutes < rhs.element.row.minutes
+            }.map(\.element)
+        }
+        if cards.count == 1, let card = cards.first {
+            return Array(earliestFirst(card.rows.map { BusHeroEntry(stopID: card.stopID, row: $0) }).prefix(heroCount))
+        }
+        let firsts = cards.compactMap { card -> BusHeroEntry? in
+            earliestFirst(card.rows.map { BusHeroEntry(stopID: card.stopID, row: $0) }).first
+        }
+        return Array(earliestFirst(firsts).prefix(heroCount))
     }
 
     static func remainingText(_ remaining: BusArrivalRowModel.Remaining) -> String {

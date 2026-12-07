@@ -7,7 +7,7 @@ import SnapKit
 import UIKit
 
 final class SettingsToastView: UIView {
-    enum Icon: Equatable { case checkmark, bell }
+    enum Icon: Equatable { case checkmark, bell, none }
     static let displayDuration: TimeInterval = 2.4
     private var dismissal: DispatchWorkItem?
     private let iconLayer = CAShapeLayer()
@@ -17,6 +17,7 @@ final class SettingsToastView: UIView {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
         )
     )
+    private let iconContainer = UIView()
     private let messageLabel = UILabel()
     private var message: String {
         didSet {
@@ -49,14 +50,13 @@ final class SettingsToastView: UIView {
         stack.snp.makeConstraints { make in
             make.edges.equalToSuperview().inset(UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
         }
-        let icon = UIView()
-        stack.addArrangedSubview(icon)
-        icon.snp.makeConstraints { $0.size.equalTo(18) }
-        icon.layer.addSublayer(iconLayer)
+        stack.addArrangedSubview(iconContainer)
+        iconContainer.snp.makeConstraints { $0.size.equalTo(18) }
+        iconContainer.layer.addSublayer(iconLayer)
         bellImageView.tintColor = SettingsStyle.Color.toastText
         bellImageView.contentMode = .center
         bellImageView.isHidden = true
-        icon.addSubview(bellImageView)
+        iconContainer.addSubview(bellImageView)
         bellImageView.snp.makeConstraints { $0.edges.equalToSuperview() }
         messageLabel.font = SettingsStyle.font(14)
         messageLabel.textColor = SettingsStyle.Color.toastText
@@ -84,6 +84,7 @@ final class SettingsToastView: UIView {
         toast.icon = icon
         toast.iconLayer.isHidden = icon != .checkmark
         toast.bellImageView.isHidden = icon != .bell
+        toast.iconContainer.isHidden = icon == .none
         toast.messageLabel.attributedText = NSAttributedString(string: message, attributes: [
             .font: toast.messageLabel.font as Any,
             .foregroundColor: SettingsStyle.Color.toastText,

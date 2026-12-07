@@ -6,7 +6,37 @@ import SnapKit
 import Then
 import UIKit
 
+/// What sits between the segments and the cards (Android BusUiState + hero slot).
+enum BusRealtimeTopState: Equatable {
+    case loading
+    case hero([BusHeroEntry])
+    /// No card on the tab has a bus: the no-service card takes the hero slot.
+    case noService
+    /// The latest request failed and nothing loaded covers the current cards: only the error block shows.
+    case failed
+
+    /// Android BusUiState: a failed request shows the error block (with a retry) only while there is no data for the
+    /// current cards (first launch, or after the stops changed); otherwise the last arrivals stay on screen, rather
+    /// than empty cards reading as "no service".
+    static func resolve(lastRequestFailed: Bool, hasData: Bool, isLoading: Bool, hero: [BusHeroEntry]) -> BusRealtimeTopState {
+        if lastRequestFailed, !hasData { return .failed }
+        if isLoading { return .loading }
+        return hero.isEmpty ? .noService : .hero(hero)
+    }
+
+    /// Whether the last successful response covered every (route, stop) pair of the given cards.
+    static func hasData(for specs: [BusRealtimeSectionSpec], loaded: Set<BusRouteStop>) -> Bool {
+        specs.allSatisfy { spec in spec.routes.allSatisfy { loaded.contains(BusRouteStop(route: $0, stop: spec.stopID)) } }
+    }
+}
+
+struct BusRouteStop: Hashable {
+    let route: Int32
+    let stop: Int32
+}
+
 final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
+    var onRetry: (() -> Void)?
     var onSelectTab: ((BusRealtimeType) -> Void)?
     var onRefresh: (() -> Void)?
     var onSettingsTap: (() -> Void)?
@@ -14,10 +44,8 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     var onTimetableTap: ((BusRealtimeSectionSpec) -> Void)?
     var onLogTap: ((BusRealtimeSectionSpec) -> Void)?
 
-    let segmentView = SubwaySegmentView(buttonIdentifierPrefix: "viewpager.tab")
+    let segmentView = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: SettingsStyle.Android.busGreenTone)
     let noticeBar = BusNoticeBarView()
-    /// The two soonest buses of the tab (Android BusHero).
-    let heroView = TransitHeroView(identifier: "bus.hero")
     let settingsButton = HYUHeaderButton(
         style: .capsule,
         symbolName: "slider.horizontal.3",
@@ -27,8 +55,11 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     let scrollView = UIScrollView()
     private let contentStack = UIStackView()
     private let cardsStack = UIStackView()
-    private let footnoteContainer = UIView()
-    private let footnoteLabel = UILabel()
+    private let heroSlot = UIStackView()
+    private let heroView = BusHeroView()
+    private let serviceEndedCard = BusServiceEndedCardView()
+    private let heroSkeleton = UIView()
+    let errorBlock = BusErrorBlockView(title: String(localized: "bus.c.realtime_error_title"))
     private let refreshControl = UIRefreshControl()
 
     var firstCard: BusSectionCardView? { cardsStack.arrangedSubviews.first as? BusSectionCardView }
@@ -52,10 +83,8 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     }
 
     func render(
-        tab: BusRealtimeType,
-        specs: [BusRealtimeSectionSpec],
-        contents: [BusSectionContent],
-        hero: TransitHeroView.State = .hidden
+        tab: BusRealtimeType, specs: [BusRealtimeSectionSpec], contents: [BusSectionContent],
+        top: BusRealtimeTopState = .loading
     ) {
         let selected: Int
         switch tab {
@@ -63,8 +92,10 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         case .seoul: selected = 1
         case .suwon: selected = 2
         }
+        // The tone follows the tab (BusScreen.kt): City is green, Gangnam and Suwon are red.
+        segmentView.tone = tab == .city ? SettingsStyle.Android.busGreenTone : SettingsStyle.Android.busRedTone
         segmentView.configure(items: segmentItems, selected: selected)
-        heroView.configure(hero)
+        renderTop(top)
         cardsStack.arrangedSubviews.forEach { view in
             cardsStack.removeArrangedSubview(view)
             view.removeFromSuperview()
@@ -79,14 +110,33 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         }
     }
 
+    private func renderTop(_ top: BusRealtimeTopState) {
+        let failed = top == .failed
+        errorBlock.isHidden = !failed
+        cardsStack.isHidden = failed
+        heroSlot.isHidden = failed
+        if failed { noticeBar.isHidden = true }
+        heroView.isHidden = true
+        serviceEndedCard.isHidden = true
+        heroSkeleton.isHidden = true
+        switch top {
+        case .loading: heroSkeleton.isHidden = false
+        case let .hero(entries):
+            heroView.configure(entries)
+            heroView.isHidden = false
+        case .noService: serviceEndedCard.isHidden = false
+        case .failed: break
+        }
+        // Android: 12 below the hero, 16 between cards; the skeleton sits 16 down.
+        contentStack.setCustomSpacing(top == .loading ? 16 : 12, after: noticeBar)
+    }
+
     func endRefreshing() {
         refreshControl.endRefreshing()
     }
 
-    private var segmentItems: [SubwaySegmentView.Item] {
-        ["bus.tab.city", "bus.tab.seoul", "bus.tab.suwon"].map {
-            .init(title: String(localized: $0), dotColors: [], count: nil)
-        }
+    private var segmentItems: [HYUCapsuleSegmentView.Item] {
+        ["bus.tab.city", "bus.tab.seoul", "bus.tab.suwon"].map { .init(title: String(localized: $0)) }
     }
 
     private func setupSettingsButton() {
@@ -114,32 +164,30 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         contentStack.snp.makeConstraints {
             $0.top.equalTo(scrollView.contentLayoutGuide).offset(8)
             $0.bottom.equalTo(scrollView.contentLayoutGuide).offset(-HYUMetrics.Layout.screenBottom)
-            $0.leading.trailing.equalTo(scrollView.frameLayoutGuide).inset(16)
+            // Android gutter: 20 on both sides.
+            $0.leading.trailing.equalTo(scrollView.frameLayoutGuide).inset(20)
         }
     }
 
     private func setupContent() {
+        segmentView.accessibilityLabel = String(localized: "bus.c.segment_group")
         contentStack.addArrangedSubview(segmentView)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: segmentView)
+        contentStack.setCustomSpacing(12, after: segmentView)
         contentStack.addArrangedSubview(noticeBar)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: noticeBar)
-        contentStack.addArrangedSubview(heroView)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: heroView)
+        contentStack.setCustomSpacing(12, after: noticeBar)
+        heroSlot.axis = .vertical
+        [heroView, serviceEndedCard, heroSkeleton].forEach(heroSlot.addArrangedSubview)
+        heroSkeleton.backgroundColor = SettingsStyle.Color.segmentBackground
+        heroSkeleton.layer.cornerRadius = 20
+        heroSkeleton.snp.makeConstraints { $0.height.equalTo(136) }
+        contentStack.addArrangedSubview(heroSlot)
+        contentStack.setCustomSpacing(12, after: heroSlot)
         cardsStack.axis = .vertical
-        cardsStack.spacing = HYUMetrics.Layout.cardGap
+        cardsStack.spacing = 16
         contentStack.addArrangedSubview(cardsStack)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.contentToFootnote, after: cardsStack)
-        footnoteLabel.attributedText = SettingsStyle.attributedText(
-            String(localized: "bus.realtime.footnote"), font: SettingsStyle.font(12),
-            color: SettingsStyle.Color.commuterFaint, lineHeight: 16,
-            lineBreakMode: .byTruncatingTail
-        )
-        footnoteLabel.accessibilityIdentifier = "bus.realtime.footnote"
-        footnoteLabel.numberOfLines = 1
-        footnoteLabel.adjustsFontForContentSizeCategory = true
-        footnoteContainer.addSubview(footnoteLabel)
-        footnoteLabel.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)) }
-        contentStack.addArrangedSubview(footnoteContainer)
+        errorBlock.isHidden = true
+        errorBlock.onRetry = { [weak self] in self?.onRetry?() }
+        contentStack.addArrangedSubview(errorBlock)
         segmentView.configure(items: segmentItems, selected: 0)
     }
 

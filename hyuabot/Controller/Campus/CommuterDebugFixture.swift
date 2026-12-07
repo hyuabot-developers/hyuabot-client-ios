@@ -15,22 +15,29 @@ enum CommuterDebugFixture {
         case noLocation
         case vacation
         case weekend
+        /// A Saturday afternoon at campus: no service, D 하교 picked, the campus stop near me.
+        case off
+        /// 17:50 on a weekday at campus: route D left at 17:40 ("이미 출발").
+        case departed
         case error
-        case refresh
-        case locationOff
-        case manualRoute
     }
 
     struct Scenario {
         let routes: [CommuterRoute]
-        let context: CommuterServiceContext?
-        var load: CommuterLoad = .idle
+        let context: CommuterServiceContext
+        let isLoading: Bool
         var failed = false
-        var locationGranted = true
         var selection = CommuterSelection.auto
     }
 
-    static var activeMode: Mode? {
+    /// ERICA 본관 앞, the boarding stop of the from-campus routes.
+    private static let campus = ShuttleGeoCoordinate(latitude: 37.2984, longitude: 126.8336)
+
+    /// Set by the `hyuabot://debug/commuter?fixture=` link; wins over the launch argument.
+    @MainActor static var overrideMode: Mode?
+
+    @MainActor static var activeMode: Mode? {
+        if let overrideMode { return overrideMode }
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "-commuterFixture"),
               arguments.indices.contains(arguments.index(after: index)) else { return nil }
@@ -39,51 +46,44 @@ enum CommuterDebugFixture {
 
     static let routes: [CommuterRoute] = CommuterDesignRoutes.all
 
-    private static let endDay = CommuterBusLogic.day(year: 2026, month: 12, day: 21)
-    private static let jamsil = ShuttleGeoCoordinate(latitude: 37.5162, longitude: 127.0998)
-
-    /// A Monday in the semester at `nowMinutes`, optionally near `location`.
-    private static func monday(_ nowMinutes: Int, _ location: ShuttleGeoCoordinate?) -> CommuterServiceContext {
-        context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 9), nowMinutes: nowMinutes,
-                periodEndDay: endDay, userLocation: location)
-    }
-
     static func scenario(_ mode: Mode) -> Scenario {
-        let standard = monday(398, jamsil)
+        let monday = CommuterBusLogic.day(year: 2026, month: 11, day: 9)
+        let saturday = CommuterBusLogic.day(year: 2026, month: 11, day: 7)
+        let jamsil = ShuttleGeoCoordinate(latitude: 37.5162, longitude: 127.0998)
+        func onDay(_ day: Date, _ nowMinutes: Int, _ location: ShuttleGeoCoordinate?) -> Scenario {
+            Scenario(routes: routes,
+                     context: context(day: day, nowMinutes: nowMinutes, userLocation: location),
+                     isLoading: false)
+        }
+        let standard = context(day: monday, nowMinutes: 398, userLocation: jamsil)
+
         switch mode {
         case .standard:
-            return Scenario(routes: routes, context: standard)
+            return Scenario(routes: routes, context: standard, isLoading: false)
         case .five:
-            return Scenario(routes: routes, context: monday(439, ShuttleGeoCoordinate(latitude: 37.3270, longitude: 127.1092)))
+            return onDay(monday, 439, ShuttleGeoCoordinate(latitude: 37.3270, longitude: 127.1092))
         case .from:
-            return Scenario(routes: routes, context: monday(1045, ShuttleGeoCoordinate(latitude: 37.2993, longitude: 126.8342)))
+            return onDay(monday, 1045, ShuttleGeoCoordinate(latitude: 37.2993, longitude: 126.8342))
         case .loading:
-            return Scenario(routes: routes, context: standard, load: .first)
+            return Scenario(routes: routes, context: standard, isLoading: true)
         case .noLocation:
-            return Scenario(routes: routes, context: monday(420, nil))
-        case .error:
-            return Scenario(routes: [], context: nil, failed: true)
-        case .refresh:
-            return Scenario(routes: routes, context: standard, load: .refresh)
-        case .locationOff:
-            return Scenario(routes: routes, context: monday(398, nil), locationGranted: false)
-        case .manualRoute:
-            return Scenario(routes: routes, context: standard, selection: CommuterSelection(routeName: "5", expanded: false))
+            return onDay(monday, 420, nil)
         case .vacation:
             return Scenario(
                 routes: routes,
                 context: context(day: CommuterBusLogic.day(year: 2026, month: 12, day: 28), nowMinutes: 420,
                                  periodType: "vacation_session",
-                                 periodEndDay: CommuterBusLogic.day(year: 2027, month: 1, day: 15),
-                                 nextRunDay: CommuterBusLogic.day(year: 2027, month: 3, day: 2),
-                                 userLocation: jamsil)
+                                 userLocation: ShuttleGeoCoordinate(latitude: 37.5162, longitude: 127.0998)),
+                isLoading: false
             )
+        case .off:
+            return onDay(saturday, 1020, campus)
+        case .departed:
+            return onDay(monday, 1070, campus)
+        case .error:
+            return Scenario(routes: [], context: standard, isLoading: false, failed: true)
         case .weekend:
-            return Scenario(
-                routes: routes,
-                context: context(day: CommuterBusLogic.day(year: 2026, month: 11, day: 7), nowMinutes: 620,
-                                 periodEndDay: endDay, userLocation: jamsil)
-            )
+            return onDay(saturday, 620, jamsil)
         }
     }
 
@@ -91,17 +91,13 @@ enum CommuterDebugFixture {
         day: Date,
         nowMinutes: Int,
         periodType: String = "semester",
-        periodEndDay: Date,
-        nextRunDay: Date? = nil,
         userLocation: ShuttleGeoCoordinate?
     ) -> CommuterServiceContext {
         CommuterServiceContext(
             date: day,
             nowMinutes: nowMinutes,
             periodType: periodType,
-            periodEndDay: periodEndDay,
             holidayType: nil,
-            nextRunDay: nextRunDay,
             userLocation: userLocation
         )
     }

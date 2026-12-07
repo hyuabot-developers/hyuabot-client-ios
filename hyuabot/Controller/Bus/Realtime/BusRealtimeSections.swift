@@ -36,21 +36,27 @@ enum BusRealtimeSections {
         }
     }
 
-    /// "%@ 방면" on the card header (Android busDirectionName): the destination's short name,
-    /// or the stop's default direction when the card has no destination.
-    nonisolated static func directionName(for spec: BusRealtimeSectionSpec) -> String? {
-        if let destination = spec.destinationStopID {
-            return destinationName(for: destination)
-        }
-        return switch spec.stopID {
+    /// Android `busShortName`: the hero cell label for a stop.
+    nonisolated static func shortName(for stopID: Int32) -> String {
+        stopID == 216_000_379 ? String(localized: "home.bus.stop.convention.short") : destinationName(for: stopID)
+    }
+
+    /// Android `BusStopNames.defaultDirectionRes`: the direction of a card that has no destination stop.
+    nonisolated static func defaultDirection(for stopID: Int32) -> String {
+        switch stopID {
         case 216_000_074, 217_000_264: String(localized: "bus.stop.seongan_gil")
         case 216_000_077, 217_000_140: String(localized: "bus.stop.gyeonggi_technopark")
-        case 216_000_152: String(localized: "bus.realtime.direction.jungang")
-        case 216_000_691: String(localized: "bus.realtime.direction.hanyangdae_station")
-        case 216_000_028: String(localized: "bus.realtime.direction.jungang_terminal")
-        case 216_000_690: String(localized: "bus.realtime.direction.ansan")
-        default: nil
+        case 216_000_152: String(localized: "bus.c.direction_jungang")
+        case 216_000_691: String(localized: "bus.c.direction_hanyangdae_station")
+        case 216_000_028: String(localized: "bus.c.direction_jungang_terminal")
+        case 216_000_690: String(localized: "bus.c.direction_ansan")
+        default: ""
         }
+    }
+
+    /// The "%s 방면" subject of a card: the destination's short name, else the stop's default direction.
+    nonisolated static func directionName(for spec: BusRealtimeSectionSpec) -> String {
+        spec.destinationStopID.map { shortName(for: $0) } ?? defaultDirection(for: spec.stopID)
     }
 
     static func rowLimit(for tab: BusRealtimeType) -> Int {

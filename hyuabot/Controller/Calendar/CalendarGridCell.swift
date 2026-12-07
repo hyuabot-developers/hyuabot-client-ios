@@ -18,7 +18,13 @@ struct CalendarDayConfiguration: Equatable {
 
 final class CalendarGridCell: UICollectionViewCell {
     static let reuseIdentifier = "CalendarGridCell"
-    static let rowHeight: CGFloat = 71
+    /// Android CalendarScreen: bars start 38 below the week top and stack 17 apart (at most 3 rows).
+    static let barTop: CGFloat = 38
+    static let barStep: CGFloat = 17
+
+    static func weekHeight(rows: Int) -> CGFloat {
+        barTop + CGFloat(max(rows, 1)) * barStep + 3
+    }
 
     private let topBorder = UIView()
     private let selectionView = UIView()
@@ -36,9 +42,8 @@ final class CalendarGridCell: UICollectionViewCell {
         topBorder.backgroundColor = SettingsStyle.Color.separator
         [selectionView, topBorder, numberCircle, numberLabel].forEach(contentView.addSubview)
         selectionView.snp.makeConstraints { make in
-            make.top.equalToSuperview().offset(3)
+            make.top.bottom.equalToSuperview().inset(3)
             make.leading.trailing.equalToSuperview().inset(1)
-            make.height.equalTo(62)
         }
         topBorder.snp.makeConstraints { make in
             make.top.leading.trailing.equalToSuperview()
@@ -65,14 +70,9 @@ final class CalendarGridCell: UICollectionViewCell {
         numberCircle.backgroundColor = configuration.isToday ? SettingsStyle.Color.accent : .clear
         if configuration.isToday {
             numberLabel.textColor = SettingsStyle.Color.onAccent
-        } else if configuration.weekdayIndex == 0 {
-            numberLabel.textColor = SettingsStyle.Color.danger
-        } else if configuration.weekdayIndex == 6 {
-            numberLabel.textColor = SettingsStyle.Color.saturday
         } else {
             numberLabel.textColor = configuration.isCurrentMonth ? SettingsStyle.Color.text : SettingsStyle.Color.faint
         }
-        numberLabel.alpha = !configuration.isCurrentMonth && (configuration.weekdayIndex == 0 || configuration.weekdayIndex == 6) ? 0.5 : 1
         isAccessibilityElement = true
         accessibilityLabel = configuration.accessibilityText
         accessibilityTraits = configuration.isSelected ? [.button, .selected] : .button
@@ -82,7 +82,6 @@ final class CalendarGridCell: UICollectionViewCell {
         super.prepareForReuse()
         numberLabel.text = nil
         numberLabel.textColor = SettingsStyle.Color.text
-        numberLabel.alpha = 1
         numberLabel.font = SettingsStyle.monospacedDigitFont(14)
         numberCircle.backgroundColor = .clear
         selectionView.isHidden = true
