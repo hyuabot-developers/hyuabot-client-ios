@@ -2,81 +2,142 @@
 //  SettingsCampusCardView.swift
 //  hyuabot
 //
+//  Seoul and ERICA as two radio cards side by side (SettingScreen.kt CampusChoices). They stack at large
+//  text sizes.
+//
 
 import SnapKit
 import UIKit
 
 final class SettingsCampusCardView: UIView {
     var onSelectCampus: ((Int) -> Void)?
-    let segmentedControl = UISegmentedControl(items: [String(localized: "campus.seoul"), String(localized: "campus.erica")])
-    private let campusTitle = UILabel()
+    private let seoulCard = SettingsCampusChoiceCard(campusID: 1, name: String(localized: "campus.seoul"))
+    private let ericaCard = SettingsCampusChoiceCard(campusID: 2, name: String(localized: "campus.erica"))
+    private let stack = UIStackView()
+    private(set) var campusID = 1
 
     init() {
         super.init(frame: .zero)
-        backgroundColor = SettingsStyle.Color.card
-        layer.cornerRadius = 16
-        layer.cornerCurve = .continuous
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 14
+        // The group keeps the identifier tests look for; each card is its own radio element.
+        accessibilityIdentifier = "setting.campus_control"
+        accessibilityContainerType = .semanticGroup
+        accessibilityLabel = String(localized: "setting.c.campus_label")
+        stack.axis = .horizontal
+        stack.spacing = 12
+        stack.distribution = .fillEqually
+        stack.alignment = .fill
+        stack.addArrangedSubview(seoulCard)
+        stack.addArrangedSubview(ericaCard)
         addSubview(stack)
-        stack.snp.makeConstraints { $0.edges.equalToSuperview().inset(16) }
-        let header = UIStackView()
-        header.axis = .horizontal
-        header.alignment = .center
-        header.spacing = 12
-        let icon = SettingsIconTileView(
-            symbolName: "graduationcap.fill",
-            color: SettingsStyle.Tile.blue,
-            size: 36,
-            radius: 10,
-            glyphPointSize: 18
-        )
-        header.addArrangedSubview(icon)
-        let labels = UIStackView()
-        labels.axis = .vertical
-        labels.spacing = 4
-        let caption = UILabel()
-        caption.font = SettingsStyle.font(13)
-        caption.textColor = SettingsStyle.Color.secondaryText
-        caption.text = String(localized: "setting.campus")
-        campusTitle.font = SettingsStyle.font(18, bold: true)
-        campusTitle.textColor = SettingsStyle.Color.text
-        labels.addArrangedSubview(caption)
-        labels.addArrangedSubview(campusTitle)
-        header.addArrangedSubview(labels)
-        stack.addArrangedSubview(header)
-        segmentedControl.accessibilityIdentifier = "setting.campus_control"
-        segmentedControl.backgroundColor = SettingsStyle.Color.segmentBackground
-        segmentedControl.selectedSegmentTintColor = SettingsStyle.Color.accent
-        segmentedControl.setTitleTextAttributes([.font: SettingsStyle.font(15), .foregroundColor: SettingsStyle.Color.text], for: .normal)
-        segmentedControl.setTitleTextAttributes(
-            [.font: SettingsStyle.font(15, bold: true), .foregroundColor: SettingsStyle.Color.onAccent],
-            for: .selected
-        )
-        stack.addArrangedSubview(segmentedControl)
-        segmentedControl.snp.makeConstraints { $0.height.equalTo(48) }
-        let note = UILabel()
-        note.font = SettingsStyle.font(13)
-        note.textColor = SettingsStyle.Color.secondaryText
-        note.numberOfLines = 0
-        note.text = String(localized: "setting.campus.caption")
-        stack.addArrangedSubview(note)
-        segmentedControl.addTarget(self, action: #selector(selectionChanged), for: .valueChanged)
+        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
+        for card in [seoulCard, ericaCard] {
+            card.addAction(UIAction { [weak self, weak card] _ in
+                guard let self, let card else { return }
+                let previous = self.campusID
+                self.setCampusID(card.campusID)
+                if card.campusID != previous { self.onSelectCampus?(card.campusID) }
+            }, for: .touchUpInside)
+        }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.updateAxis()
+        }
+        updateAxis()
         setCampusID(1)
     }
 
     func setCampusID(_ campusID: Int) {
-        let name = String(localized: campusID == 1 ? "campus.seoul" : "campus.erica")
-        segmentedControl.selectedSegmentIndex = campusID == 1 ? 0 : 1
-        campusTitle.text = String(format: String(localized: "setting.campus.current.%@"), name)
+        self.campusID = campusID
+        seoulCard.isSelected = campusID == 1
+        ericaCard.isSelected = campusID != 1
     }
 
-    @objc
-    private func selectionChanged() {
-        let id = segmentedControl.selectedSegmentIndex == 0 ? 1 : 2
-        setCampusID(id)
-        onSelectCampus?(id)
+    /// Android stacks the cards at font scale 1.3 and above.
+    private func updateAxis() {
+        stack.axis = traitCollection.preferredContentSizeCategory >= .extraExtraExtraLarge ? .vertical : .horizontal
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// One campus card: radius 16, minimum 104, padding 16. Selected = brandTint + 2pt primary border.
+private final class SettingsCampusChoiceCard: UIControl {
+    let campusID: Int
+    private let name: String
+    private let radio = SettingsRadioMarkView()
+
+    init(campusID: Int, name: String) {
+        self.campusID = campusID
+        self.name = name
+        super.init(frame: .zero)
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        accessibilityIdentifier = campusID == 1 ? "setting.campus_option.seoul" : "setting.campus_option.erica"
+        isAccessibilityElement = true
+        let icon = UIImageView(image: UIImage(
+            systemName: "graduationcap",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+        ))
+        icon.tintColor = SettingsStyle.Color.accent
+        icon.contentMode = .center
+        icon.isUserInteractionEnabled = false
+        let topRow = UIView()
+        topRow.isUserInteractionEnabled = false
+        topRow.addSubview(icon)
+        topRow.addSubview(radio)
+        icon.snp.makeConstraints { make in
+            make.leading.top.bottom.equalToSuperview()
+            make.size.equalTo(24)
+        }
+        radio.snp.makeConstraints { make in
+            make.trailing.centerY.equalToSuperview()
+        }
+        let label = UILabel()
+        label.text = name
+        label.font = SettingsStyle.font(17, bold: true)
+        label.textColor = SettingsStyle.Color.text
+        label.numberOfLines = 0
+        label.adjustsFontForContentSizeCategory = true
+        label.isUserInteractionEnabled = false
+        addSubview(topRow)
+        addSubview(label)
+        topRow.snp.makeConstraints { make in
+            make.top.leading.trailing.equalToSuperview().inset(16)
+        }
+        label.snp.makeConstraints { make in
+            make.top.greaterThanOrEqualTo(topRow.snp.bottom).offset(12)
+            make.leading.trailing.bottom.equalToSuperview().inset(16)
+        }
+        snp.makeConstraints { $0.height.greaterThanOrEqualTo(104) }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.updateAppearance() }
+        updateAppearance()
+    }
+
+    override var isSelected: Bool {
+        didSet { updateAppearance() }
+    }
+
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.7 : 1 }
+    }
+
+    /// Always just a button: the label already says "in use", so a .selected trait (which UIKit may add for a
+    /// selected control) would make VoiceOver announce the state twice.
+    override var accessibilityTraits: UIAccessibilityTraits {
+        get { .button }
+        set { _ = newValue }
+    }
+
+    private func updateAppearance() {
+        radio.isSelected = isSelected
+        backgroundColor = isSelected ? SettingsStyle.Android.brandTint : SettingsStyle.Color.card
+        layer.borderWidth = isSelected ? 2 : 0
+        layer.borderColor = SettingsStyle.Color.accent.resolvedColor(with: traitCollection).cgColor
+        accessibilityLabel = isSelected
+            ? String(format: String(localized: "setting.c.campus_selected"), name)
+            : name
     }
 
     @available(*, unavailable)
