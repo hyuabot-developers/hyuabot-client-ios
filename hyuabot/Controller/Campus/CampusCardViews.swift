@@ -2,328 +2,283 @@
 //  CampusCardViews.swift
 //  hyuabot
 //
+//  Android CampusScreen.kt sections: SectionHeading, EventsSection, ToolsSection and SupportSection.
+//
 
+import SnapKit
 import UIKit
 
-private struct CampusIconTileSpec {
-    let size: CGFloat
-    let radius: CGFloat
-    let pointSize: CGFloat
-}
-
-private func campusIconTile(
-    symbol: String,
-    spec: CampusIconTileSpec,
-    background: UIColor,
-    tint: UIColor
-) -> UIView {
-    let tile = UIView()
-    tile.translatesAutoresizingMaskIntoConstraints = false
-    tile.backgroundColor = background
-    tile.layer.cornerRadius = spec.radius
-    tile.layer.cornerCurve = .continuous
-
-    let imageView = UIImageView(
-        image: UIImage(
-            systemName: symbol,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: spec.pointSize, weight: .semibold)
-        )
-    )
-    imageView.translatesAutoresizingMaskIntoConstraints = false
-    imageView.tintColor = tint
-    imageView.contentMode = .center
-    tile.addSubview(imageView)
-    NSLayoutConstraint.activate([
-        tile.widthAnchor.constraint(equalToConstant: spec.size),
-        tile.heightAnchor.constraint(equalToConstant: spec.size),
-        imageView.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-        imageView.centerYAnchor.constraint(equalTo: tile.centerYAnchor)
-    ])
-    return tile
-}
-
-private func campusLabel(_ text: String, size: CGFloat, bold: Bool, color: UIColor, lineHeight: CGFloat) -> UILabel {
-    let label = UILabel()
-    label.translatesAutoresizingMaskIntoConstraints = false
-    label.numberOfLines = 0
-    label.adjustsFontForContentSizeCategory = true
-    label.attributedText = SettingsStyle.attributedText(
-        text,
-        font: SettingsStyle.font(size, bold: bold),
-        color: color,
-        lineHeight: lineHeight
-    )
-    return label
-}
-
-private func campusChevron(symbol: String, pointSize: CGFloat, dimension: CGFloat) -> UIImageView {
-    let view = UIImageView(
-        image: UIImage(
-            systemName: symbol,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
-        )
-    )
-    view.translatesAutoresizingMaskIntoConstraints = false
-    view.tintColor = SettingsStyle.Color.chevron
-    view.contentMode = .center
-    NSLayoutConstraint.activate([
-        view.widthAnchor.constraint(equalToConstant: dimension),
-        view.heightAnchor.constraint(equalToConstant: dimension)
-    ])
-    return view
-}
-
-@MainActor
-private func constrainCampusTitleRow(_ titleRow: UIView, titleLabel: UILabel, badgeView: UIView) {
-    NSLayoutConstraint.activate([
-        titleLabel.leadingAnchor.constraint(equalTo: titleRow.leadingAnchor),
-        titleLabel.topAnchor.constraint(equalTo: titleRow.topAnchor),
-        titleLabel.bottomAnchor.constraint(equalTo: titleRow.bottomAnchor),
-        badgeView.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 6),
-        badgeView.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-        badgeView.trailingAnchor.constraint(lessThanOrEqualTo: titleRow.trailingAnchor)
-    ])
-}
-
-@MainActor
-private func prepareControl(_ control: UIControl, radius: CGFloat) {
-    control.translatesAutoresizingMaskIntoConstraints = false
-    control.layer.cornerRadius = radius
-    control.layer.cornerCurve = .continuous
-    control.isAccessibilityElement = true
-    control.accessibilityTraits = .button
-}
-
-final class CampusFeatureCardControl: UIControl {
-    override var isHighlighted: Bool {
-        didSet {
-            UIView.animate(withDuration: 0.12) {
-                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
-                self.alpha = self.isHighlighted ? 0.85 : 1
-            }
-        }
-    }
-
-    init(title: String, subtitle: String, badge: String, symbol: String) {
+/// SectionHeading: a 16pt gap that VoiceOver reads as a heading; nothing is drawn.
+final class CampusSectionHeadingView: UIView {
+    init(title: String) {
         super.init(frame: .zero)
-        prepareControl(self, radius: 16)
-        backgroundColor = SettingsStyle.Color.card
+        isAccessibilityElement = true
         accessibilityLabel = title
-        accessibilityValue = "\(badge), \(subtitle)"
-
-        let icon = campusIconTile(
-            symbol: symbol,
-            spec: CampusIconTileSpec(size: 36, radius: 10, pointSize: 18),
-            background: SettingsStyle.Color.accent,
-            tint: SettingsStyle.Color.onAccent
-        )
-        let titleLabel = campusLabel(title, size: 15, bold: true, color: SettingsStyle.Color.text, lineHeight: 20)
-        titleLabel.numberOfLines = 1
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let badgeLabel = campusLabel(badge, size: 11, bold: true, color: SettingsStyle.Color.link, lineHeight: 18)
-        let badgeView = UIView()
-        badgeView.translatesAutoresizingMaskIntoConstraints = false
-        badgeView.backgroundColor = SettingsStyle.Color.accentFill
-        badgeView.layer.cornerRadius = 9
-        badgeView.layer.cornerCurve = .continuous
-        badgeView.addSubview(badgeLabel)
-        NSLayoutConstraint.activate([
-            badgeLabel.leadingAnchor.constraint(equalTo: badgeView.leadingAnchor, constant: 6),
-            badgeLabel.trailingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: -6),
-            badgeLabel.topAnchor.constraint(equalTo: badgeView.topAnchor),
-            badgeLabel.bottomAnchor.constraint(equalTo: badgeView.bottomAnchor),
-            badgeView.heightAnchor.constraint(equalToConstant: 18)
-        ])
-        badgeView.setContentHuggingPriority(.required, for: .horizontal)
-        badgeView.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let titleRow = UIView()
-        titleRow.translatesAutoresizingMaskIntoConstraints = false
-        titleRow.addSubview(titleLabel)
-        titleRow.addSubview(badgeView)
-        constrainCampusTitleRow(titleRow, titleLabel: titleLabel, badgeView: badgeView)
-
-        let subtitleLabel = campusLabel(subtitle, size: 13, bold: false, color: SettingsStyle.Color.secondaryText, lineHeight: 18)
-        let textStack = UIStackView(arrangedSubviews: [titleRow, subtitleLabel])
-        textStack.translatesAutoresizingMaskIntoConstraints = false
-        textStack.axis = .vertical
-        textStack.alignment = .fill
-        textStack.spacing = 2
-        textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        let chevron = campusChevron(symbol: "chevron.right", pointSize: 14, dimension: 18)
-        let row = UIStackView(arrangedSubviews: [icon, textStack, chevron])
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 12
-        addSubview(row)
-        NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 64)
-        ])
-        disableInteraction(in: row)
+        accessibilityTraits = .header
+        snp.makeConstraints { $0.height.equalTo(16) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-final class CampusToolCardControl: UIControl {
+/// ToolTile: a card with a 24pt primary icon over a centered 14 bold label (up to two lines), at least 80 tall.
+final class CampusToolTileControl: UIControl {
     override var isHighlighted: Bool {
-        didSet {
-            UIView.animate(withDuration: 0.12) {
-                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
-                self.alpha = self.isHighlighted ? 0.85 : 1
-            }
-        }
+        didSet { backgroundColor = isHighlighted ? SettingsStyle.Color.separator : SettingsStyle.Color.card }
     }
 
-    init(title: String, subtitle: String, symbol: String) {
+    init(title: String, symbol: String) {
         super.init(frame: .zero)
-        prepareControl(self, radius: 16)
         backgroundColor = SettingsStyle.Color.card
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         accessibilityLabel = title
-        accessibilityValue = subtitle
 
-        let icon = campusIconTile(
-            symbol: symbol,
-            spec: CampusIconTileSpec(size: 32, radius: 10, pointSize: 16),
-            background: SettingsStyle.Color.accentFill,
-            tint: SettingsStyle.Color.link
-        )
-        let titleLabel = campusLabel(title, size: 15, bold: true, color: SettingsStyle.Color.text, lineHeight: 20)
-        let header = UIStackView(arrangedSubviews: [icon, titleLabel])
-        header.translatesAutoresizingMaskIntoConstraints = false
-        header.axis = .horizontal
-        header.alignment = .center
-        header.spacing = 10
-        let subtitleLabel = campusLabel(subtitle, size: 13, bold: false, color: SettingsStyle.Color.secondaryText, lineHeight: 18)
-        let content = UIStackView(arrangedSubviews: [header, subtitleLabel])
-        content.translatesAutoresizingMaskIntoConstraints = false
-        content.axis = .vertical
-        content.alignment = .fill
-        content.spacing = 8
-        addSubview(content)
-        let bottomLessThan = content.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -14)
-        let bottomEqual = content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14)
-        bottomEqual.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            bottomLessThan,
-            bottomEqual
-        ])
-        disableInteraction(in: content)
+        let icon = UIImageView(image: UIImage(
+            systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular)
+        ))
+        icon.tintColor = SettingsStyle.Color.link
+        icon.contentMode = .center
+        icon.snp.makeConstraints { $0.size.equalTo(24) }
+        let label = campusLabel(title, font: SettingsStyle.font(14, bold: true), color: SettingsStyle.Color.text,
+                                lineHeight: 18, lines: 2, alignment: .center)
+        let column = UIStackView(arrangedSubviews: [icon, label])
+        column.axis = .vertical
+        column.alignment = .center
+        column.spacing = 8
+        column.isUserInteractionEnabled = false
+        addSubview(column)
+        column.snp.makeConstraints {
+            $0.centerY.equalToSuperview()
+            $0.top.greaterThanOrEqualToSuperview().offset(8)
+            $0.leading.trailing.equalToSuperview().inset(4)
+        }
+        snp.makeConstraints { $0.height.greaterThanOrEqualTo(80) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
+/// A row of the support card: a 32pt brandTint tile with an 18pt primary icon and a 16/20 label.
+/// Only donate has a trailing ↗; no row has a chevron.
 final class CampusSupportRowControl: UIControl {
+    let divider = UIView()
+
     override var isHighlighted: Bool {
-        didSet {
-            UIView.animate(withDuration: 0.12) {
-                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
-                self.alpha = self.isHighlighted ? 0.85 : 1
-            }
-        }
+        didSet { backgroundColor = isHighlighted ? SettingsStyle.Color.separator : .clear }
     }
 
-    init(title: String, symbol: String, iconBackground: UIColor, trailingSymbol: String = "chevron.right") {
+    init(title: String, symbol: String, external: Bool = false) {
         super.init(frame: .zero)
-        prepareControl(self, radius: 0)
-        backgroundColor = .clear
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         accessibilityLabel = title
 
-        let icon = campusIconTile(
-            symbol: symbol,
-            spec: CampusIconTileSpec(size: 28, radius: 8, pointSize: 14),
-            background: iconBackground,
-            tint: .white
-        )
-        let titleLabel = campusLabel(title, size: 15, bold: false, color: SettingsStyle.Color.text, lineHeight: 20)
-        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let trailing = campusChevron(symbol: trailingSymbol, pointSize: 13, dimension: 16)
-        let row = UIStackView(arrangedSubviews: [icon, titleLabel, trailing])
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.axis = .horizontal
-        row.alignment = .center
-        row.spacing = 12
-        addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            row.topAnchor.constraint(equalTo: topAnchor),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
-        ])
-        disableInteraction(in: row)
+        let tile = UIView()
+        tile.backgroundColor = SettingsStyle.Android.brandTint
+        tile.layer.cornerRadius = 9
+        tile.layer.cornerCurve = .continuous
+        let icon = UIImageView(image: UIImage(
+            systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        ))
+        icon.tintColor = SettingsStyle.Color.link
+        icon.contentMode = .center
+        tile.addSubview(icon)
+        icon.snp.makeConstraints { $0.center.equalToSuperview(); $0.size.equalTo(18) }
+        let label = campusLabel(title, font: SettingsStyle.font(16), color: SettingsStyle.Color.text, lineHeight: 20, lines: 2)
+        let content = UIView()
+        content.isUserInteractionEnabled = false
+        [tile, label, divider].forEach(content.addSubview)
+        addSubview(content)
+        content.snp.makeConstraints { $0.edges.equalToSuperview() }
+        divider.backgroundColor = SettingsStyle.Android.outlineVariant
+        divider.snp.makeConstraints {
+            $0.top.trailing.equalToSuperview()
+            $0.leading.equalTo(label)
+            $0.height.equalTo(1)
+        }
+        tile.snp.makeConstraints {
+            $0.leading.equalToSuperview().offset(16)
+            $0.centerY.equalToSuperview()
+            $0.size.equalTo(32)
+        }
+        var labelEnd = content.snp.trailing
+        var trailingInset: CGFloat = 16
+        if external {
+            let arrow = UIImageView(image: UIImage(
+                systemName: "arrow.up.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
+            ))
+            arrow.tintColor = SettingsStyle.Android.iconTertiary
+            arrow.contentMode = .center
+            content.addSubview(arrow)
+            arrow.snp.makeConstraints {
+                $0.trailing.equalToSuperview().inset(16)
+                $0.centerY.equalToSuperview()
+                $0.size.equalTo(14)
+            }
+            labelEnd = arrow.snp.leading
+            trailingInset = 8
+        }
+        label.snp.makeConstraints {
+            $0.leading.equalTo(tile.snp.trailing).offset(12)
+            $0.trailing.lessThanOrEqualTo(labelEnd).offset(-trailingInset)
+            $0.top.greaterThanOrEqualToSuperview().offset(12)
+            $0.centerY.equalToSuperview()
+        }
+        snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
+/// The support card: rows stacked with a divider before every row except the first, starting where the text starts.
 final class CampusSupportGroupView: UIView {
-    init(rows: [UIView]) {
+    init(rows: [CampusSupportRowControl]) {
         super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
         backgroundColor = SettingsStyle.Color.card
         layer.cornerRadius = 16
         layer.cornerCurve = .continuous
         clipsToBounds = true
-
-        let stack = UIStackView()
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        let stack = UIStackView(arrangedSubviews: rows)
         stack.axis = .vertical
-        stack.alignment = .fill
-        stack.spacing = 0
-        for (index, row) in rows.enumerated() {
-            stack.addArrangedSubview(row)
-            guard index < rows.count - 1 else { continue }
-            let separator = UIView()
-            separator.translatesAutoresizingMaskIntoConstraints = false
-            separator.isAccessibilityElement = false
-            let line = UIView()
-            line.translatesAutoresizingMaskIntoConstraints = false
-            line.backgroundColor = SettingsStyle.Color.separator
-            separator.addSubview(line)
-            NSLayoutConstraint.activate([
-                separator.heightAnchor.constraint(equalToConstant: 1),
-                line.leadingAnchor.constraint(equalTo: separator.leadingAnchor, constant: 54),
-                line.trailingAnchor.constraint(equalTo: separator.trailingAnchor),
-                line.topAnchor.constraint(equalTo: separator.topAnchor),
-                line.bottomAnchor.constraint(equalTo: separator.bottomAnchor)
-            ])
-            stack.addArrangedSubview(separator)
-        }
         addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor)
-        ])
+        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
+        rows.first?.divider.isHidden = true
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-@MainActor
-private func disableInteraction(in view: UIView) {
-    view.isUserInteractionEnabled = false
-    for child in view.subviews {
-        disableInteraction(in: child)
+/// EventRow: day number and weekday, then the title, meta and a brandTint badge pill.
+final class CampusEventRowControl: UIControl {
+    override var isHighlighted: Bool {
+        didSet { backgroundColor = isHighlighted ? SettingsStyle.Color.separator : .clear }
     }
+
+    init(event: CampusEvent, showsDivider: Bool, locale: Locale = .current) {
+        super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = CampusText.rowDescription(event)
+
+        let dateColumn = Self.makeDateColumn(event, locale: locale)
+        let texts = Self.makeTexts(event)
+        let pill = Self.makePill(event)
+
+        let bodyRow = UIStackView(arrangedSubviews: [texts, pill])
+        bodyRow.axis = .horizontal
+        bodyRow.alignment = .center
+        bodyRow.spacing = 12
+
+        let divider = UIView()
+        divider.backgroundColor = SettingsStyle.Android.outlineVariant
+        divider.isHidden = !showsDivider
+
+        let content = UIView()
+        content.isUserInteractionEnabled = false
+        [dateColumn, divider, bodyRow].forEach(content.addSubview)
+        addSubview(content)
+        content.snp.makeConstraints { $0.edges.equalToSuperview() }
+        dateColumn.snp.makeConstraints {
+            $0.leading.equalToSuperview().offset(16)
+            $0.width.equalTo(26)
+            $0.centerY.equalToSuperview()
+        }
+        divider.snp.makeConstraints {
+            $0.top.trailing.equalToSuperview()
+            $0.leading.equalTo(dateColumn.snp.trailing).offset(12)
+            $0.height.equalTo(1)
+        }
+        bodyRow.snp.makeConstraints {
+            $0.leading.equalTo(divider)
+            $0.trailing.equalToSuperview().inset(16)
+            $0.top.equalToSuperview().offset(10)
+            $0.bottom.equalToSuperview().inset(10)
+        }
+        snp.makeConstraints { $0.height.greaterThanOrEqualTo(56) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The day number over the short weekday.
+    private static func makeDateColumn(_ event: CampusEvent, locale: Locale) -> UIStackView {
+        let weekday: String = {
+            guard let date = event.startDate else { return "" }
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.timeZone = CommuterBusLogic.timeZone
+            formatter.setLocalizedDateFormatFromTemplate("EEE")
+            return formatter.string(from: date)
+        }()
+        let day = campusLabel(String(event.startDay), font: SettingsStyle.monospacedDigitFont(17, bold: true),
+                              color: SettingsStyle.Color.text, lineHeight: 22, lines: 1)
+        let weekdayLabel = campusLabel(weekday, font: SettingsStyle.font(12), color: SettingsStyle.Color.secondaryText,
+                                       lineHeight: 16, lines: 1)
+        let dateColumn = UIStackView(arrangedSubviews: [day, weekdayLabel])
+        dateColumn.axis = .vertical
+        dateColumn.alignment = .leading
+        return dateColumn
+    }
+
+    /// The title over the meta line; it gives way to the badge pill.
+    private static func makeTexts(_ event: CampusEvent) -> UIStackView {
+        let title = campusLabel(event.title, font: SettingsStyle.font(14, bold: true), color: SettingsStyle.Color.text,
+                                lineHeight: 20, lines: 2)
+        let meta = campusLabel(event.meta, font: SettingsStyle.monospacedDigitFont(13), color: SettingsStyle.Color.secondaryText,
+                               lineHeight: 18, lines: 2)
+        let texts = UIStackView(arrangedSubviews: [title, meta])
+        texts.axis = .vertical
+        texts.spacing = 2
+        texts.setContentHuggingPriority(.init(1), for: .horizontal)
+        texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return texts
+    }
+
+    /// The brandTint badge pill; it grows with the text.
+    private static func makePill(_ event: CampusEvent) -> UIView {
+        let pill = UIView()
+        pill.backgroundColor = SettingsStyle.Android.brandTint
+        pill.layer.cornerRadius = 11
+        let pillLabel = campusLabel(CampusText.badge(event.badge), font: SettingsStyle.monospacedDigitFont(12, bold: true),
+                                    color: SettingsStyle.Color.link, lineHeight: 22, lines: 1)
+        pillLabel.setContentHuggingPriority(.required, for: .horizontal)
+        pillLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        pill.addSubview(pillLabel)
+        pillLabel.snp.makeConstraints {
+            $0.top.bottom.equalToSuperview()
+            $0.leading.trailing.equalToSuperview().inset(8)
+        }
+        pill.snp.makeConstraints { $0.height.greaterThanOrEqualTo(22) }
+        pill.setContentHuggingPriority(.required, for: .horizontal)
+        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return pill
+    }
+}
+
+/// The upcoming-events card (commuter campus only). Every row opens the calendar.
+final class CampusEventsCardView: UIView {
+    let rows: [CampusEventRowControl]
+
+    init(events: [CampusEvent]) {
+        rows = events.enumerated().map { CampusEventRowControl(event: $1, showsDivider: $0 > 0) }
+        super.init(frame: .zero)
+        backgroundColor = SettingsStyle.Color.card
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        let stack = UIStackView(arrangedSubviews: rows)
+        stack.axis = .vertical
+        addSubview(stack)
+        stack.snp.makeConstraints { $0.edges.equalToSuperview() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }

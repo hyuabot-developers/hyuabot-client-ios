@@ -271,15 +271,11 @@ final class BuildingVC: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        didLoadOnce = true
         setLoading(false)
-    }
-
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         didLoadOnce = true
-        setSkeletonVisible(false)
     }
 
+    // The skeleton stays until didFinish: at didCommit the guide page is still blank white for several seconds.
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         handleFailure(error)
     }

@@ -150,23 +150,8 @@ enum SettingsLogic {
 }
 
 enum MapSearchLogic {
-    static let skeletonRowCount = 4
-
     static func isSearchResultVisible(keyword: String) -> Bool {
         !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    static func searchLaunchKeyword(_ keyword: String?, isSearching: Bool) -> String? {
-        guard isSearching, let keyword, isSearchResultVisible(keyword: keyword) else { return nil }
-        return keyword
-    }
-
-    static func rowCount(for items: [RoomItem], isLoading: Bool) -> Int {
-        isLoading ? skeletonRowCount : rowCount(for: items)
-    }
-
-    static func rowCount(for items: [some Any]) -> Int {
-        max(1, items.count)
     }
 
     static func roomNumberText(_ number: String) -> String {
@@ -182,15 +167,6 @@ enum MapSearchLogic {
             return formattedNumber
         }
         return "\(formattedNumber) \(trimmedName)"
-    }
-
-    static func guideURL(forBuildingNamed name: String, in buildings: [(name: String, url: String?)]) -> URL? {
-        for building in buildings where building.name == name {
-            guard let rawURL = building.url?.trimmingCharacters(in: .whitespacesAndNewlines), !rawURL.isEmpty,
-                  let url = URL(string: rawURL) else { continue }
-            return url
-        }
-        return nil
     }
 
     static func searchFieldText(building: String, roomTitle: String) -> String {
@@ -255,14 +231,15 @@ struct CalendarBarSegment: Equatable {
 struct CalendarWeekLayout: Equatable {
     let bars: [CalendarBarSegment]
     let totals: [Int]
-    let overflow: [Int: Int]
+    /// Bar rows drawn in this week (1...maxVisibleSlots), which sets the week's height like Android.
+    let rows: Int
 }
 struct CalendarCategoryItem: Equatable {
     let id: Int
     let name: String
 }
 enum CalendarLayoutLogic {
-    static let maxVisibleSlots = 2
+    static let maxVisibleSlots = 3
     static let upcomingLimit = 5
     private struct Placement {
         let span: CalendarSpan
@@ -279,15 +256,17 @@ enum CalendarLayoutLogic {
     }()
     static func weekLayout(weekDays: [String], monthKey: String, spans: [CalendarSpan]) -> CalendarWeekLayout {
         guard weekDays.count == 7 else {
-            return CalendarWeekLayout(bars: [], totals: Array(repeating: 0, count: 7), overflow: [:])
+            return CalendarWeekLayout(bars: [], totals: Array(repeating: 0, count: 7), rows: 1)
         }
         let ws = weekDays[0]
         let we = weekDays[6]
         let placements = makePlacements(weekDays: weekDays, spans: spans, weekStart: ws, weekEnd: we)
         let totals = placementTotals(placements)
-        let (over, overflow) = overflowColumns(totals)
-        let bars = visibleSegments(placements, weekDays: weekDays, monthKey: monthKey, over: over)
-        return CalendarWeekLayout(bars: bars, totals: totals, overflow: overflow)
+        let bars = placements
+            .filter { $0.slot < maxVisibleSlots }
+            .map { segment($0, $0.startCol...$0.endCol, true, weekDays: weekDays, monthKey: monthKey) }
+        let rows = min(max((bars.map(\.slot).max() ?? 0) + 1, 1), maxVisibleSlots)
+        return CalendarWeekLayout(bars: bars, totals: totals, rows: rows)
     }
     private static func makePlacements(
         weekDays: [String], spans: [CalendarSpan], weekStart: String, weekEnd: String
@@ -324,51 +303,9 @@ enum CalendarLayoutLogic {
         }
         return totals
     }
-    private static func overflowColumns(_ totals: [Int]) -> ([Bool], [Int: Int]) {
-        var over: [Bool] = []
-        var overflow: [Int: Int] = [:]
-        for column in 0..<7 {
-            let isOver = totals[column] > maxVisibleSlots
-            over.append(isOver)
-            if isOver { overflow[column] = totals[column] - 1 }
-        }
-        return (over, overflow)
-    }
-    private static func visibleSegments(
-        _ placements: [Placement], weekDays: [String], monthKey: String, over: [Bool]
-    ) -> [CalendarBarSegment] {
-        var bars: [CalendarBarSegment] = []
-        for placement in placements {
-            if placement.slot == 0 {
-                bars.append(segment(placement, placement.startCol...placement.endCol, true,
-                                    weekDays: weekDays, monthKey: monthKey, over: over))
-            } else if placement.slot == 1 {
-                bars += secondarySegments(placement, weekDays: weekDays, monthKey: monthKey, over: over)
-            }
-        }
-        return bars
-    }
-    private static func secondarySegments(
-        _ placement: Placement, weekDays: [String], monthKey: String, over: [Bool]
-    ) -> [CalendarBarSegment] {
-        var segments: [CalendarBarSegment] = []
-        var column = placement.startCol
-        while column <= placement.endCol {
-            while column <= placement.endCol && over[column] { column += 1 }
-            guard column <= placement.endCol else { break }
-            let runStart = column
-            while column < placement.endCol && !over[column + 1] { column += 1 }
-            segments.append(segment(
-                placement, runStart...column, segments.isEmpty,
-                weekDays: weekDays, monthKey: monthKey, over: over
-            ))
-            column += 1
-        }
-        return segments
-    }
     private static func segment(
         _ placement: Placement, _ columns: ClosedRange<Int>, _ showsLabel: Bool,
-        weekDays: [String], monthKey: String, over: [Bool]
+        weekDays: [String], monthKey: String
     ) -> CalendarBarSegment {
         let span = placement.span
         let startCol = columns.lowerBound
@@ -379,8 +316,8 @@ enum CalendarLayoutLogic {
             slot: placement.slot,
             startCol: startCol,
             endCol: endCol,
-            roundLeft: span.start == weekDays[startCol] || (startCol > 0 && over[startCol - 1]),
-            roundRight: span.end == weekDays[endCol] || (endCol < 6 && over[endCol + 1]),
+            roundLeft: span.start == weekDays[startCol],
+            roundRight: span.end == weekDays[endCol],
             showsLabel: showsLabel,
             dimmed: !weekDays[startCol].hasPrefix(monthKey) && !weekDays[endCol].hasPrefix(monthKey)
         )
@@ -418,7 +355,7 @@ enum CalendarLayoutLogic {
     }
     static func metaText(categoryName: String, start: String, end: String, locale: Locale) -> String {
         let displayFormatter = DateFormatter()
-        displayFormatter.dateFormat = "M.dd (E)"
+        displayFormatter.dateFormat = "M.dd"
         displayFormatter.locale = locale
         displayFormatter.timeZone = TimeZone(identifier: "Asia/Seoul")
         let startText = parsingFormatter.date(from: start).map(displayFormatter.string(from:)) ?? start

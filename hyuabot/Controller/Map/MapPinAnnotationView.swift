@@ -21,10 +21,6 @@ final class MapPinAnnotationView: MKAnnotationView {
         didSet { updateClustering() }
     }
 
-    var isDimmed = false {
-        didSet { alpha = isDimmed ? 0.55 : 1 }
-    }
-
     override var annotation: (any MKAnnotation)? {
         didSet { updateTitle() }
     }
@@ -51,7 +47,6 @@ final class MapPinAnnotationView: MKAnnotationView {
         clustersWithBuildings = false
         applySelectedLook(false)
         updateTitle()
-        isDimmed = false
     }
 
     override func setSelected(_ selected: Bool, animated: Bool) {
@@ -75,6 +70,10 @@ final class MapPinAnnotationView: MKAnnotationView {
         canShowCallout = false
         collisionMode = .circle
         displayPriority = .required
+        // VoiceOver reads the pin itself (accessibilityLabel = title); the caption label stays out of the tree
+        // so a pin near the map edge isn't reported as a second, half-offscreen text element.
+        isAccessibilityElement = true
+        titleLabel.isAccessibilityElement = false
     }
 
     private func configureSubviews() {
@@ -209,7 +208,7 @@ final class MapClusterAnnotationView: MKAnnotationView {
 
     private func updateCount() {
         let count = (annotation as? MKClusterAnnotation)?.memberAnnotations.count
-        countLabel.text = count.map { String($0) }
+        countLabel.text = count.map { $0 > 99 ? "99+" : String($0) }
         accessibilityLabel = count.map { String(format: String(localized: "map.cluster.accessibility.%lld"), $0) }
         accessibilityTraits = .button
     }

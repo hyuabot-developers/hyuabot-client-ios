@@ -8,56 +8,88 @@ import XCTest
 
 @MainActor
 final class CampusComponentTests: XCTestCase {
-    func testCampusToolsKeepIdentifiersAndOrder() {
-        let vc = CampusVC()
+    private func makeCampus(_ state: CampusScreenState) -> CampusVC {
+        let vc = CampusVC(autoLoad: false)
         vc.loadViewIfNeeded()
+        vc.apply(state)
         vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         vc.view.layoutIfNeeded()
-        let ids = ["commuter_bus", "map", "reading_room", "calendar", "contact", "setting", "inquiry", "donate"]
-        let controls = ids.map { id -> UIControl in
-            let view = findView(withIdentifier: "campus.tool." + id, in: vc.view)
-            XCTAssertTrue(view is UIControl)
-            XCTAssertTrue(view?.accessibilityTraits.contains(.button) == true)
-            return view as? UIControl ?? UIControl()
-        }
-        let frames = controls.map { $0.convert($0.bounds, to: vc.view) }
-        XCTAssertLessThan(frames[0].minY, frames[1].minY)
-        XCTAssertEqual(frames[1].minY, frames[2].minY, accuracy: 0.5)
-        XCTAssertLessThan(frames[1].minX, frames[2].minX)
-        XCTAssertEqual(frames[1].height, frames[2].height, accuracy: 0.5)
+        return vc
     }
 
-    func testCampusFeatureBadgeStaysNextToTitle() throws {
-        let control = CampusFeatureCardControl(title: "통학버스", subtitle: "셔틀버스 안내", badge: "NEW", symbol: "bus")
-        control.frame = CGRect(x: 0, y: 0, width: 354, height: 64)
-        control.layoutIfNeeded()
+    private func views(withIdentifier id: String, in root: UIView) -> [UIView] {
+        (root.accessibilityIdentifier == id ? [root] : []) + root.subviews.flatMap { views(withIdentifier: id, in: $0) }
+    }
 
-        let titleLabel = try XCTUnwrap(labels(in: control).first { $0.text?.contains("통학버스") == true })
-        let badgeLabel = try XCTUnwrap(labels(in: control).first { $0.text == "NEW" })
-        let titleFrame = titleLabel.convert(titleLabel.bounds, to: control)
-        let badgeContainer = try XCTUnwrap(badgeLabel.superview)
-        let badgeFrame = badgeContainer.convert(badgeContainer.bounds, to: control)
+    /// Android CampusScreen.kt: map, reading room, contacts and a 4th tile in one row of four.
+    /// The 4th tile is the commuter bus when a commuter campus has events, else the calendar.
+    func testCampusToolsKeepIdentifiersAndOrder() {
+        let vc = makeCampus(CampusDebugFixture.commuter)
+        let ids = ["map", "reading_room", "contact", "commuter_bus"]
+        let frames = ids.map { id -> CGRect in
+            let view = findView(withIdentifier: "campus.tool." + id, in: vc.view)
+            XCTAssertTrue(view is CampusToolTileControl, id)
+            return view.map { $0.convert($0.bounds, to: vc.view) } ?? .zero
+        }
+        for index in 1 ..< frames.count {
+            XCTAssertEqual(frames[index].minY, frames[0].minY, accuracy: 0.5)
+            XCTAssertLessThan(frames[index - 1].maxX, frames[index].minX)
+            XCTAssertEqual(frames[index].height, frames[0].height, accuracy: 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(frames[0].height, 80)
+        let seoul = makeCampus(CampusDebugFixture.seoul)
+        XCTAssertTrue(findView(withIdentifier: "campus.tool.calendar", in: seoul.view) is CampusToolTileControl)
+    }
 
-        XCTAssertEqual(badgeFrame.minX - titleFrame.maxX, 6, accuracy: 0.5)
-        XCTAssertLessThan(titleLabel.frame.width, 140)
+    /// UI tests tap every `campus.tool.*`: each board keeps exactly one button per id (commuter only on ERICA).
+    func testEveryBoardKeepsOneButtonPerIdentifier() {
+        let boards = ["commuter", "departed", "seoul", "loading", "failed", "commuterOff"]
+        for name in boards {
+            guard let state = CampusDebugFixture.state(named: name) else { return XCTFail(name) }
+            let vc = makeCampus(state)
+            for id in ["map", "reading_room", "calendar", "contact", "setting", "inquiry", "donate", "commuter_bus"] {
+                let found = views(withIdentifier: "campus.tool." + id, in: vc.view)
+                if id == "commuter_bus", name == "seoul" || name == "loading" || name == "failed" {
+                    XCTAssertLessThanOrEqual(found.count, 1, "\(name) \(id)")
+                    continue
+                }
+                XCTAssertEqual(found.count, 1, "\(name) \(id)")
+                XCTAssertTrue(found.first is UIControl, "\(name) \(id)")
+                XCTAssertTrue(found.first?.accessibilityTraits.contains(.button) == true, "\(name) \(id)")
+            }
+        }
+    }
+
+    func testHeroFollowsBoardState() {
+        XCTAssertNotNil(findView(withIdentifier: "campus.hero.commuter", in: makeCampus(CampusDebugFixture.commuter).view))
+        XCTAssertNotNil(findView(withIdentifier: "campus.hero.events", in: makeCampus(CampusDebugFixture.seoul).view))
+        XCTAssertNotNil(findView(withIdentifier: "campus.hero.loading", in: makeCampus(CampusDebugFixture.loading).view))
+        XCTAssertNotNil(findView(withIdentifier: "campus.hero.error", in: makeCampus(CampusDebugFixture.failed).view))
     }
 
     func testDonateRowHasKakaoPayAccessibilityLabel() {
-        let vc = CampusVC()
-        vc.loadViewIfNeeded()
+        let vc = makeCampus(CampusDebugFixture.commuter)
         XCTAssertEqual(findView(withIdentifier: "campus.tool.donate", in: vc.view)?.accessibilityLabel,
-                       String(localized: "campus.donate.accessibility_label"))
+                       String(localized: "campus.c.donate_desc"))
     }
 
-    func testCampusCardsKeepVoiceOverSubtitles() {
-        let vc = CampusVC()
-        vc.loadViewIfNeeded()
-        XCTAssertEqual(findView(withIdentifier: "campus.tool.map", in: vc.view)?.accessibilityValue,
-                       String(localized: "campus.map.subtitle"))
-        XCTAssertEqual(findView(withIdentifier: "campus.tool.reading_room", in: vc.view)?.accessibilityValue,
-                       String(localized: "campus.reading_room.subtitle"))
-        XCTAssertEqual(findView(withIdentifier: "campus.tool.commuter_bus", in: vc.view)?.accessibilityValue,
-                       String(localized: "campus.commuter.badge") + ", " + String(localized: "campus.commuter.subtitle"))
+    func testCampusLogicPicksHeroAndEventCard() {
+        let events = CampusLogic.upcomingEvents([
+            CampusEventSource(id: 3, title: "c", categoryName: "", start: "2026-12-10", end: "2026-12-10"),
+            CampusEventSource(id: 1, title: "a", categoryName: "", start: "2026-12-01", end: "2026-12-29"),
+            CampusEventSource(id: 2, title: "b", categoryName: "", start: "2026-11-01", end: "2026-11-02"),
+            CampusEventSource(id: 4, title: "d", categoryName: "", start: "2026-12-20", end: "2026-12-20"),
+            CampusEventSource(id: 5, title: "e", categoryName: "", start: "2026-12-30", end: "2026-12-30")
+        ], today: "2026-12-07")
+        XCTAssertEqual(events.map(\.id), [1, 3, 4])
+        XCTAssertEqual(events.map(\.badge), [.ongoing, .days(3), .days(13)])
+        let hero = CampusLogic.hero(hasCommuter: true, commuterLoad: .ready, commuter: nil, events: events)
+        XCTAssertEqual(hero, .events(first: events[0], rest: Array(events.dropFirst())))
+        XCTAssertFalse(CampusLogic.showsEventCard(hero: hero, hasCommuter: true, events: events))
+        XCTAssertTrue(CampusLogic.showsEventCard(hero: .loading, hasCommuter: true, events: events))
+        XCTAssertEqual(CampusLogic.hero(hasCommuter: false, commuterLoad: .failed, commuter: nil, events: []), .none)
+        XCTAssertEqual(CampusLogic.tools(hasEvents: true, hasCommuter: false).last, .calendar)
+        XCTAssertEqual(CampusLogic.toolColumns(fontScale: 1.3), 2)
     }
 
     func testCommuterDestinationPushesEmptyScreen() {
