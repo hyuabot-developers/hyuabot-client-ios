@@ -3,7 +3,7 @@
 //  hyuabot
 //
 
-struct Notice {
+struct Notice: Equatable {
     var title: String
     var url: String?
 }

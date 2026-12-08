@@ -76,6 +76,8 @@ class ShuttleRealtimeTimeTableDelegate: NSObject {
     var showsInitialSkeleton = true
     var showEntireTimetable: (@MainActor (ShuttleStopEnum, Int) -> Void)?
     var transferViewProvider: ((ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order) -> [ShuttleTransferInfoView])?
+    /// Runs a reload the tab still has pending; true when it did (the tapped rows were replaced).
+    var flushPendingReload: (() -> Bool)?
     private var expandedRow: Int?
 
     required init(
@@ -259,6 +261,8 @@ extension ShuttleRealtimeTimeTableDelegate: UITableViewDelegate, UITableViewData
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard !showsInitialSkeleton, !hasNoEntries, !isExpansionRow(indexPath) else { return }
+        // The batch update below checks row counts against data that a pending reload has not applied yet.
+        if flushPendingReload?() == true { return }
         let row = dataRow(for: indexPath)
         let previous = expandedRow
         let isCollapsing = previous == row

@@ -22,6 +22,13 @@ private struct ShuttleBusRouteOption {
     let color: UIColor
 }
 
+/// What the arrival handler last drew: the stops from the poll, the halt flag and the minute it was drawn in.
+struct ShuttleArrivalRenderKey: Equatable {
+    let stops: [ShuttleRealtimePageQuery.Data.Shuttle.Stop]
+    let isHalted: Bool
+    let minute: Int
+}
+
 // swiftlint:disable:next type_body_length
 class ShuttleRealtimeVC: UIViewController {
     private static let presenceStopIds = [
@@ -166,6 +173,7 @@ class ShuttleRealtimeVC: UIViewController {
     private var coachMarkRetryWorkItem: DispatchWorkItem?
     private var pendingGPSTabIndex: Int?
     private var lastAppliedPayloadSelection: ShuttlePayloadSelection?
+    private var lastArrivalRenderKey: ShuttleArrivalRenderKey?
     private var lastAppliedNoticeLanguage: String?
     private var lastAppliedSubwayLanguage: String?
     private var pendingInitialStopLocation: CLLocation?
@@ -459,6 +467,8 @@ class ShuttleRealtimeVC: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Cell text sets its line height when built; a text size change redraws the lists at once.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self], action: #selector(textSizeChanged))
         SettingsNavigationStyle.apply(to: self, largeTitle: true)
         navigationItem.title = String(localized: "tabbar.shuttle")
         setupUI()
@@ -498,6 +508,12 @@ class ShuttleRealtimeVC: UIViewController {
         stopPresenceUpdates()
         noticeView.stopAutoScroll()
         SettingsNavigationStyle.screenWillDisappear(self)
+    }
+
+    @objc
+    private func textSizeChanged() {
+        lastArrivalRenderKey = nil
+        allTabVCs.forEach { $0.setNeedsReload() }
     }
 
     @objc
@@ -694,6 +710,14 @@ class ShuttleRealtimeVC: UIViewController {
             let shared = ShuttleRealtimeData.shared
             // On a halt day (holiday.type == "halt") no stop has service even if runs are returned.
             let isHalted = shared.isHalted.value
+            // Pull to refresh used to end with the reload every arrival triggered; end it here even when the
+            // screen is left as it is.
+            allTabVCs.forEach { $0.endRefreshing() }
+            // The 10 s poll is also the countdown clock. Remaining minutes and the "already left" filter only
+            // change when the minute does, so the same stops in the same minute leave the screen as it is.
+            let renderKey = ShuttleArrivalRenderKey(stops: data, isHalted: isHalted, minute: ShuttleDisplayLogic.renderMinute(now))
+            guard renderKey != lastArrivalRenderKey else { return }
+            lastArrivalRenderKey = renderKey
             typealias Entry = ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
             typealias Order = ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order
             // Publish every stop from the shared response and omit destination departures that have already passed.
@@ -740,13 +764,8 @@ class ShuttleRealtimeVC: UIViewController {
             publish("shuttlecock_i", order: shared.shuttleShuttlecockInData, destinations: [
                 ("CAMPUS", shared.shuttleShuttlecockInToDormitoryData),
             ])
-            self.dormitoryOutTabVC.reload()
-            self.shuttlecockOutTabVC.reload()
-            self.stationTabVC.reload()
-            self.terminalTabVC.reload()
-            self.jungangStationTabVC.reload()
-            self.shuttlecockInTabVC.reload()
-            favoritesTabVC.reload()
+            // Only the tab on screen reloads now; the others reload when they are shown.
+            allTabVCs.forEach { $0.setNeedsReload() }
         }).disposed(by: disposeBag)
         ShuttleRealtimeData.shared.notices.subscribe(onNext: { [weak self] notices in
             guard let self else { return }
@@ -1470,6 +1489,8 @@ extension ShuttleRealtimeVC {
             next.view.snp.makeConstraints { $0.edges.equalToSuperview() }
             next.didMove(toParent: self)
             installedTab = next
+            // Catch up before anything lays the table out against the data that moved on while it was hidden.
+            next.reloadIfNeeded()
             next.setBottomInset(max(appliedBottomInset, 0))
             next.attachHeader(headerHost)
             listHeader.setHero(next.heroState(), showsDepartureTime: !ShuttleRealtimeData.shared.showRemainingTime.value)

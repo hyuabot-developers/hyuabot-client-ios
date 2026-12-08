@@ -145,6 +145,7 @@ class ShuttleRealtimeTabVC: UIViewController {
         timetableDelegate.showEntireTimetable = showEntireTimetable
         super.init(nibName: nil, bundle: nil)
         timetableDelegate.transferViewProvider = { [weak self] item in self?.orderTransferViews(for: item) ?? [] }
+        timetableDelegate.flushPendingReload = { [weak self] in self?.flushPendingReload() ?? false }
     }
 
     @available(*, unavailable)
@@ -248,17 +249,18 @@ class ShuttleRealtimeTabVC: UIViewController {
         ShuttleRealtimeData.shared.transferData
             .subscribe(onNext: { [weak self] data in
                 guard let self else { return }
+                let changed = data != latestTransferData
                 latestTransferData = data
-                for transferView in transferInfoViewsByIndexPath.values {
+                // Transfer rows count down against the clock to the second (bus logs, the empty-rows grace), so the
+                // cached views are set up on every poll as before. That does not reload the table; the table reloads
+                // only when the data changed or a view's height did.
+                var resized = false
+                for transferView in Array(transferInfoViewsByIndexPath.values) + Array(transferInfoViewsByOrderSeq.values) {
+                    let before = transferView.fittedHeight
                     transferView.setup(data: data)
+                    if abs(transferView.fittedHeight - before) > 0.5 { resized = true }
                 }
-                for transferView in transferInfoViewsByOrderSeq.values {
-                    transferView.setup(data: data)
-                }
-                shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
-                UIView.performWithoutAnimation {
-                    shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
-                }
+                if changed || resized { setNeedsReload() }
             }).disposed(by: disposeBag)
     }
 
@@ -515,6 +517,11 @@ class ShuttleRealtimeTabVC: UIViewController {
     }
 
     private func toggleShuttleExpansion(at indexPath: IndexPath, selectedCell: ShuttleRealtimeCellView) {
+        // The rows under the tap are about to be replaced by a pending reload; apply it instead of a batch update.
+        if needsReload {
+            reload()
+            return
+        }
         let previousIndexPath = expandedShuttleIndexPath
         let isCollapsing = previousIndexPath == indexPath
         let previousCell = previousIndexPath.flatMap {
@@ -557,7 +564,43 @@ class ShuttleRealtimeTabVC: UIViewController {
         (visibleTableView.headerView(forSection: 0) as? ShuttleRealtimeHeaderView)?.routeToggleButton
     }
 
+    /// Polls publish to several relays one after another. Collect them into a single reload on the next
+    /// run loop, and only for the tab on screen; a hidden tab reloads once when it is installed.
+    private var needsReload = false
+    private var reloadScheduled = false
+
+    func setNeedsReload() {
+        needsReload = true
+        guard parent != nil, !reloadScheduled else { return }
+        reloadScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            reloadScheduled = false
+            reloadIfNeeded()
+        }
+    }
+
+    func endRefreshing() {
+        destinationRefreshControl.endRefreshing()
+        timetableRefreshControl.endRefreshing()
+    }
+
+    func reloadIfNeeded() {
+        guard needsReload, parent != nil else { return }
+        reload()
+    }
+
+    /// Batch updates check row counts against the data source, which has already moved on while a reload is
+    /// pending. Run the pending reload first (also on a hidden tab).
+    @discardableResult
+    private func flushPendingReload() -> Bool {
+        guard needsReload else { return false }
+        reload()
+        return true
+    }
+
     func reload() {
+        needsReload = false
         shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
         shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
         destinationRefreshControl.endRefreshing()
@@ -598,6 +641,10 @@ class ShuttleRealtimeTabVC: UIViewController {
     }
 
     func reloadSection0() {
+        if needsReload {
+            reload()
+            return
+        }
         UIView.performWithoutAnimation {
             visibleTableView.reloadPreservingScrollPosition {
                 visibleTableView.reloadSections(IndexSet(integer: 0), with: .none)
@@ -1024,6 +1071,8 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
         )
         headerView.onToggle = { [weak self] isExpanded in
             self?.headerExpandedStates[section] = isExpanded
+            // The header runs beginUpdates/endUpdates next, which needs row counts that match the data.
+            self?.flushPendingReload()
         }
         headerView.setFavorite(isOn: isFavorites || ShuttleFavoriteStore.shared.contains(ref), favoriteName: favoriteName(for: ref))
         headerView.onToggleFavorite = { ShuttleFavoriteStore.shared.toggle(ref) }

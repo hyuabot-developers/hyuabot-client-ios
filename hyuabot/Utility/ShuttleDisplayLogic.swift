@@ -28,6 +28,12 @@ enum ShuttleDisplayLogic {
         return Date()
     }
 
+    /// Whole minutes since 1970. Departures are on the minute, so every "n분" label and the "already left"
+    /// filter stay the same while this value does.
+    static func renderMinute(_ date: Date) -> Int {
+        Int((date.timeIntervalSince1970 / 60).rounded(.down))
+    }
+
     static func minutesUntil(_ departure: Date, now: Date) -> Int {
         max(0, Int(departure.timeIntervalSince(now)) / 60)
     }
