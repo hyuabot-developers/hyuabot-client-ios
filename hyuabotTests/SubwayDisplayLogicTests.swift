@@ -36,6 +36,35 @@ final class SubwayDisplayLogicTests: XCTestCase {
         XCTAssertEqual(realtime.subtitle, String(format: String(localized: "subway.realtime.status.entering.%@"), "Station"))
     }
 
+    func testDelayBadgeShowsOnlyForRealtimeTrainsAtOrAboveTheThreshold() {
+        let threshold = SubwayDisplayLogic.delayThresholdMinutes
+        let late = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: 17))
+        XCTAssertEqual(late.delayText, String(format: String(localized: "subway.realtime.delay.%lld"), 17))
+        XCTAssertEqual(
+            SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: threshold)).delayText,
+            String(format: String(localized: "subway.realtime.delay.%lld"), threshold)
+        )
+        // On time, early trains, unknown delays and timetable rows show nothing.
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: threshold - 1)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: 0)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: -1)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: -4)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: nil)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: false, delay: 17)).delayText)
+    }
+
+    func testDelayIsAnnouncedBeforeTheLastTrainSuffixAndDoesNotChangeMinutes() {
+        let plain = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, last: true, status: 1))
+        let late = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, last: true, status: 1, delay: 12))
+        // VoiceOver hears what the number means rather than the badge text.
+        let spoken = String(format: String(localized: "subway.realtime.delay.a11y.%lld"), 12)
+        XCTAssertTrue(late.accessibilityLabel.contains(", \(spoken), \(String(localized: "subway.chip.last"))"))
+        XCTAssertFalse(plain.accessibilityLabel.contains(spoken))
+        // The position-based minutes already include the delay; it must not be added again.
+        XCTAssertEqual(late.minutesText, plain.minutesText)
+        XCTAssertEqual(late.minutes, 5)
+    }
+
     func testPositionTextRejectsMissingValuesAndMapsStatuses() {
         XCTAssertNil(SubwayDisplayLogic.positionText(location: nil, status: 1))
         XCTAssertNil(SubwayDisplayLogic.positionText(location: "", status: 1))
@@ -207,14 +236,91 @@ final class SubwayDisplayLogicTests: XCTestCase {
         )
     }
 
-    private func info(minutes: Int, realtime: Bool, last: Bool = false, status: Int? = nil) -> SubwayArrivalInfo {
+    private func info(
+        minutes: Int, realtime: Bool, last: Bool = false, status: Int? = nil, delay: Int? = nil
+    ) -> SubwayArrivalInfo {
         SubwayArrivalInfo(
             terminalName: "Terminal",
             minutes: minutes,
             isRealtime: realtime,
             isLast: last,
             status: status,
-            location: status == nil ? nil : "Station"
+            location: status == nil ? nil : "Station",
+            delayMinutes: delay
         )
+    }
+
+    func testMergedArrivalsAreChronologicalAndTagged() {
+        func info(_ name: String, _ minutes: Int, realtime: Bool) -> SubwayArrivalInfo {
+            SubwayArrivalInfo(terminalName: name, minutes: minutes, isRealtime: realtime, isLast: false, status: nil, location: nil)
+        }
+        let merged = SubwayDisplayLogic.mergedArrivals(
+            line4: [info("오이도", 3, realtime: false), info("오이도", 9, realtime: true)],
+            suin: [info("인천", 3, realtime: true), info("인천", 6, realtime: false)]
+        )
+        XCTAssertEqual(merged.map(\.minutes), [3, 3, 6, 9])
+        // At the same minute the realtime train comes first.
+        XCTAssertEqual(merged.map(\.terminalName), ["인천", "오이도", "인천", "오이도"])
+        XCTAssertEqual(merged.map(\.line), [.suin, .line4, .suin, .line4])
+        let row = SubwayDisplayLogic.arrivalRow(merged[0])
+        XCTAssertEqual(row.line, .suin)
+        XCTAssertTrue(row.accessibilityLabel.hasPrefix(SubwayDisplayLogic.routeLine(.suin).name))
+        // Unmerged lists carry no line.
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info("오이도", 5, realtime: true)).line)
+    }
+
+    private func departure(_ minutes: Int, _ train: String?, line: SubwayLine = .line4) -> SubwayTimetableDeparture {
+        SubwayTimetableDeparture(minutes: minutes, terminalName: "오이도", line: line, isFirst: false, isLast: false, trainNumber: train)
+    }
+
+    private func rows(_ layout: SubwayTimetableLayout) -> [SubwayTimetableRowModel] { layout.groups.flatMap(\.rows) }
+
+    func testDelayedTrainMovesToItsExpectedTimeAndHour() {
+        // 13:05 is 24 minutes late: it sits at 13:29, after the 13:10 train, with the scheduled time struck out.
+        let list = [departure(13 * 60, "1"), departure(13 * 60 + 5, "2"), departure(13 * 60 + 10, "3")]
+        let layout = SubwayDisplayLogic.timetableLayout(list, nowMinutes: 13 * 60 + 1, expanded: true, merged: false, delays: ["2": 24])
+        let result = rows(layout)
+        XCTAssertEqual(result.map(\.timeText), ["13:00", "13:10", "13:29"])
+        XCTAssertNil(result[0].delay)
+        XCTAssertEqual(result[2].delay?.minutes, 24)
+        XCTAssertEqual(result[2].delay?.struckText, "05")
+        XCTAssertTrue(result[2].accessibilityLabel.contains("13:05"))
+    }
+
+    func testDelayedTrainChangesHourBlockAndStrikesTheFullScheduledTime() {
+        // 13:55 is 17 late: it moves into the 14시 block and strikes "13:55".
+        let list = [departure(13 * 60 + 55, "1"), departure(14 * 60 + 5, "2")]
+        let layout = SubwayDisplayLogic.timetableLayout(list, nowMinutes: 13 * 60 + 50, expanded: true, merged: false, delays: ["1": 17])
+        XCTAssertEqual(layout.groups.map(\.hour), [14])
+        XCTAssertEqual(rows(layout).map(\.timeText), ["14:05", "14:12"])
+        XCTAssertEqual(rows(layout)[1].delay?.struckText, "13:55")
+    }
+
+    func testDelayedTrainIsNotPastAndNextFollowsTheExpectedTime() {
+        // At 13:12 the 13:05 train (20 late, due 13:25) has not arrived, and the 13:20 train comes first.
+        let list = [departure(13 * 60 + 5, "1"), departure(13 * 60 + 20, "2")]
+        let layout = SubwayDisplayLogic.timetableLayout(list, nowMinutes: 13 * 60 + 12, expanded: false, merged: false, delays: ["1": 20])
+        let result = rows(layout)
+        XCTAssertEqual(layout.hiddenPastCount, 0)
+        XCTAssertEqual(result.map(\.timeText), ["13:20", "13:25"])
+        XCTAssertTrue(result[0].isNext)
+        XCTAssertFalse(result[1].isPast)
+    }
+
+    func testTimetableDelayIgnoredForOtherDaysUnknownTrainsAndSmallDelays() {
+        let list = [departure(13 * 60, "1"), departure(13 * 60 + 10, nil)]
+        // Another day (nowMinutes nil): no delays.
+        let otherDay = SubwayDisplayLogic.timetableLayout(list, nowMinutes: nil, expanded: true, merged: false, delays: ["1": 9])
+        XCTAssertTrue(rows(otherDay).allSatisfy { $0.delay == nil })
+        // No train number, on time and early trains: no delay.
+        let noDelay = SubwayDisplayLogic.timetableLayout(
+            list, nowMinutes: 12 * 60, expanded: true, merged: false, delays: ["1": 0, "9": 5]
+        )
+        XCTAssertTrue(rows(noDelay).allSatisfy { $0.delay == nil })
+    }
+
+    func testTrainNumberSurvivesMerge() {
+        let merged = SubwayDisplayLogic.merged([[departure(10, "1")], [departure(5, "2", line: .suin)]])
+        XCTAssertEqual(merged.map(\.trainNumber), ["2", "1"])
     }
 }

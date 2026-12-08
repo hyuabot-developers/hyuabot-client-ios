@@ -18,6 +18,9 @@ extension SettingsStyle {
             traits.userInterfaceStyle == .dark ? hex(0x7FB2E5, alpha: 0x29 / 255) : hex(0xE7EFF8)
         }
         static let accentText = adaptive(light: 0xA85600, dark: 0xFFB259)
+        /// Delay badge: a peach pill with dark amber text (light) / a dark brown pill with light amber text (dark).
+        static let delayBadgeText = adaptive(light: 0x7A3300, dark: 0xFFC999)
+        static let delayBadgeBackground = adaptive(light: 0xFFE3CC, dark: 0x4A2A12)
         static let error = adaptive(light: 0xD70015, dark: 0xFF453A)
         static let iconTertiary = adaptive(light: 0x9AA1AA, dark: 0x6C6C72)
         static let sheetCard = adaptive(light: 0xFFFFFF, dark: 0x2A2C31)
@@ -112,8 +115,16 @@ extension SettingsStyle {
         static let line4 = hex(0x00A4E3)
         static let suin = hex(0xFABE00)
         static let line4Surface = hex(0x0078A8)
+        /// Line colours as text on the page background (the yellow itself is too light to read there).
+        static let line4Ink = adaptive(light: 0x0078A8, dark: 0x4FB8E6)
+        static let suinInk = adaptive(light: 0x8A5A00, dark: 0xFABE00)
+
+        static func lineInk(_ line: SubwayLine) -> UIColor {
+            line == .suin ? suinInk : line4Ink
+        }
         static let suinSurface = hex(0x3D2A00)
         static let heroLastInk = hex(0xD70015)
+        static let heroDelayInk = hex(0x8F4A00)
 
         // MARK: Shuttle (ShuttleStyle.kt)
 

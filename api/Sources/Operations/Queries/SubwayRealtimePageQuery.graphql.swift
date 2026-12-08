@@ -8,7 +8,7 @@ nonisolated public struct SubwayRealtimePageQuery: GraphQLQuery {
   public static let operationName: String = "SubwayRealtimePageQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
     definition: .init(
-      #"query SubwayRealtimePageQuery($keys: [SubwayStationInput!]!, $language: String!) { subway(input: { language: $language, keys: $keys }) { __typename stationID arrival { __typename direction entries { __typename minutes origin { __typename stationID name } terminal { __typename stationID name } isRealtime location stops trainNumber isExpress isLast status } } firstLast { __typename direction weekday first last } } }"#
+      #"query SubwayRealtimePageQuery($keys: [SubwayStationInput!]!, $language: String!) { subway(input: { language: $language, keys: $keys }) { __typename stationID arrival { __typename direction entries { __typename minutes origin { __typename stationID name } terminal { __typename stationID name } isRealtime location stops trainNumber isExpress isLast status delayMinutes } } firstLast { __typename direction weekday first last } } }"#
     ))
 
   public var keys: [SubwayStationInput]
@@ -106,6 +106,7 @@ nonisolated public struct SubwayRealtimePageQuery: GraphQLQuery {
             .field("isExpress", Bool?.self),
             .field("isLast", Bool?.self),
             .field("status", Int?.self),
+            .field("delayMinutes", Int?.self),
           ] }
           @_spi(Execution) public static var __fulfilledFragments: [any ApolloAPI.SelectionSet.Type] { [
             SubwayRealtimePageQuery.Data.Subway.Arrival.Entry.self
@@ -121,6 +122,8 @@ nonisolated public struct SubwayRealtimePageQuery: GraphQLQuery {
           public var isExpress: Bool? { __data["isExpress"] }
           public var isLast: Bool? { __data["isLast"] }
           public var status: Int? { __data["status"] }
+          /// Minutes behind the timetable at the train's current station (negative: ahead). Null when unknown.
+          public var delayMinutes: Int? { __data["delayMinutes"] }
 
           /// Subway.Arrival.Entry.Origin
           ///

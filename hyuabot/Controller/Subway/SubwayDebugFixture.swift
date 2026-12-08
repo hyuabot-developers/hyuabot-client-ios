@@ -48,16 +48,16 @@
             switch (line, heading) {
             case (.line4, .up):
                 return [
-                    arrival("당고개", 2, true, 2, "중앙"),
+                    arrival("당고개", 2, true, 2, "중앙", isLast: true, delay: 9),
                     arrival("진접", 7, true, 1, "고잔"),
                     arrival("당고개", 12, true, 0, "초지"),
                     arrival("사당", 19, false)
                 ]
             case (.line4, .down):
                 return [
-                    arrival("오이도", 1, true, 3, "상록수"),
-                    arrival("안산", 6, true, 1, "반월"),
-                    arrival("오이도", 13, true, 2, "수리산"),
+                    arrival("오이도", 1, true, 3, "상록수", delay: 17),
+                    arrival("안산", 6, true, 1, "반월", isLast: true, delay: 12),
+                    arrival("오이도", 13, true, 2, "수리산", delay: 2),
                     arrival("오이도", 22, false)
                 ]
             case (.suin, .up):
@@ -195,7 +195,8 @@
             _ isRealtime: Bool,
             _ status: Int? = nil,
             _ location: String? = nil,
-            isLast: Bool = false
+            isLast: Bool = false,
+            delay: Int? = nil
         ) -> SubwayArrivalInfo {
             SubwayArrivalInfo(
                 terminalName: terminalName,
@@ -203,7 +204,8 @@
                 isRealtime: isRealtime,
                 isLast: isLast,
                 status: status,
-                location: location
+                location: location,
+                delayMinutes: delay
             )
         }
 
