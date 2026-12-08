@@ -36,7 +36,9 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
 
     let scrollView = UIScrollView()
     private let contentStack = UIStackView()
-    let segmentView = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: SettingsStyle.Android.line4Tone)
+    let segmentView = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: SubwayRealtimeContentView.tone(for: .line4))
+    /// Refresh button with the countdown to the next poll; its tone follows the segment's.
+    let refreshButton = RefreshFAB(tone: SubwayRealtimeContentView.tone(for: .line4))
     private let skeletonList = SubwayRealtimeSkeletonListView()
     private let cardsStack = UIStackView()
     private let heroSlot = UIStackView()
@@ -93,12 +95,9 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         guard next != rendered else { return }
         rendered = next
         let selected = tab == .line4 ? 0 : tab == .lineSuin ? 1 : 2
-        // The tone follows the tab (SubwayScreen.kt): Line 4 blue, Suin yellow-brown, transfer brand.
-        segmentView.tone = switch tab {
-        case .line4: SettingsStyle.Android.line4Tone
-        case .lineSuin: SettingsStyle.Android.suinTone
-        case .transfer: SettingsStyle.Android.brandTone
-        }
+        let tone = Self.tone(for: tab)
+        segmentView.tone = tone
+        refreshButton.tone = tone
         segmentView.configure(items: segmentItems, selected: selected)
         // Android disables the segment while loading and draws it at 50%.
         segmentView.isUserInteractionEnabled = !isLoading
@@ -122,6 +121,15 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
                     card.isHidden = true
                 }
             }
+        }
+    }
+
+    /// The tone follows the tab (SubwayScreen.kt): Line 4 blue, Suin yellow-brown, transfer brand.
+    static func tone(for tab: SubwayTabType) -> SettingsStyle.Android.SegmentTone {
+        switch tab {
+        case .line4: SettingsStyle.Android.line4Tone
+        case .lineSuin: SettingsStyle.Android.suinTone
+        case .transfer: SettingsStyle.Android.brandTone
         }
     }
 
@@ -149,6 +157,8 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
     }
 
     func endRefreshing() {
+        // Polls call this every time; leave an idle control alone so it never touches the scroll view.
+        guard refreshControl.isRefreshing else { return }
         refreshControl.endRefreshing()
     }
 
@@ -209,12 +219,23 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         let fade = CafeteriaBottomFadeView()
         addSubview(fade)
         fade.snp.makeConstraints { $0.bottom.equalToSuperview(); $0.leading.trailing.equalTo(safeAreaLayoutGuide); $0.height.equalTo(120) }
+        setupRefreshButton()
         segmentView.configure(items: segmentItems, selected: 0)
         segmentView.onSelect = { [weak self] index in
             guard let self else { return }
             let tab: SubwayTabType = index == 0 ? .line4 : index == 1 ? .lineSuin : .transfer
             onSelectTab?(tab)
         }
+    }
+
+    private func setupRefreshButton() {
+        addSubview(refreshButton)
+        refreshButton.snp.makeConstraints {
+            $0.trailing.equalTo(safeAreaLayoutGuide).inset(RefreshFAB.margin)
+            $0.bottom.equalTo(safeAreaLayoutGuide).inset(RefreshFAB.margin)
+        }
+        // Lets the last card scroll clear of the button.
+        scrollView.contentInset.bottom = RefreshFAB.contentClearance - HYUMetrics.Layout.screenBottom
     }
 
     @objc

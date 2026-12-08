@@ -580,9 +580,11 @@ class ShuttleRealtimeTabVC: UIViewController {
         }
     }
 
+    /// Polls call this every time; an idle control is left alone so it never touches the scroll view.
     func endRefreshing() {
-        destinationRefreshControl.endRefreshing()
-        timetableRefreshControl.endRefreshing()
+        for control in [destinationRefreshControl, timetableRefreshControl] where control.isRefreshing {
+            control.endRefreshing()
+        }
     }
 
     func reloadIfNeeded() {
@@ -603,8 +605,7 @@ class ShuttleRealtimeTabVC: UIViewController {
         needsReload = false
         shuttleRealtimeTableView.reloadDataPreservingScrollPosition()
         shuttleRealtimeTableTimeView.reloadDataPreservingScrollPosition()
-        destinationRefreshControl.endRefreshing()
-        timetableRefreshControl.endRefreshing()
+        endRefreshing()
         onHeroChanged?()
     }
 

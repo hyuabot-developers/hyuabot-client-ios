@@ -90,7 +90,7 @@ class ShuttleRealtimeVC: UIViewController {
 
     private lazy var dormitoryOutTabVC = ShuttleRealtimeTabVC(
         stopID: .dormiotryOut,
-        refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+        refreshMethod: { [weak self] in self?.requestManualRefresh() },
         showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
         showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
         showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
@@ -100,7 +100,7 @@ class ShuttleRealtimeVC: UIViewController {
     )
     private lazy var shuttlecockOutTabVC = ShuttleRealtimeTabVC(
         stopID: .shuttlecockOut,
-        refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+        refreshMethod: { [weak self] in self?.requestManualRefresh() },
         showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
         showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
         showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
@@ -110,7 +110,7 @@ class ShuttleRealtimeVC: UIViewController {
     )
     private lazy var stationTabVC = ShuttleRealtimeTabVC(
         stopID: .station,
-        refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+        refreshMethod: { [weak self] in self?.requestManualRefresh() },
         showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
         showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
         showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
@@ -120,7 +120,7 @@ class ShuttleRealtimeVC: UIViewController {
     )
     private lazy var terminalTabVC = ShuttleRealtimeTabVC(
         stopID: .terminal,
-        refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+        refreshMethod: { [weak self] in self?.requestManualRefresh() },
         showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
         showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
         showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
@@ -130,7 +130,7 @@ class ShuttleRealtimeVC: UIViewController {
     )
     private lazy var jungangStationTabVC = ShuttleRealtimeTabVC(
         stopID: .jungangStation,
-        refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+        refreshMethod: { [weak self] in self?.requestManualRefresh() },
         showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
         showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
         showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
@@ -140,7 +140,7 @@ class ShuttleRealtimeVC: UIViewController {
     )
     private lazy var shuttlecockInTabVC = ShuttleRealtimeTabVC(
         stopID: .shuttlecockIn,
-        refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+        refreshMethod: { [weak self] in self?.requestManualRefresh() },
         showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
         showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
         showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
@@ -150,7 +150,7 @@ class ShuttleRealtimeVC: UIViewController {
     )
     private lazy var favoritesTabVC = ShuttleRealtimeTabVC(
         stopID: .dormiotryOut,
-        refreshMethod: { [weak self] in self?.fetchShuttleRealtimeData() },
+        refreshMethod: { [weak self] in self?.requestManualRefresh() },
         showEntireTimetable: { [weak self] stop, section in self?.moveToEntireTimetable(stop, section) },
         showViaVCByOrder: { [weak self] item in self?.openShuttleViaVCByOrder(item) },
         showViaVCByDestination: { [weak self] item in self?.openShuttleViaVCByDestination(item) },
@@ -183,7 +183,12 @@ class ShuttleRealtimeVC: UIViewController {
     private var hasLoadedInitialShuttlePageData = false
     private var hasLoadedInitialBusAlternativeData = false
     private var hasLoadedInitialNotices = false
-    private var subscription: Disposable?
+    /// The 10 s poll also drives the minute countdowns, so it keeps going after failures.
+    private lazy var refreshScheduler = AutoRefreshScheduler(interval: 10) { [weak self] completion in
+        guard let self else { return completion() }
+        fetchShuttleRealtimeData(completion: completion)
+    }
+    private let refreshButton = RefreshFAB(tone: SettingsStyle.Android.brandTone)
     private var presenceSubscription: Disposable?
     private var latestPresenceViewerCounts: [String: Int]?
     private var selectedPresenceIndex = 0
@@ -633,6 +638,7 @@ class ShuttleRealtimeVC: UIViewController {
         view.backgroundColor = SettingsStyle.Color.background
         view.addSubview(containerView)
         containerView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        setupRefreshButton()
         headerHost.addSubview(listHeader)
         listHeader.snp.makeConstraints { $0.edges.equalToSuperview() }
         for tab in allTabVCs {
@@ -783,16 +789,35 @@ class ShuttleRealtimeVC: UIViewController {
         }).disposed(by: disposeBag)
     }
 
+    /// Fetches now, then every 10 s counted from the end of the previous fetch.
     private func startPolling() {
-        stopPolling()
-        fetchShuttleRealtimeData()
-        subscription = Observable<Int>.interval(.seconds(10), scheduler: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] _ in self?.fetchShuttleRealtimeData() })
+        refreshScheduler.start()
     }
 
     private func stopPolling() {
-        subscription?.dispose()
-        subscription = nil
+        refreshScheduler.stop()
+    }
+
+    private func setupRefreshButton() {
+        // On the screen rather than inside a stop's page, so it stays put while the stop tabs swap.
+        view.addSubview(refreshButton)
+        refreshButton.snp.makeConstraints {
+            $0.trailing.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+            $0.bottom.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+        }
+        refreshButton.onTap = { [weak self] in
+            AnalyticsManager.logSelect(.shuttleRefresh)
+            self?.requestManualRefresh()
+        }
+        refreshScheduler.onStateChange = { [weak self] in self?.refreshButton.apply($0) }
+    }
+
+    /// Pull to refresh (the tab logs it) and the refresh button. An ignored or failed request still ends the
+    /// pull indicator, which otherwise only ends when new arrivals are published.
+    private func requestManualRefresh() {
+        refreshScheduler.requestRefresh { [weak self] in
+            self?.allTabVCs.forEach { $0.endRefreshing() }
+        }
     }
 
     private func currentPayloadSelection() -> ShuttlePayloadSelection {
@@ -806,7 +831,8 @@ class ShuttleRealtimeVC: UIViewController {
     }
 
     // swiftlint:disable:next function_body_length
-    private func fetchShuttleRealtimeData() {
+    private func fetchShuttleRealtimeData(completion: (@MainActor () -> Void)? = nil) {
+        // `completion` runs once on the main actor when this request ends: applied, failed, or dropped as stale.
         fetchNextDayTimetableIfNeeded()
         latestDataRequest += 1
         let request = latestDataRequest
@@ -846,6 +872,7 @@ class ShuttleRealtimeVC: UIViewController {
                 cachePolicy: .networkOnly
             )
             await MainActor.run {
+                defer { completion?() }
                 // Timer ticks create newer requests with the same selection, so a slow response is still applied
                 // unless the selection changed or a newer response has already been rendered.
                 guard request > lastAppliedDataRequest, selection == currentPayloadSelection() else { return }
@@ -1463,7 +1490,8 @@ extension ShuttleRealtimeVC {
     func updateBottomInset() {
         // The floating tab bar overlaps the bottom of the list. The table adds the safe area itself, so only the rest goes here.
         let safeBottom = view.safeAreaInsets.bottom
-        let extra = max(safeBottom, 34) - safeBottom + Self.tabBarClearance
+        // At least enough for the last rows to scroll clear of the refresh button.
+        let extra = max(max(safeBottom, 34) - safeBottom + Self.tabBarClearance, RefreshFAB.contentClearance)
         guard abs(extra - appliedBottomInset) > 0.5 else { return }
         appliedBottomInset = extra
         allTabVCs.forEach { $0.setBottomInset(extra) }

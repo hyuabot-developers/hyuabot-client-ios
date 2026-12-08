@@ -2,7 +2,7 @@
 //  SubwayRealtimeRenderCountTests.swift
 //  hyuabotTests
 //
-//  How many row views a 15 s subway poll rebuilds. Each poll renders three times (two transfer relays and
+//  How many row views a 20 s subway poll rebuilds. Each poll renders three times (two transfer relays and
 //  the response handler), so the same trains must keep the rows already on screen.
 //
 
@@ -55,7 +55,7 @@ final class SubwayRealtimeRenderCountTests: XCTestCase {
         for _ in 0 ..< 3 { view.render(tab: .line4, isLoading: false, sections: sections()) }
 
         let rebuilt = rowViews(in: view).subtracting(before).count
-        ReloadCounter.report("[render] subway: 15 s poll, same trains -> row views rebuilt = \(rebuilt) of \(before.count)")
+        ReloadCounter.report("[render] subway: 20 s poll, same trains -> row views rebuilt = \(rebuilt) of \(before.count)")
         XCTAssertEqual(rebuilt, 0)
     }
 
@@ -67,7 +67,7 @@ final class SubwayRealtimeRenderCountTests: XCTestCase {
         for _ in 0 ..< 3 { view.render(tab: .line4, isLoading: false, sections: sections(firstUpMinutes: 3)) }
 
         let rebuilt = rowViews(in: view).subtracting(before).count
-        ReloadCounter.report("[render] subway: 15 s poll, one train changed -> row views rebuilt = \(rebuilt) of \(before.count)")
+        ReloadCounter.report("[render] subway: 20 s poll, one train changed -> row views rebuilt = \(rebuilt) of \(before.count)")
         XCTAssertLessThanOrEqual(rebuilt, 2)
     }
 }

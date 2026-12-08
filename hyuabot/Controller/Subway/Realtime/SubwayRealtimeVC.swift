@@ -33,7 +33,11 @@ class SubwayRealtimeVC: UIViewController {
     private let disposeBag = DisposeBag()
     private let contentView = SubwayRealtimeContentView()
     private var selectedTab: SubwayTabType = .line4
-    private var subscription: Disposable?
+    /// The source updates arrivals every 20 s, so polling faster only repeats the same answer.
+    private lazy var refreshScheduler = AutoRefreshScheduler(interval: 20) { [weak self] completion in
+        guard let self else { return completion() }
+        fetchSubwayRealtimeData(completion: completion)
+    }
     /// Whether the latest finished request failed. The error block shows only while no data is loaded for the
     /// current language (SubwayRealtimeTopState.resolve); otherwise the last arrivals stay on screen.
     private var lastRequestFailed = false
@@ -135,14 +139,24 @@ class SubwayRealtimeVC: UIViewController {
         }
         contentView.onRefresh = { [weak self] in
             AnalyticsManager.logSelect(.subwayRefresh)
-            self?.fetchSubwayRealtimeData()
+            self?.refreshScheduler.requestRefresh { [weak self] in self?.contentView.endRefreshing() }
         }
+        contentView.refreshButton.onTap = { [weak self] in
+            AnalyticsManager.logSelect(.subwayRefresh)
+            self?.refreshScheduler.requestRefresh()
+        }
+        refreshScheduler.onStateChange = { [weak self] in self?.contentView.refreshButton.apply($0) }
+        #if DEBUG
+            // Fixture screens do not poll; keep their screenshots free of the button.
+            contentView.refreshButton.isHidden = SubwayDebugFixture.activeMode != nil
+        #endif
         contentView.onRetry = { [weak self] in
-            guard let self else { return }
+            // A retry right after a failure must not wait out the 2 s gap (same as Android).
+            guard let self, refreshScheduler.acceptsManualRequest(ignoringGap: true) else { return }
             lastRequestFailed = false
             SubwayRealtimeData.shared.isLoading.accept(true)
             render()
-            fetchSubwayRealtimeData()
+            refreshScheduler.requestRefresh(ignoringGap: true)
         }
     }
 
@@ -317,7 +331,8 @@ class SubwayRealtimeVC: UIViewController {
         })
     }
 
-    private func fetchSubwayRealtimeData() {
+    /// `completion` runs once on the main actor when this request ends: applied, failed, or dropped as stale.
+    private func fetchSubwayRealtimeData(completion: (@MainActor () -> Void)? = nil) {
         let today = Foundation.Date.now
         let component = Calendar.current.component(.weekday, from: today)
         let weekday = (component == 1 || component == 7) ? "weekends" : "weekdays"
@@ -335,6 +350,7 @@ class SubwayRealtimeVC: UIViewController {
                 cachePolicy: .networkOnly
             )
             await MainActor.run {
+                defer { completion?() }
                 // A slow response from an earlier timer tick is still applied while the tab (and thus the keys) is unchanged.
                 let currentDay = Calendar.current.component(.weekday, from: .now)
                 let currentWeekday = (currentDay == 1 || currentDay == 7) ? "weekends" : "weekdays"
@@ -382,16 +398,12 @@ extension SubwayRealtimeVC {
         #if DEBUG
             guard SubwayDebugFixture.activeMode == nil else { return }
         #endif
-        fetchSubwayRealtimeData()
-        subscription = Observable<Int>.interval(.seconds(15), scheduler: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] _ in
-                self?.fetchSubwayRealtimeData()
-            })
+        // Fetches now, then every 20 s counted from the end of the previous fetch.
+        refreshScheduler.start()
     }
 
     private func stopPolling() {
-        subscription?.dispose()
-        subscription = nil
+        refreshScheduler.stop()
     }
 }
 
