@@ -52,6 +52,10 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = SettingsStyle.Color.background
+        // Card text sets its line height when built; a text size change rebuilds the cards at once.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Self, _: UITraitCollection) in
+            view.rerenderForTextSize()
+        }
         accessibilityIdentifier = "subway.root"
         setupUI()
     }
@@ -61,10 +65,33 @@ final class SubwayRealtimeContentView: UIView, UIScrollViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// What the last `render` drew. One poll renders three times (both transfer relays and the response);
+    /// identical calls leave the screen alone.
+    private struct Rendered: Equatable {
+        let tab: SubwayTabType
+        let isLoading: Bool
+        let sections: [SubwaySectionContent]
+        let top: SubwayRealtimeTopState
+        let splitSecond: Bool
+    }
+
+    private var rendered: Rendered?
+
+    private func rerenderForTextSize() {
+        guard let last = rendered else { return }
+        rendered = nil
+        cardsStack.arrangedSubviews.compactMap { $0 as? SubwaySectionCardView }.forEach { $0.invalidate() }
+        secondCard.invalidate()
+        render(tab: last.tab, isLoading: last.isLoading, sections: last.sections, top: last.top, splitSecond: last.splitSecond)
+    }
+
     func render(
         tab: SubwayTabType, isLoading: Bool, sections: [SubwaySectionContent], top: SubwayRealtimeTopState = .none,
         splitSecond: Bool = false
     ) {
+        let next = Rendered(tab: tab, isLoading: isLoading, sections: sections, top: top, splitSecond: splitSecond)
+        guard next != rendered else { return }
+        rendered = next
         let selected = tab == .line4 ? 0 : tab == .lineSuin ? 1 : 2
         // The tone follows the tab (SubwayScreen.kt): Line 4 blue, Suin yellow-brown, transfer brand.
         segmentView.tone = switch tab {

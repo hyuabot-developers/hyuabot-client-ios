@@ -30,7 +30,8 @@ final class SubwayRealtimeSkeletonListView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        setAnimating(window != nil)
+        // A hidden skeleton (data on screen) stays still; `render` starts it when loading shows it.
+        setAnimating(window != nil && !isHidden)
     }
 
     func setAnimating(_ animating: Bool) {
