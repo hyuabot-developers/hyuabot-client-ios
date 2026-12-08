@@ -58,6 +58,16 @@ final class SubwayTimetableHourBlockCell: UITableViewCell {
         line == .line4 ? SettingsStyle.Android.line4Surface : SettingsStyle.Android.suin
     }
 
+    /// The hour that holds the next train takes that train's line colour (a readable ink, not the line fill).
+    static func hourColor(for group: SubwayTimetableHourGroup) -> UIColor {
+        guard group.hasNext else { return SettingsStyle.Color.text }
+        switch group.rows.first(where: \.isNext)?.line {
+        case .suin: return SettingsStyle.Android.suinInk
+        case .line4: return SettingsStyle.Android.line4Ink
+        case nil: return SettingsStyle.Color.link
+        }
+    }
+
     static func columns(for category: UIContentSizeCategory) -> Int {
         category >= .extraExtraExtraLarge ? 3 : 4
     }
@@ -67,7 +77,7 @@ final class SubwayTimetableHourBlockCell: UITableViewCell {
         hourLabel.attributedText = SettingsStyle.attributedText(
             String(format: String(localized: "subway.c.timetable_hour"), String(format: "%02d", group.displayHour)),
             font: SettingsStyle.monospacedDigitFont(15, bold: true),
-            color: group.hasNext ? SettingsStyle.Color.link : SettingsStyle.Color.text, lineHeight: 20
+            color: Self.hourColor(for: group), lineHeight: 20
         )
         hourLabel.accessibilityLabel = group.accessibilityLabel
         grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -104,8 +114,8 @@ final class SubwayTimetableMinuteCell: UIView {
         isAccessibilityElement = true
         accessibilityLabel = row.accessibilityLabel
         accessibilityIdentifier = row.isNext ? "subway.timetable.next" : nil
-        let isSuin = row.line == .suin
-        let minuteColor: UIColor = row.isNext ? (isSuin ? SettingsStyle.Android.suin : .white) :
+        let nextInk = Self.nextInk(for: row.line)
+        let minuteColor: UIColor = row.isNext ? nextInk :
             (row.isPast ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.text)
         let minute = UILabel()
         minute.adjustsFontForContentSizeCategory = true
@@ -117,7 +127,7 @@ final class SubwayTimetableMinuteCell: UIView {
         destination.attributedText = SettingsStyle.attributedText(
             row.terminalName.isEmpty ? row.destination : row.terminalName,
             font: SettingsStyle.font(12, bold: row.isNext),
-            color: row.isNext ? .white : SettingsStyle.Color.secondaryText, lineHeight: 16, lineBreakMode: .byTruncatingTail
+            color: row.isNext ? nextInk : SettingsStyle.Color.secondaryText, lineHeight: 16, lineBreakMode: .byTruncatingTail
         )
         destination.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let destinationLine = UIStackView(arrangedSubviews: [destination])
@@ -130,7 +140,7 @@ final class SubwayTimetableMinuteCell: UIView {
             dot.layer.cornerRadius = 3
             if row.isNext {
                 dot.layer.borderWidth = 1.5
-                dot.layer.borderColor = UIColor.white.cgColor
+                dot.layer.borderColor = nextInk.cgColor
             }
             dot.snp.makeConstraints { $0.size.equalTo(6) }
             destinationLine.insertArrangedSubview(dot, at: 0)
@@ -157,9 +167,18 @@ final class SubwayTimetableMinuteCell: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Next train: the line's own fill, like the line badge (4호선 blue with white, 수인분당선 yellow with brown).
+    static func nextFill(for line: SubwayLine) -> UIColor {
+        line == .suin ? SettingsStyle.Android.suin : SettingsStyle.Android.line4Surface
+    }
+
+    static func nextInk(for line: SubwayLine) -> UIColor {
+        line == .suin ? SettingsStyle.Android.suinSurface : .white
+    }
+
     private func applyColors() {
         if row.isNext {
-            backgroundColor = row.line == .suin ? SettingsStyle.Android.suinSurface : SettingsStyle.Android.line4Surface
+            backgroundColor = Self.nextFill(for: row.line)
             layer.borderWidth = 0
         } else if row.isPast {
             backgroundColor = .clear
