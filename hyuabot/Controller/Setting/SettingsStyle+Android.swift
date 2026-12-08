@@ -118,6 +118,10 @@ extension SettingsStyle {
         /// Line colours as text on the page background (the yellow itself is too light to read there).
         static let line4Ink = adaptive(light: 0x0078A8, dark: 0x4FB8E6)
         static let suinInk = adaptive(light: 0x8A5A00, dark: 0xFABE00)
+
+        static func lineInk(_ line: SubwayLine) -> UIColor {
+            line == .suin ? suinInk : line4Ink
+        }
         static let suinSurface = hex(0x3D2A00)
         static let heroLastInk = hex(0xD70015)
         static let heroDelayInk = hex(0x8F4A00)

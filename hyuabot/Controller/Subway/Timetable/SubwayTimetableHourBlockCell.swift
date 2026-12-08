@@ -61,11 +61,7 @@ final class SubwayTimetableHourBlockCell: UITableViewCell {
     /// The hour that holds the next train takes that train's line colour (a readable ink, not the line fill).
     static func hourColor(for group: SubwayTimetableHourGroup) -> UIColor {
         guard group.hasNext else { return SettingsStyle.Color.text }
-        switch group.rows.first(where: \.isNext)?.line {
-        case .suin: return SettingsStyle.Android.suinInk
-        case .line4: return SettingsStyle.Android.line4Ink
-        case nil: return SettingsStyle.Color.link
-        }
+        return group.rows.first(where: \.isNext).map { SettingsStyle.Android.lineInk($0.line) } ?? SettingsStyle.Color.link
     }
 
     static func columns(for category: UIContentSizeCategory) -> Int {
@@ -143,6 +139,8 @@ final class SubwayTimetableMinuteCell: UIView {
                 dot.layer.borderColor = nextInk.cgColor
             }
             dot.snp.makeConstraints { $0.size.equalTo(6) }
+            // The label's line-height baseline shift puts the glyphs about 1pt below the box centre.
+            dot.transform = CGAffineTransform(translationX: 0, y: 1)
             destinationLine.insertArrangedSubview(dot, at: 0)
         }
         let stack = UIStackView(arrangedSubviews: [minute, destinationLine])

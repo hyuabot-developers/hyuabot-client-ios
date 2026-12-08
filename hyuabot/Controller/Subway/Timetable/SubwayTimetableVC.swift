@@ -67,7 +67,7 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: animated)
-        navigationController?.navigationBar.tintColor = SettingsStyle.Color.link
+        navigationController?.navigationBar.tintColor = SettingsStyle.Android.lineInk(line)
         configureNavigationBar()
     }
 
@@ -120,7 +120,7 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         appearance.configureWithTransparentBackground()
         appearance.shadowColor = .clear
         appearance.backButtonAppearance.normal.titleTextAttributes = [
-            .font: SettingsStyle.font(17), .foregroundColor: SettingsStyle.Color.link
+            .font: SettingsStyle.font(17), .foregroundColor: SettingsStyle.Android.lineInk(line)
         ]
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
