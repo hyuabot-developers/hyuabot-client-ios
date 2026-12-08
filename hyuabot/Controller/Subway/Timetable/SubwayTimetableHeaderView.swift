@@ -116,9 +116,10 @@ final class SubwayTimetableHeaderView: UIView {
         foldContainer.isHidden = !ready || hiddenPastCount <= 0
         if hiddenPastCount > 0 {
             var configuration = foldButton.configuration ?? .plain()
+            configuration.baseForegroundColor = SettingsStyle.Android.lineInk(line)
             configuration.attributedTitle = AttributedString(SettingsStyle.attributedText(
                 String(format: String(localized: "subway.timetable.fold.%lld"), hiddenPastCount),
-                font: SettingsStyle.monospacedDigitFont(15, bold: true), color: SettingsStyle.Color.link, lineHeight: 20
+                font: SettingsStyle.monospacedDigitFont(15, bold: true), color: SettingsStyle.Android.lineInk(line), lineHeight: 20
             ))
             foldButton.configuration = configuration
         }
