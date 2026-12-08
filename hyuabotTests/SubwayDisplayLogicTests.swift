@@ -36,6 +36,32 @@ final class SubwayDisplayLogicTests: XCTestCase {
         XCTAssertEqual(realtime.subtitle, String(format: String(localized: "subway.realtime.status.entering.%@"), "Station"))
     }
 
+    func testDelayBadgeShowsOnlyForRealtimeTrainsAtOrAboveTheThreshold() {
+        let threshold = SubwayDisplayLogic.delayThresholdMinutes
+        let late = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: 17))
+        XCTAssertEqual(late.delayText, String(format: String(localized: "subway.realtime.delay.%lld"), 17))
+        XCTAssertEqual(
+            SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: threshold)).delayText,
+            String(format: String(localized: "subway.realtime.delay.%lld"), threshold)
+        )
+        // Noise, early trains, unknown delays and timetable rows show nothing.
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: threshold - 1)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: -4)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: nil)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: false, delay: 17)).delayText)
+    }
+
+    func testDelayIsAnnouncedBeforeTheLastTrainSuffixAndDoesNotChangeMinutes() {
+        let plain = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, last: true, status: 1))
+        let late = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, last: true, status: 1, delay: 12))
+        let delay = String(format: String(localized: "subway.realtime.delay.%lld"), 12)
+        XCTAssertTrue(late.accessibilityLabel.contains(", \(delay), \(String(localized: "subway.chip.last"))"))
+        XCTAssertFalse(plain.accessibilityLabel.contains(delay))
+        // The position-based minutes already include the delay; it must not be added again.
+        XCTAssertEqual(late.minutesText, plain.minutesText)
+        XCTAssertEqual(late.minutes, 5)
+    }
+
     func testPositionTextRejectsMissingValuesAndMapsStatuses() {
         XCTAssertNil(SubwayDisplayLogic.positionText(location: nil, status: 1))
         XCTAssertNil(SubwayDisplayLogic.positionText(location: "", status: 1))
@@ -207,14 +233,17 @@ final class SubwayDisplayLogicTests: XCTestCase {
         )
     }
 
-    private func info(minutes: Int, realtime: Bool, last: Bool = false, status: Int? = nil) -> SubwayArrivalInfo {
+    private func info(
+        minutes: Int, realtime: Bool, last: Bool = false, status: Int? = nil, delay: Int? = nil
+    ) -> SubwayArrivalInfo {
         SubwayArrivalInfo(
             terminalName: "Terminal",
             minutes: minutes,
             isRealtime: realtime,
             isLast: last,
             status: status,
-            location: status == nil ? nil : "Station"
+            location: status == nil ? nil : "Station",
+            delayMinutes: delay
         )
     }
 }

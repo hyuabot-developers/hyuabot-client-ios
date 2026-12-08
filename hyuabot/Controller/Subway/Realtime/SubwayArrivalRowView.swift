@@ -12,6 +12,7 @@ final class SubwayArrivalRowView: UIView {
 
     private let destinationLabel = UILabel()
     private let lastTrainLabel = HYUPaddedLabel()
+    private let delayLabel = HYUPaddedLabel()
     private let subtitleLabel = UILabel()
     private let minutesLabel = UILabel()
     private let separator = UIView()
@@ -41,6 +42,9 @@ final class SubwayArrivalRowView: UIView {
 
         lastTrainLabel.text = String(localized: "subway.chip.last")
         lastTrainLabel.isHidden = !model.isLast
+
+        delayLabel.text = model.delayText
+        delayLabel.isHidden = model.delayText == nil
 
         subtitleLabel.font = SettingsStyle.font(13)
         subtitleLabel.textColor = SettingsStyle.Color.secondaryText
@@ -91,7 +95,18 @@ final class SubwayArrivalRowView: UIView {
         lastTrainLabel.setContentHuggingPriority(.required, for: .horizontal)
         lastTrainLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let titleLine = UIStackView(arrangedSubviews: [destinationLabel, lastTrainLabel])
+        // Delay badge: same pill as the last-train badge, in the accent colour so the two read apart.
+        delayLabel.padding = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        delayLabel.font = SettingsStyle.font(12, bold: true)
+        delayLabel.textColor = SettingsStyle.Android.accentText
+        delayLabel.backgroundColor = SettingsStyle.Color.background
+        delayLabel.layer.cornerRadius = 11
+        delayLabel.clipsToBounds = true
+        delayLabel.snp.makeConstraints { $0.height.greaterThanOrEqualTo(22) }
+        delayLabel.setContentHuggingPriority(.required, for: .horizontal)
+        delayLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let titleLine = UIStackView(arrangedSubviews: [destinationLabel, delayLabel, lastTrainLabel])
         titleLine.axis = .horizontal
         titleLine.alignment = .center
         titleLine.spacing = 6

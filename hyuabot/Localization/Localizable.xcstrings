@@ -30175,6 +30175,35 @@
         }
       }
     },
+    "subway.realtime.delay.%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min late"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分遅れ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 지연"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "晚点%lld分钟"
+          }
+        }
+      }
+    },
     "subway.realtime.departed.%lld.%@" : {
       "extractionState" : "stale",
       "localizations" : {

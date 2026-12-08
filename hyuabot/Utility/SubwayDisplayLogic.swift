@@ -55,6 +55,8 @@ struct SubwayArrivalInfo: Equatable {
     let isLast: Bool
     let status: Int?
     let location: String?
+    /// Minutes behind the timetable at the train's current station; nil when unknown.
+    var delayMinutes: Int?
 }
 
 struct SubwayArrivalRowModel: Equatable {
@@ -67,6 +69,8 @@ struct SubwayArrivalRowModel: Equatable {
     let accessibilityLabel: String
     /// Raw minutes, for the hero's big number.
     var minutes: Int = 0
+    /// "17분 지연"; nil unless the train is realtime and at least `SubwayDisplayLogic.delayThresholdMinutes` behind.
+    var delayText: String?
 }
 
 struct SubwayTransferLegInfo: Equatable {
@@ -202,6 +206,15 @@ enum SubwayDisplayLogic {
         return String(format: String(localized: String.LocalizationValue(key)), location)
     }
 
+    /// The delay is measured against the departure time and rounded, so a minute or two is noise. Early trains
+    /// and unknown delays show nothing.
+    static let delayThresholdMinutes = 3
+
+    static func delayText(_ info: SubwayArrivalInfo) -> String? {
+        guard info.isRealtime, let delay = info.delayMinutes, delay >= delayThresholdMinutes else { return nil }
+        return String(format: String(localized: "subway.realtime.delay.%lld"), delay)
+    }
+
     static func arrivalRow(_ info: SubwayArrivalInfo) -> SubwayArrivalRowModel {
         let destination = String(format: String(localized: "subway.transfer.destination.%@"), info.terminalName)
         let isSoon = info.isRealtime && (info.status == 3 || info.minutes <= 1)
@@ -212,6 +225,8 @@ enum SubwayDisplayLogic {
             String(localized: "subway.realtime.a11y.timetable")
         let suffix = subtitle.map { ", \($0)" } ?? ""
         let last = info.isLast ? ", " + String(localized: "subway.chip.last") : ""
+        let delayText = delayText(info)
+        let delay = delayText.map { ", \($0)" } ?? ""
         return SubwayArrivalRowModel(
             destination: destination,
             minutesText: minutesText,
@@ -219,8 +234,9 @@ enum SubwayDisplayLogic {
             isRealtime: info.isRealtime,
             isSoon: isSoon,
             isLast: info.isLast,
-            accessibilityLabel: "\(destination) \(minutesText)\(suffix)\(last)",
-            minutes: info.minutes
+            accessibilityLabel: "\(destination) \(minutesText)\(suffix)\(delay)\(last)",
+            minutes: info.minutes,
+            delayText: delayText
         )
     }
 

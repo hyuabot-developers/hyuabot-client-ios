@@ -55,9 +55,9 @@
                 ]
             case (.line4, .down):
                 return [
-                    arrival("오이도", 1, true, 3, "상록수"),
-                    arrival("안산", 6, true, 1, "반월"),
-                    arrival("오이도", 13, true, 2, "수리산"),
+                    arrival("오이도", 1, true, 3, "상록수", delay: 17),
+                    arrival("안산", 6, true, 1, "반월", delay: 12),
+                    arrival("오이도", 13, true, 2, "수리산", delay: 2),
                     arrival("오이도", 22, false)
                 ]
             case (.suin, .up):
@@ -195,7 +195,8 @@
             _ isRealtime: Bool,
             _ status: Int? = nil,
             _ location: String? = nil,
-            isLast: Bool = false
+            isLast: Bool = false,
+            delay: Int? = nil
         ) -> SubwayArrivalInfo {
             SubwayArrivalInfo(
                 terminalName: terminalName,
@@ -203,7 +204,8 @@
                 isRealtime: isRealtime,
                 isLast: isLast,
                 status: status,
-                location: location
+                location: location,
+                delayMinutes: delay
             )
         }
 

@@ -114,6 +114,7 @@ extension SettingsStyle {
         static let line4Surface = hex(0x0078A8)
         static let suinSurface = hex(0x3D2A00)
         static let heroLastInk = hex(0xD70015)
+        static let heroDelayInk = hex(0x8F4A00)
 
         // MARK: Shuttle (ShuttleStyle.kt)
 

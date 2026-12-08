@@ -399,7 +399,8 @@ extension SubwayArrivalInfo {
             isRealtime: entry.isRealtime,
             isLast: entry.isLast ?? false,
             status: entry.status,
-            location: entry.location
+            location: entry.location,
+            delayMinutes: entry.delayMinutes
         )
     }
 }

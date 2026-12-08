@@ -204,6 +204,7 @@ final class SubwayHeroView: UIView {
         destinationLine.axis = .horizontal
         destinationLine.alignment = .center
         destinationLine.spacing = 6
+        if let delayText = row.delayText { destinationLine.addArrangedSubview(makeSubwayHeroDelayBadge(delayText)) }
         if row.isLast { destinationLine.addArrangedSubview(makeSubwayHeroLastBadge()) }
         column.addArrangedSubview(destinationLine)
         if let subtitle = row.subtitle {
@@ -239,6 +240,22 @@ final class SubwayHeroView: UIView {
         text.append(NSAttributedString(string: String(localized: "subway.c.minutes_unit"), attributes: unit))
         return text
     }
+}
+
+/// Delay badge on the hero: the same white capsule as the last-train badge, in the amber ink.
+private func makeSubwayHeroDelayBadge(_ text: String) -> UIView {
+    let badge = HYUPaddedLabel()
+    badge.padding = UIEdgeInsets(top: 0, left: 7, bottom: 0, right: 7)
+    badge.text = text
+    badge.font = SettingsStyle.font(12, bold: true)
+    badge.textColor = SettingsStyle.Android.heroDelayInk
+    badge.backgroundColor = .white
+    badge.layer.cornerRadius = 10
+    badge.clipsToBounds = true
+    badge.snp.makeConstraints { $0.height.greaterThanOrEqualTo(20) }
+    badge.setContentHuggingPriority(.required, for: .horizontal)
+    badge.setContentCompressionResistancePriority(.required, for: .horizontal)
+    return badge
 }
 
 /// Android SubwayHeroLastBadge: white capsule, #D70015 text (same in dark), 20 high, 7 padding.
