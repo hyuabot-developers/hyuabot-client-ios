@@ -249,4 +249,23 @@ final class SubwayDisplayLogicTests: XCTestCase {
             delayMinutes: delay
         )
     }
+
+    func testMergedArrivalsAreChronologicalAndTagged() {
+        func info(_ name: String, _ minutes: Int, realtime: Bool) -> SubwayArrivalInfo {
+            SubwayArrivalInfo(terminalName: name, minutes: minutes, isRealtime: realtime, isLast: false, status: nil, location: nil)
+        }
+        let merged = SubwayDisplayLogic.mergedArrivals(
+            line4: [info("오이도", 3, realtime: false), info("오이도", 9, realtime: true)],
+            suin: [info("인천", 3, realtime: true), info("인천", 6, realtime: false)]
+        )
+        XCTAssertEqual(merged.map(\.minutes), [3, 3, 6, 9])
+        // At the same minute the realtime train comes first.
+        XCTAssertEqual(merged.map(\.terminalName), ["인천", "오이도", "인천", "오이도"])
+        XCTAssertEqual(merged.map(\.line), [.suin, .line4, .suin, .line4])
+        let row = SubwayDisplayLogic.arrivalRow(merged[0])
+        XCTAssertEqual(row.line, .suin)
+        XCTAssertTrue(row.accessibilityLabel.hasPrefix(SubwayDisplayLogic.routeLine(.suin).name))
+        // Unmerged lists carry no line.
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info("오이도", 5, realtime: true)).line)
+    }
 }

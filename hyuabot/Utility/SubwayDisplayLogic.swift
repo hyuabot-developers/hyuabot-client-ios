@@ -57,6 +57,8 @@ struct SubwayArrivalInfo: Equatable {
     let location: String?
     /// Minutes behind the timetable at the train's current station; nil when unknown.
     var delayMinutes: Int?
+    /// The line of the train, set only on merged lists (4호선 + 수인분당선) where rows need a line marker.
+    var line: SubwayLine?
 }
 
 struct SubwayArrivalRowModel: Equatable {
@@ -71,6 +73,8 @@ struct SubwayArrivalRowModel: Equatable {
     var minutes: Int = 0
     /// "17분 지연"; nil unless the train is realtime and at least `SubwayDisplayLogic.delayThresholdMinutes` behind.
     var delayText: String?
+    /// Set only on merged lists; the row shows a dot in this line's colour before the destination.
+    var line: SubwayLine?
 }
 
 struct SubwayTransferLegInfo: Equatable {
@@ -231,6 +235,7 @@ enum SubwayDisplayLogic {
             String(localized: "subway.realtime.a11y.timetable")
         let suffix = subtitle.map { ", \($0)" } ?? ""
         let last = info.isLast ? ", " + String(localized: "subway.chip.last") : ""
+        let linePrefix = info.line.map { routeLine($0).name + " " } ?? ""
         let delayText = delayText(info)
         let delay = delayAccessibilityText(info).map { ", \($0)" } ?? ""
         return SubwayArrivalRowModel(
@@ -240,9 +245,10 @@ enum SubwayDisplayLogic {
             isRealtime: info.isRealtime,
             isSoon: isSoon,
             isLast: info.isLast,
-            accessibilityLabel: "\(destination) \(minutesText)\(suffix)\(delay)\(last)",
+            accessibilityLabel: "\(linePrefix)\(destination) \(minutesText)\(suffix)\(delay)\(last)",
             minutes: info.minutes,
-            delayText: delayText
+            delayText: delayText,
+            line: info.line
         )
     }
 
@@ -299,6 +305,25 @@ enum SubwayDisplayLogic {
 
     static func lineSections(line: SubwayLine, up: [SubwayArrivalInfo], down: [SubwayArrivalInfo]) -> [SubwaySectionContent] {
         [section(line: line, heading: .up, arrivals: up), section(line: line, heading: .down, arrivals: down)]
+    }
+
+    /// The 안산·오이도 방면 list: 4호선 and 수인분당선 downbound trains in one chronological list, like its
+    /// timetable page. Each row carries its line. At equal minutes a realtime train comes before a timetable one,
+    /// then 4호선 before 수인분당선, matching the backend ordering.
+    static func mergedArrivals(line4: [SubwayArrivalInfo], suin: [SubwayArrivalInfo]) -> [SubwayArrivalInfo] {
+        let tagged = line4.map { with($0, line: .line4) } + suin.map { with($0, line: .suin) }
+        return tagged.enumerated().sorted { lhs, rhs in
+            let (first, second) = (lhs.element, rhs.element)
+            if first.minutes != second.minutes { return first.minutes < second.minutes }
+            if first.isRealtime != second.isRealtime { return first.isRealtime }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    private static func with(_ info: SubwayArrivalInfo, line: SubwayLine) -> SubwayArrivalInfo {
+        var copy = info
+        copy.line = line
+        return copy
     }
 
     static func transferSections(
