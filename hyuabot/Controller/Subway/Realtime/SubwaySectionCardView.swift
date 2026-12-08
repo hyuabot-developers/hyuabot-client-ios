@@ -61,7 +61,17 @@ final class SubwaySectionCardView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// The content on screen. Polls render the same trains several times a tick; those keep the rows as they are.
+    private var configured: SubwaySectionContent?
+
+    /// Makes the next `configure` rebuild even with the same content (after a text size change).
+    func invalidate() {
+        configured = nil
+    }
+
     func configure(_ content: SubwaySectionContent) {
+        guard content != configured else { return }
+        configured = content
         switch content.badge {
         case let .line(route):
             badgeView.isHidden = false

@@ -343,11 +343,8 @@ enum SubwayDisplayLogic {
 
     private static func clockText(after minutes: Int, now: Date, calendar: Calendar) -> String {
         let date = calendar.date(byAdding: .minute, value: minutes, to: now) ?? now
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        // Runs for every transfer row on every render: read the hour and minute instead of building a DateFormatter.
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", components.hour ?? 0, components.minute ?? 0)
     }
 }

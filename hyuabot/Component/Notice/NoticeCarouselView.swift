@@ -67,6 +67,13 @@ class NoticeCarouselView: UIView {
     }
 
     func setupUI(with notices: [Notice]) {
+        // Polls republish the same notices every 10-15 s. Keep the page, the cells and the timer as they are
+        // so the carousel does not jump back to the first notice.
+        // A screen that stopped the timer on disappear restarts it here.
+        if notices == self.notices, !collectionView.isHidden {
+            if timer == nil { startAutoScroll() }
+            return
+        }
         self.notices = notices
         currentIndex = 0
         setLoading(false)

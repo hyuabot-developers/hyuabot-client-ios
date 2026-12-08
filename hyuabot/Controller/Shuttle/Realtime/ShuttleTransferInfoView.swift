@@ -574,6 +574,14 @@ private final class TransferRowView: UIView {
 
 // swiftlint:disable:next type_body_length
 final class ShuttleTransferInfoView: UIView {
+    /// Height at the current width, to tell whether a re-setup changed the row layout.
+    var fittedHeight: CGFloat {
+        systemLayoutSizeFitting(
+            CGSize(width: bounds.width, height: 0),
+            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+        ).height
+    }
+
     var onHeightChange: (() -> Void)?
 
     private let emptyRowsGraceInterval: TimeInterval = 60

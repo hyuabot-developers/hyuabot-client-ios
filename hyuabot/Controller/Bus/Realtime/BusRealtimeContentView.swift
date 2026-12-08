@@ -67,6 +67,10 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = SettingsStyle.Color.background
+        // Card text sets its line height when built; a text size change rebuilds the cards at once.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Self, _: UITraitCollection) in
+            view.rerenderForTextSize()
+        }
         setupScrollView()
         setupSettingsButton()
         setupContent()
@@ -82,10 +86,31 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// What the last `render` drew. A 15 s poll renders three times (relay, loading flag, response), usually with
+    /// the same arrivals; those calls keep the views as they are.
+    private struct Rendered: Equatable {
+        let tab: BusRealtimeType
+        let specs: [BusRealtimeSectionSpec]
+        let contents: [BusSectionContent]
+        let top: BusRealtimeTopState
+    }
+
+    private var rendered: Rendered?
+
+    private func rerenderForTextSize() {
+        guard let last = rendered else { return }
+        rendered = nil
+        render(tab: last.tab, specs: last.specs, contents: last.contents, top: last.top)
+    }
+
     func render(
         tab: BusRealtimeType, specs: [BusRealtimeSectionSpec], contents: [BusSectionContent],
         top: BusRealtimeTopState = .loading
     ) {
+        let next = Rendered(tab: tab, specs: specs, contents: contents, top: top)
+        guard next != rendered else { return }
+        let previous = rendered
+        rendered = next
         let selected: Int
         switch tab {
         case .city: selected = 0
@@ -95,7 +120,15 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         // The tone follows the tab (BusScreen.kt): City is green, Gangnam and Suwon are red.
         segmentView.tone = tab == .city ? SettingsStyle.Android.busGreenTone : SettingsStyle.Android.busRedTone
         segmentView.configure(items: segmentItems, selected: selected)
-        renderTop(top)
+        if previous?.top != top { renderTop(top) }
+        // Same cards as before (same tab and stops): reconfigure only the cards whose arrivals changed.
+        let cards = cardsStack.arrangedSubviews.compactMap { $0 as? BusSectionCardView }
+        if let previous, previous.specs == specs, cards.count == contents.count {
+            for (index, content) in contents.enumerated() where previous.contents[index] != content {
+                cards[index].configure(content)
+            }
+            return
+        }
         cardsStack.arrangedSubviews.forEach { view in
             cardsStack.removeArrangedSubview(view)
             view.removeFromSuperview()
