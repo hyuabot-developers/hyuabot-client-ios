@@ -50,6 +50,8 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Cell text sets its line height when built; a text size change redraws the list at once.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self], action: #selector(textSizeChanged))
         view.backgroundColor = SettingsStyle.Color.background
         SettingsNavigationStyle.apply(to: self, largeTitle: true)
         navigationItem.title = String(localized: "tabbar.readingroom")
@@ -191,7 +193,8 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     }
 
     private func observeSubjects() {
-        isLoading.subscribe(onNext: { [weak self] loading in
+        // Every 15 s poll sets the rooms and then the loading flag again; unchanged values leave the list alone.
+        isLoading.distinctUntilChanged().subscribe(onNext: { [weak self] loading in
             guard let self else { return }
             var isLoading = loading
             #if DEBUG
@@ -201,7 +204,7 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
             self.readingRoomView.reloadDataPreservingScrollPosition()
             self.footerView.isHidden = isLoading || self.roomSubject.value.isEmpty
         }).disposed(by: disposeBag)
-        roomSubject.subscribe(onNext: { [weak self] _ in
+        roomSubject.distinctUntilChanged().subscribe(onNext: { [weak self] _ in
             self?.readingRoomView.reloadDataPreservingScrollPosition()
             self?.footerView.isHidden = self?.showsSkeleton == true || self?.roomSubject.value.isEmpty == true
         }).disposed(by: disposeBag)
@@ -269,5 +272,12 @@ extension ReadingRoomVC: UITableViewDelegate, UITableViewDataSource {
             }
         )
         return cell
+    }
+}
+
+extension ReadingRoomVC {
+    @objc
+    fileprivate func textSizeChanged() {
+        readingRoomView.reloadDataPreservingScrollPosition()
     }
 }

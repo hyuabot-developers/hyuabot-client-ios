@@ -62,7 +62,7 @@ final class DepartureListViewModel: ObservableObject {
                 after: GraphQLNullable.some(formatter.string(from: .now))
             ))
             guard let data = response.data else {
-                if items.isEmpty { loadState = .failed }
+                if items.isEmpty, loadState != .failed { loadState = .failed }
                 return
             }
 
@@ -84,10 +84,14 @@ final class DepartureListViewModel: ObservableObject {
                 }
             }
 
-            items = fetchedItems.sorted(by: { $0.order.time < $1.order.time })
-            loadState = items.isEmpty ? .empty : .loaded
+            // Assigning a @Published value redraws the list even when it is equal. The minute countdown has its own
+            // TimelineView, so an unchanged poll publishes nothing.
+            let sorted = fetchedItems.sorted(by: { $0.order.time < $1.order.time })
+            if sorted != items { items = sorted }
+            let state: LoadState = sorted.isEmpty ? .empty : .loaded
+            if state != loadState { loadState = state }
         } catch {
-            if items.isEmpty { loadState = .failed }
+            if items.isEmpty, loadState != .failed { loadState = .failed }
         }
     }
 }
