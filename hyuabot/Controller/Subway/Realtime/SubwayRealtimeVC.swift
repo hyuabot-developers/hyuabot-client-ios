@@ -164,7 +164,11 @@ class SubwayRealtimeVC: UIViewController {
         let sections: [SubwaySectionContent]
         switch selectedTab {
         case .line4:
-            sections = SubwayDisplayLogic.lineSections(line: .line4, up: arrivals(.line4, .up), down: arrivals(.line4, .down))
+            sections = SubwayDisplayLogic.lineSections(
+                line: .line4,
+                up: arrivals(.line4, .up),
+                down: SubwayDisplayLogic.mergedArrivals(line4: arrivals(.line4, .down), suin: arrivals(.suin, .down))
+            )
         case .lineSuin:
             sections = SubwayDisplayLogic.lineSections(line: .suin, up: arrivals(.suin, .up), down: arrivals(.suin, .down))
         case .transfer:
@@ -399,7 +403,8 @@ extension SubwayArrivalInfo {
             isRealtime: entry.isRealtime,
             isLast: entry.isLast ?? false,
             status: entry.status,
-            location: entry.location
+            location: entry.location,
+            delayMinutes: entry.delayMinutes
         )
     }
 }

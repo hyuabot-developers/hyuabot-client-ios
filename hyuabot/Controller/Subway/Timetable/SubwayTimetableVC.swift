@@ -8,19 +8,22 @@ import SnapKit
 import UIKit
 
 class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDelegate {
-    private let line: SubwayLine
-    private let heading: SubwayHeadingEnum
-    private let merged: Bool
-    private let now: Foundation.Date
-    private var today: SubwayDayType
-    private var day: SubwayDayType
-    private var expanded = false
+    let line: SubwayLine
+    let heading: SubwayHeadingEnum
+    let merged: Bool
+    var now: Foundation.Date
+    var today: SubwayDayType
+    var day: SubwayDayType
+    var expanded = false
     private var isLoading = true
     private var isFailed = false
-    private var weekdays: [SubwayTimetableDeparture] = []
-    private var weekends: [SubwayTimetableDeparture] = []
+    var weekdays: [SubwayTimetableDeparture] = []
+    var weekends: [SubwayTimetableDeparture] = []
     private var layout = SubwayTimetableLayout(hiddenPastCount: 0, groups: [])
     private var lastTableWidth: CGFloat = 0
+    /// Minutes behind the timetable per train number, from the realtime arrivals (today's trains only).
+    var delays: [String: Int] = [:]
+    var delayTimer: Timer?
     private let tableView = UITableView(frame: .zero, style: .grouped)
     private let header = SubwayTimetableHeaderView()
     private let footer = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: 40))
@@ -62,12 +65,19 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         logScreenView(.subwayTimetable)
+        startDelayRefresh()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        delayTimer?.invalidate()
+        delayTimer = nil
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: animated)
-        navigationController?.navigationBar.tintColor = SettingsStyle.Color.link
+        navigationController?.navigationBar.tintColor = SettingsStyle.Android.lineInk(line)
         configureNavigationBar()
     }
 
@@ -120,7 +130,7 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         appearance.configureWithTransparentBackground()
         appearance.shadowColor = .clear
         appearance.backButtonAppearance.normal.titleTextAttributes = [
-            .font: SettingsStyle.font(17), .foregroundColor: SettingsStyle.Color.link
+            .font: SettingsStyle.font(17), .foregroundColor: SettingsStyle.Android.lineInk(line)
         ]
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
@@ -205,13 +215,18 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
         suinRows: [SubwayTimetablePageQuery.Data.Subway.Timetable],
         day: SubwayDayType
     ) -> [SubwayTimetableDeparture] {
+        // Tag the rows with the page's own line: the next-train cell takes its colour from it.
         let line4 = SubwayDisplayLogic.departures(
-            rows.filter { $0.weekday == day.apiValue }.map { (time: $0.time, terminalName: $0.terminal.name) },
-            line: .line4
+            withTrainNumbers: rows.filter { $0.weekday == day.apiValue }.map {
+                SubwayTimetableInput(time: $0.time, terminalName: $0.terminal.name, trainNumber: $0.trainNumber)
+            },
+            line: line
         )
         guard merged else { return line4 }
         let suin = SubwayDisplayLogic.departures(
-            suinRows.filter { $0.weekday == day.apiValue }.map { (time: $0.time, terminalName: $0.terminal.name) },
+            withTrainNumbers: suinRows.filter { $0.weekday == day.apiValue }.map {
+                SubwayTimetableInput(time: $0.time, terminalName: $0.terminal.name, trainNumber: $0.trainNumber)
+            },
             line: .suin
         )
         return SubwayDisplayLogic.merged([line4, suin])
@@ -220,19 +235,20 @@ class SubwayTimetableVC: UIViewController, UITableViewDataSource, UITableViewDel
     #if DEBUG
         private func fixtureDepartures(day: SubwayDayType) -> [SubwayTimetableDeparture] {
             let primary = SubwayDebugFixture.departures(line: line, heading: heading, day: day)
-            guard merged else { return primary }
+            guard merged else { return tagged(primary) }
             let suin = SubwayDebugFixture.departures(line: .suin, heading: .down, day: day)
-            return SubwayDisplayLogic.merged([primary, suin])
+            return tagged(SubwayDisplayLogic.merged([primary, suin]))
         }
     #endif
 
-    private func render() {
+    func render() {
         let list = day == .weekdays ? weekdays : weekends
         layout = SubwayDisplayLogic.timetableLayout(
             list,
             nowMinutes: day == today ? SubwayDisplayLogic.nowMinutes(now) : nil,
             expanded: expanded,
-            merged: merged
+            merged: merged,
+            delays: delays
         )
         header.configure(
             line: line, heading: heading, day: day, isLoading: isLoading, isFailed: isFailed,

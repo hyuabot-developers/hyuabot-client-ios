@@ -30175,6 +30175,64 @@
         }
       }
     },
+    "subway.realtime.delay.%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min late"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分遅れ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 지연"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "晚点%lld分钟"
+          }
+        }
+      }
+    },
+    "subway.realtime.delay.a11y.%lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld minutes behind the timetable"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時刻表より%lld分遅れ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시간표보다 %lld분 지연"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比时刻表晚点%lld分钟"
+          }
+        }
+      }
+    },
     "subway.realtime.departed.%lld.%@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -31673,6 +31731,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%02lld:%02lld 出发"
+          }
+        }
+      }
+    },
+    "subway.timetable.a11y.delay.%lld.%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld minutes late, scheduled %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分遅れ、時刻表%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 지연, 시간표 %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "晚点%lld分钟，时刻表%@"
           }
         }
       }

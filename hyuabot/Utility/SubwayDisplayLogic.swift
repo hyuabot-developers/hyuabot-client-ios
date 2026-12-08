@@ -55,6 +55,10 @@ struct SubwayArrivalInfo: Equatable {
     let isLast: Bool
     let status: Int?
     let location: String?
+    /// Minutes behind the timetable at the train's current station; nil when unknown.
+    var delayMinutes: Int?
+    /// The line of the train, set only on merged lists (4호선 + 수인분당선) where rows need a line marker.
+    var line: SubwayLine?
 }
 
 struct SubwayArrivalRowModel: Equatable {
@@ -67,6 +71,10 @@ struct SubwayArrivalRowModel: Equatable {
     let accessibilityLabel: String
     /// Raw minutes, for the hero's big number.
     var minutes: Int = 0
+    /// "17분 지연"; nil unless the train is realtime and at least `SubwayDisplayLogic.delayThresholdMinutes` behind.
+    var delayText: String?
+    /// Set only on merged lists; the row shows a dot in this line's colour before the destination.
+    var line: SubwayLine?
 }
 
 struct SubwayTransferLegInfo: Equatable {
@@ -130,44 +138,6 @@ struct SubwaySectionContent: Equatable {
     }
 }
 
-struct SubwayTimetableDeparture: Equatable {
-    let minutes: Int
-    let terminalName: String
-    let line: SubwayLine
-    let isFirst: Bool
-    let isLast: Bool
-}
-
-struct SubwayTimetableRowModel: Equatable {
-    let timeText: String
-    let destination: String
-    let line: SubwayLine
-    let isPast: Bool
-    let isNext: Bool
-    let nextText: String?
-    let isFirst: Bool
-    let isLast: Bool
-    let accessibilityLabel: String
-    /// Destination without the "행" suffix, for the narrow timetable grid cell.
-    var terminalName: String = ""
-
-    /// "%02d" minute shown in the grid cell.
-    var minuteText: String { String(timeText.suffix(2)) }
-}
-
-struct SubwayTimetableHourGroup: Equatable {
-    let hour: Int
-    let title: String
-    let accessibilityLabel: String
-    let rows: [SubwayTimetableRowModel]
-
-    /// Hour shown in the hour column: after-midnight blocks read as "00시" (Android hour % 24).
-    var displayHour: Int { hour % 24 }
-    var hasNext: Bool { rows.contains(where: \.isNext) }
-}
-
-struct SubwayTimetableLayout: Equatable { let hiddenPastCount: Int; let groups: [SubwayTimetableHourGroup] }
-
 enum SubwayDisplayLogic {
     static let maxTransferRoutesPerSection = 4
     /// Android directionRows: at most four trains per direction card.
@@ -202,6 +172,21 @@ enum SubwayDisplayLogic {
         return String(format: String(localized: String.LocalizationValue(key)), location)
     }
 
+    /// Any delay shows. The value is measured against the departure time and rounded, so a minute or two can be
+    /// the train simply having just arrived. Early trains (zero or negative) and unknown delays show nothing.
+    static let delayThresholdMinutes = 1
+
+    static func delayText(_ info: SubwayArrivalInfo) -> String? {
+        guard info.isRealtime, let delay = info.delayMinutes, delay >= delayThresholdMinutes else { return nil }
+        return String(format: String(localized: "subway.realtime.delay.%lld"), delay)
+    }
+
+    /// Read aloud instead of the badge text: the arrival minutes are announced just before, so say what the number is.
+    static func delayAccessibilityText(_ info: SubwayArrivalInfo) -> String? {
+        guard delayText(info) != nil, let delay = info.delayMinutes else { return nil }
+        return String(format: String(localized: "subway.realtime.delay.a11y.%lld"), delay)
+    }
+
     static func arrivalRow(_ info: SubwayArrivalInfo) -> SubwayArrivalRowModel {
         let destination = String(format: String(localized: "subway.transfer.destination.%@"), info.terminalName)
         let isSoon = info.isRealtime && (info.status == 3 || info.minutes <= 1)
@@ -212,6 +197,9 @@ enum SubwayDisplayLogic {
             String(localized: "subway.realtime.a11y.timetable")
         let suffix = subtitle.map { ", \($0)" } ?? ""
         let last = info.isLast ? ", " + String(localized: "subway.chip.last") : ""
+        let linePrefix = info.line.map { routeLine($0).name + " " } ?? ""
+        let delayText = delayText(info)
+        let delay = delayAccessibilityText(info).map { ", \($0)" } ?? ""
         return SubwayArrivalRowModel(
             destination: destination,
             minutesText: minutesText,
@@ -219,8 +207,10 @@ enum SubwayDisplayLogic {
             isRealtime: info.isRealtime,
             isSoon: isSoon,
             isLast: info.isLast,
-            accessibilityLabel: "\(destination) \(minutesText)\(suffix)\(last)",
-            minutes: info.minutes
+            accessibilityLabel: "\(linePrefix)\(destination) \(minutesText)\(suffix)\(delay)\(last)",
+            minutes: info.minutes,
+            delayText: delayText,
+            line: info.line
         )
     }
 
@@ -279,6 +269,25 @@ enum SubwayDisplayLogic {
         [section(line: line, heading: .up, arrivals: up), section(line: line, heading: .down, arrivals: down)]
     }
 
+    /// The 안산·오이도 방면 list: 4호선 and 수인분당선 downbound trains in one chronological list, like its
+    /// timetable page. Each row carries its line. At equal minutes a realtime train comes before a timetable one,
+    /// then 4호선 before 수인분당선, matching the backend ordering.
+    static func mergedArrivals(line4: [SubwayArrivalInfo], suin: [SubwayArrivalInfo]) -> [SubwayArrivalInfo] {
+        let tagged = line4.map { with($0, line: .line4) } + suin.map { with($0, line: .suin) }
+        return tagged.enumerated().sorted { lhs, rhs in
+            let (first, second) = (lhs.element, rhs.element)
+            if first.minutes != second.minutes { return first.minutes < second.minutes }
+            if first.isRealtime != second.isRealtime { return first.isRealtime }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    private static func with(_ info: SubwayArrivalInfo, line: SubwayLine) -> SubwayArrivalInfo {
+        var copy = info
+        copy.line = line
+        return copy
+    }
+
     static func transferSections(
         toIncheon: [SubwayTransferRouteInfo],
         toHanyang: [SubwayTransferRouteInfo],
@@ -316,104 +325,6 @@ enum SubwayDisplayLogic {
     static func nowMinutes(_ date: Date, calendar: Calendar = .current) -> Int {
         let hour = calendar.component(.hour, from: date)
         return (hour < 4 ? hour + 24 : hour) * 60 + calendar.component(.minute, from: date)
-    }
-
-    private struct IndexedDeparture {
-        let minutes: Int
-        let index: Int
-        let terminalName: String
-    }
-
-    static func departures(_ items: [(time: String, terminalName: String)], line: SubwayLine) -> [SubwayTimetableDeparture] {
-        let sorted = items.enumerated().compactMap { index, item -> IndexedDeparture? in
-            sortableMinutes(item.time).map { IndexedDeparture(minutes: $0, index: index, terminalName: item.terminalName) }
-        }.sorted { $0.minutes == $1.minutes ? $0.index < $1.index : $0.minutes < $1.minutes }
-        return sorted.enumerated().map { index, item in
-            SubwayTimetableDeparture(
-                minutes: item.minutes,
-                terminalName: item.terminalName,
-                line: line,
-                isFirst: index == 0,
-                isLast: index == sorted.count - 1
-            )
-        }
-    }
-
-    static func merged(_ lists: [[SubwayTimetableDeparture]]) -> [SubwayTimetableDeparture] {
-        let sorted = lists.flatMap { $0 }.enumerated().sorted {
-            $0.element.minutes == $1.element.minutes ? $0.offset < $1.offset : $0.element.minutes < $1.element.minutes
-        }.map(\.element)
-        return sorted.enumerated().map { index, departure in
-            SubwayTimetableDeparture(
-                minutes: departure.minutes,
-                terminalName: departure.terminalName,
-                line: departure.line,
-                isFirst: index == 0,
-                isLast: index == sorted.count - 1
-            )
-        }
-    }
-
-    static func timetableLayout(
-        _ departures: [SubwayTimetableDeparture],
-        nowMinutes: Int?,
-        expanded: Bool,
-        merged: Bool
-    ) -> SubwayTimetableLayout {
-        let departures = merged ? self.merged([departures]) : departures
-        let next = nowMinutes.flatMap { now in departures.firstIndex { $0.minutes >= now } }
-        let hidden = nowMinutes != nil && !expanded ? max(0, next ?? (departures.count - 1)) : 0
-        var groups: [SubwayTimetableHourGroup] = []
-        for (index, departure) in departures.enumerated() where index >= hidden {
-            let hour = departure.minutes / 60
-            let timeText = String(format: "%02d:%02d", (departure.minutes / 60) % 24, departure.minutes % 60)
-            let destination = String(format: String(localized: "subway.transfer.destination.%@"), departure.terminalName)
-            let past = nowMinutes.map { departure.minutes < $0 } ?? false
-            let isNext = index == next
-            let nextText: String? = isNext ? (departure.minutes - (nowMinutes ?? departure.minutes) <= 0 ?
-                String(localized: "subway.transfer.soon") :
-                String(format: String(localized: "subway.minutes.after.%lld"), departure.minutes - (nowMinutes ?? departure.minutes))) : nil
-            let linePrefix = merged ? departure.line == .line4 ? String(localized: "subway.line.name.line4") + " " :
-                String(localized: "subway.line.name.suin") + " " : ""
-            let label = "\(timeText) \(linePrefix)\(destination)" +
-                (past ? ", " + String(localized: "subway.timetable.a11y.past") : "") +
-                (isNext ? ", " + String(
-                    format: String(localized: "subway.timetable.a11y.next.%lld"),
-                    max(0, departure.minutes - (nowMinutes ?? departure.minutes))
-                ) : "") +
-                (departure.isLast ? ", " + String(localized: "subway.chip.last") : "") +
-                (departure.isFirst ? ", " + String(localized: "subway.chip.first") : "")
-            let row = SubwayTimetableRowModel(
-                timeText: timeText,
-                destination: destination,
-                line: departure.line,
-                isPast: past,
-                isNext: isNext,
-                nextText: nextText,
-                isFirst: departure.isFirst,
-                isLast: departure.isLast,
-                accessibilityLabel: label,
-                terminalName: departure.terminalName
-            )
-            let title = hour >= 24 ? String(
-                format: String(localized: "subway.timetable.hour.after.midnight.%@"),
-                String(format: "%02d", hour - 24)
-            ) :
-                String(format: String(localized: "subway.timetable.hour.%@"), String(format: "%02d", hour))
-            let accessibility = String(format: String(localized: "subway.timetable.hour.a11y.%lld"), hour % 24)
-            if groups.last?.hour == hour {
-                let previous = groups.removeLast()
-                groups.append(SubwayTimetableHourGroup(
-                    hour: hour,
-                    title: title,
-                    accessibilityLabel: accessibility,
-                    rows: previous.rows + [row]
-                ))
-            } else {
-                groups.append(SubwayTimetableHourGroup(hour: hour, title: title, accessibilityLabel: accessibility, rows: [row]))
-            }
-        }
-        return SubwayTimetableLayout(hiddenPastCount: hidden, groups: groups)
     }
 
     private static func section(line: SubwayLine, heading: SubwayHeadingEnum, arrivals: [SubwayArrivalInfo]) -> SubwaySectionContent {

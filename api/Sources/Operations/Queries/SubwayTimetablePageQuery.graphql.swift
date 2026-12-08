@@ -8,7 +8,7 @@ nonisolated public struct SubwayTimetablePageQuery: GraphQLQuery {
   public static let operationName: String = "SubwayTimetablePageQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
     definition: .init(
-      #"query SubwayTimetablePageQuery($station: String!, $direction: [String!]!, $language: String!) { subway( input: { language: $language keys: [ { stationID: $station direction: $direction weekdays: ["weekdays", "weekends"] } ] } ) { __typename timetable { __typename weekday direction time terminal { __typename stationID name } } } }"#
+      #"query SubwayTimetablePageQuery($station: String!, $direction: [String!]!, $language: String!) { subway( input: { language: $language keys: [ { stationID: $station direction: $direction weekdays: ["weekdays", "weekends"] } ] } ) { __typename timetable { __typename weekday direction time terminal { __typename stationID name } trainNumber } } }"#
     ))
 
   public var station: String
@@ -84,6 +84,7 @@ nonisolated public struct SubwayTimetablePageQuery: GraphQLQuery {
           .field("direction", String.self),
           .field("time", Api.LocalTime.self),
           .field("terminal", Terminal.self),
+          .field("trainNumber", String?.self),
         ] }
         @_spi(Execution) public static var __fulfilledFragments: [any ApolloAPI.SelectionSet.Type] { [
           SubwayTimetablePageQuery.Data.Subway.Timetable.self
@@ -93,6 +94,8 @@ nonisolated public struct SubwayTimetablePageQuery: GraphQLQuery {
         public var direction: String { __data["direction"] }
         public var time: Api.LocalTime { __data["time"] }
         public var terminal: Terminal { __data["terminal"] }
+        /// Train number of this run (the Excel row's 열차번호); null for rows imported without one.
+        public var trainNumber: String? { __data["trainNumber"] }
 
         /// Subway.Timetable.Terminal
         ///
