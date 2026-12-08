@@ -195,22 +195,10 @@ final class SubwayHeroView: UIView {
 
         let destination = UILabel()
         destination.setKoreanTranslatedText(row.destination)
-        let destinationText = SettingsStyle.attributedText(
+        destination.attributedText = SettingsStyle.attributedText(
             destination.text ?? row.destination, font: SettingsStyle.font(15, bold: true), color: palette.text,
             lineHeight: 20, lineBreakMode: .byTruncatingTail
         )
-        if let line = row.line {
-            // Merged 안산·오이도 방면: the line dot, with a white ring so it reads on the line-coloured hero.
-            let dot = NSMutableAttributedString(string: "● ", attributes: [
-                .font: SettingsStyle.font(10, bold: true),
-                .foregroundColor: line == .suin ? SettingsStyle.Android.suin : UIColor.white,
-                .baselineOffset: 2
-            ])
-            dot.append(destinationText)
-            destination.attributedText = dot
-        } else {
-            destination.attributedText = destinationText
-        }
         destination.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let destinationLine = SubwayTitleBadgeLine(
             destination: destination,

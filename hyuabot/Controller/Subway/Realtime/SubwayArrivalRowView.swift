@@ -23,22 +23,6 @@ final class SubwayArrivalRowView: UIView {
         buildView()
     }
 
-    /// Merged 안산·오이도 방면: a dot in the line colour tells 4호선 from 수인분당선 (like the timetable page).
-    private static func destinationText(_ text: String, line: SubwayLine?) -> NSAttributedString {
-        let destination = SettingsStyle.attributedText(
-            text, font: SettingsStyle.font(17, bold: true), color: SettingsStyle.Color.text,
-            lineHeight: 22, lineBreakMode: .byTruncatingTail
-        )
-        guard let line else { return destination }
-        let result = NSMutableAttributedString(string: "● ", attributes: [
-            .font: SettingsStyle.font(11, bold: true),
-            .foregroundColor: SubwayTimetableHourBlockCell.dotColor(line),
-            .baselineOffset: 2
-        ])
-        result.append(destination)
-        return result
-    }
-
     func configure(_ model: SubwayArrivalRowModel, showsSeparator: Bool) {
         isAccessibilityElement = true
         accessibilityLabel = model.accessibilityLabel
@@ -47,7 +31,13 @@ final class SubwayArrivalRowView: UIView {
         destinationLabel.textColor = SettingsStyle.Color.text
         destinationLabel.setKoreanTranslatedText(model.destination)
         destinationLabel.lineBreakMode = .byTruncatingTail
-        destinationLabel.attributedText = Self.destinationText(destinationLabel.text ?? model.destination, line: model.line)
+        destinationLabel.attributedText = SettingsStyle.attributedText(
+            destinationLabel.text ?? model.destination,
+            font: SettingsStyle.font(17, bold: true),
+            color: SettingsStyle.Color.text,
+            lineHeight: 22,
+            lineBreakMode: .byTruncatingTail
+        )
         destinationLabel.numberOfLines = 2
         destinationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
