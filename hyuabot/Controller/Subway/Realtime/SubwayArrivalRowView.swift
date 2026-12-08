@@ -16,6 +16,7 @@ final class SubwayArrivalRowView: UIView {
     private let subtitleLabel = UILabel()
     private let minutesLabel = UILabel()
     private let separator = UIView()
+    private var titleBadgeLine: SubwayTitleBadgeLine?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -81,6 +82,7 @@ final class SubwayArrivalRowView: UIView {
         minutesLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         separator.isHidden = !showsSeparator
+        titleBadgeLine?.setNeedsLayout()
     }
 
     private func buildView() {
@@ -95,21 +97,19 @@ final class SubwayArrivalRowView: UIView {
         lastTrainLabel.setContentHuggingPriority(.required, for: .horizontal)
         lastTrainLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        // Delay badge: same pill as the last-train badge, in the accent colour so the two read apart.
+        // Delay badge: a tinted warning pill, apart from the plain last-train pill and the "곧 도착" accent text.
         delayLabel.padding = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         delayLabel.font = SettingsStyle.font(12, bold: true)
-        delayLabel.textColor = SettingsStyle.Android.accentText
-        delayLabel.backgroundColor = SettingsStyle.Color.background
+        delayLabel.textColor = SettingsStyle.Android.delayBadgeText
+        delayLabel.backgroundColor = SettingsStyle.Android.delayBadgeBackground
         delayLabel.layer.cornerRadius = 11
         delayLabel.clipsToBounds = true
         delayLabel.snp.makeConstraints { $0.height.greaterThanOrEqualTo(22) }
         delayLabel.setContentHuggingPriority(.required, for: .horizontal)
         delayLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let titleLine = UIStackView(arrangedSubviews: [destinationLabel, delayLabel, lastTrainLabel])
-        titleLine.axis = .horizontal
-        titleLine.alignment = .center
-        titleLine.spacing = 6
+        let titleLine = SubwayTitleBadgeLine(destination: destinationLabel, lastBadge: lastTrainLabel, delayBadge: delayLabel)
+        titleBadgeLine = titleLine
 
         titleLine.setContentHuggingPriority(.defaultLow, for: .horizontal)
         titleLine.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

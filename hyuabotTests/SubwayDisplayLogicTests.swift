@@ -54,9 +54,10 @@ final class SubwayDisplayLogicTests: XCTestCase {
     func testDelayIsAnnouncedBeforeTheLastTrainSuffixAndDoesNotChangeMinutes() {
         let plain = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, last: true, status: 1))
         let late = SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, last: true, status: 1, delay: 12))
-        let delay = String(format: String(localized: "subway.realtime.delay.%lld"), 12)
-        XCTAssertTrue(late.accessibilityLabel.contains(", \(delay), \(String(localized: "subway.chip.last"))"))
-        XCTAssertFalse(plain.accessibilityLabel.contains(delay))
+        // VoiceOver hears what the number means rather than the badge text.
+        let spoken = String(format: String(localized: "subway.realtime.delay.a11y.%lld"), 12)
+        XCTAssertTrue(late.accessibilityLabel.contains(", \(spoken), \(String(localized: "subway.chip.last"))"))
+        XCTAssertFalse(plain.accessibilityLabel.contains(spoken))
         // The position-based minutes already include the delay; it must not be added again.
         XCTAssertEqual(late.minutesText, plain.minutesText)
         XCTAssertEqual(late.minutes, 5)

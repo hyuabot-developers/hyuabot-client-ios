@@ -215,6 +215,12 @@ enum SubwayDisplayLogic {
         return String(format: String(localized: "subway.realtime.delay.%lld"), delay)
     }
 
+    /// Read aloud instead of the badge text: the arrival minutes are announced just before, so say what the number is.
+    static func delayAccessibilityText(_ info: SubwayArrivalInfo) -> String? {
+        guard delayText(info) != nil, let delay = info.delayMinutes else { return nil }
+        return String(format: String(localized: "subway.realtime.delay.a11y.%lld"), delay)
+    }
+
     static func arrivalRow(_ info: SubwayArrivalInfo) -> SubwayArrivalRowModel {
         let destination = String(format: String(localized: "subway.transfer.destination.%@"), info.terminalName)
         let isSoon = info.isRealtime && (info.status == 3 || info.minutes <= 1)
@@ -226,7 +232,7 @@ enum SubwayDisplayLogic {
         let suffix = subtitle.map { ", \($0)" } ?? ""
         let last = info.isLast ? ", " + String(localized: "subway.chip.last") : ""
         let delayText = delayText(info)
-        let delay = delayText.map { ", \($0)" } ?? ""
+        let delay = delayAccessibilityText(info).map { ", \($0)" } ?? ""
         return SubwayArrivalRowModel(
             destination: destination,
             minutesText: minutesText,

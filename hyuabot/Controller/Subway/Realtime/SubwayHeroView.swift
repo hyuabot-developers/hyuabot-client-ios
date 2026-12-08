@@ -200,12 +200,11 @@ final class SubwayHeroView: UIView {
             lineHeight: 20, lineBreakMode: .byTruncatingTail
         )
         destination.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let destinationLine = UIStackView(arrangedSubviews: [destination])
-        destinationLine.axis = .horizontal
-        destinationLine.alignment = .center
-        destinationLine.spacing = 6
-        if let delayText = row.delayText { destinationLine.addArrangedSubview(makeSubwayHeroDelayBadge(delayText)) }
-        if row.isLast { destinationLine.addArrangedSubview(makeSubwayHeroLastBadge()) }
+        let destinationLine = SubwayTitleBadgeLine(
+            destination: destination,
+            lastBadge: row.isLast ? makeSubwayHeroLastBadge() : nil,
+            delayBadge: row.delayText.map(makeSubwayHeroDelayBadge)
+        )
         column.addArrangedSubview(destinationLine)
         if let subtitle = row.subtitle {
             let label = UILabel()
