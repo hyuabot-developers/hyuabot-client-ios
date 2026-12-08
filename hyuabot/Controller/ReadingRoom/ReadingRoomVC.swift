@@ -12,7 +12,12 @@ import UserNotifications
 
 class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     let disposeBag = DisposeBag()
-    private var subscription: Disposable?
+    /// The source updates seat counts once a minute, so a 30 s poll catches each update within half a minute.
+    private lazy var refreshScheduler = AutoRefreshScheduler(interval: 30) { [weak self] completion in
+        guard let self else { return completion() }
+        fetchReadingRoomData(completion: completion)
+    }
+    private let refreshButton = RefreshFAB(tone: SettingsStyle.Android.brandTone)
     private let isLoading = BehaviorRelay<Bool>(value: false)
     private let loadFailureOverlay = LoadFailureOverlay(sourceScreen: .readingRoom)
     private var showsSkeleton = false
@@ -105,7 +110,10 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     private func refreshTableView(_ sender: UIRefreshControl) {
         isRefreshing = true
         AnalyticsManager.logSelect(.readingRoomRefresh)
-        fetchReadingRoomData()
+        refreshScheduler.requestRefresh { [weak self] in
+            self?.refreshControl.endRefreshing()
+            self?.isRefreshing = false
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -123,7 +131,8 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
         readingRoomView.sectionHeaderTopPadding = 0
         readingRoomView.rowHeight = UITableView.automaticDimension
         readingRoomView.estimatedRowHeight = 72
-        readingRoomView.contentInset.bottom = 32
+        // Lets the last room scroll clear of the refresh button.
+        readingRoomView.contentInset.bottom = RefreshFAB.contentClearance
         readingRoomView.showsVerticalScrollIndicator = false
         setContentScrollView(readingRoomView, for: .top)
 
@@ -143,31 +152,48 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
         readingRoomView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
+        setupRefreshButton()
+    }
+
+    private func setupRefreshButton() {
+        view.addSubview(refreshButton)
+        refreshButton.snp.makeConstraints { make in
+            make.trailing.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+            make.bottom.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+        }
+        refreshButton.onTap = { [weak self] in
+            AnalyticsManager.logSelect(.readingRoomRefresh)
+            self?.refreshScheduler.requestRefresh()
+        }
+        refreshScheduler.onStateChange = { [weak self] in self?.refreshButton.apply($0) }
+        #if DEBUG
+            // The pinned-skeleton UI-test state keeps its screenshots free of the button.
+            refreshButton.isHidden = ProcessInfo.processInfo.arguments.contains("-UIDebugForceLoading")
+        #endif
     }
 
     private func startPolling() {
         stopPolling()
         let hasRooms = !roomSubject.value.isEmpty
         isLoading.accept(!hasRooms)
-        fetchReadingRoomData()
-        subscription = Observable<Int>.interval(.seconds(15), scheduler: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] _ in
-                self?.fetchReadingRoomData()
-            })
+        // Fetches now, then every 30 s counted from the end of the previous fetch.
+        refreshScheduler.start()
     }
 
     private func stopPolling() {
-        subscription?.dispose()
-        subscription = nil
+        refreshScheduler.stop()
     }
 
-    private func fetchReadingRoomData() {
+    /// `completion` runs once on the main actor when this request ends, whether it succeeded or failed.
+    private func fetchReadingRoomData(completion: (@MainActor () -> Void)? = nil) {
         Task {
             defer {
                 Task { @MainActor in
-                    self.refreshControl.endRefreshing()
+                    // Every poll ends here; leave an idle control alone so it never touches the scroll view.
+                    if self.refreshControl.isRefreshing { self.refreshControl.endRefreshing() }
                     self.isRefreshing = false
                     self.isLoading.accept(false)
+                    completion?()
                 }
             }
             let response = try? await Network.shared.client.fetch(query: ReadingRoomPageQuery(), cachePolicy: .networkOnly)
@@ -187,13 +213,15 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     }
 
     private func retryLoad() {
+        // A retry right after a failure must not wait out the 2 s gap (same as Android).
+        guard refreshScheduler.acceptsManualRequest(ignoringGap: true) else { return }
         loadFailureOverlay.update(visible: false, in: view, onRetry: {})
         isLoading.accept(true)
-        fetchReadingRoomData()
+        refreshScheduler.requestRefresh(ignoringGap: true)
     }
 
     private func observeSubjects() {
-        // Every 15 s poll sets the rooms and then the loading flag again; unchanged values leave the list alone.
+        // Every 30 s poll sets the rooms and then the loading flag again; unchanged values leave the list alone.
         isLoading.distinctUntilChanged().subscribe(onNext: { [weak self] loading in
             guard let self else { return }
             var isLoading = loading

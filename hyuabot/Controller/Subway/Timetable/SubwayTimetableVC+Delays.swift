@@ -7,11 +7,12 @@ import Api
 import UIKit
 
 extension SubwayTimetableVC {
-    /// The realtime arrivals carry the delay; refresh them with the realtime screen's 15 s cadence while visible.
+    /// The realtime arrivals carry the delay; refresh them with the realtime screen's 20 s cadence (the source's update
+    /// interval) while visible.
     func startDelayRefresh() {
         delayTimer?.invalidate()
         fetchDelays()
-        delayTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        delayTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.fetchDelays() }
         }
     }
@@ -49,7 +50,7 @@ extension SubwayTimetableVC {
     }
 
     /// Applies a refresh and redraws only when something visible changed (the table is rebuilt on every render, which
-    /// would also reset VoiceOver focus every 15 s). A failed fetch (nil) clears the delays instead of keeping stale ones,
+    /// would also reset VoiceOver focus every 20 s). A failed fetch (nil) clears the delays instead of keeping stale ones,
     /// and the clock and service day keep moving: crossing 04:00 switches "today" to the new day type.
     private func applyDelays(_ result: [String: Int]?) {
         let newNow = Foundation.Date.now

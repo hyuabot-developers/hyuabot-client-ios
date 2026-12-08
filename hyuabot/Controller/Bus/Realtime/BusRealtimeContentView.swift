@@ -44,7 +44,9 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     var onTimetableTap: ((BusRealtimeSectionSpec) -> Void)?
     var onLogTap: ((BusRealtimeSectionSpec) -> Void)?
 
-    let segmentView = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: SettingsStyle.Android.busGreenTone)
+    let segmentView = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: BusRealtimeContentView.tone(for: .city))
+    /// Refresh button with the countdown to the next poll; its tone follows the segment's.
+    let refreshButton = RefreshFAB(tone: BusRealtimeContentView.tone(for: .city))
     let noticeBar = BusNoticeBarView()
     let settingsButton = HYUHeaderButton(
         style: .capsule,
@@ -75,6 +77,7 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         setupSettingsButton()
         setupContent()
         setupFade()
+        setupRefreshButton()
         segmentView.onSelect = { [weak self] index in
             let tab: BusRealtimeType = [.city, .seoul, .suwon][index]
             self?.onSelectTab?(tab)
@@ -117,8 +120,9 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         case .seoul: selected = 1
         case .suwon: selected = 2
         }
-        // The tone follows the tab (BusScreen.kt): City is green, Gangnam and Suwon are red.
-        segmentView.tone = tab == .city ? SettingsStyle.Android.busGreenTone : SettingsStyle.Android.busRedTone
+        let tone = Self.tone(for: tab)
+        segmentView.tone = tone
+        refreshButton.tone = tone
         segmentView.configure(items: segmentItems, selected: selected)
         if previous?.top != top { renderTop(top) }
         // Same cards as before (same tab and stops): reconfigure only the cards whose arrivals changed.
@@ -143,6 +147,11 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         }
     }
 
+    /// The tone follows the tab (BusScreen.kt): City is green, Gangnam and Suwon are red.
+    static func tone(for tab: BusRealtimeType) -> SettingsStyle.Android.SegmentTone {
+        tab == .city ? SettingsStyle.Android.busGreenTone : SettingsStyle.Android.busRedTone
+    }
+
     private func renderTop(_ top: BusRealtimeTopState) {
         let failed = top == .failed
         errorBlock.isHidden = !failed
@@ -165,6 +174,8 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     }
 
     func endRefreshing() {
+        // Polls call this every time; leave an idle control alone so it never touches the scroll view.
+        guard refreshControl.isRefreshing else { return }
         refreshControl.endRefreshing()
     }
 
@@ -229,6 +240,16 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         fade.isUserInteractionEnabled = false
         addSubview(fade)
         fade.snp.makeConstraints { $0.leading.trailing.bottom.equalToSuperview(); $0.height.equalTo(120) }
+    }
+
+    private func setupRefreshButton() {
+        addSubview(refreshButton)
+        refreshButton.snp.makeConstraints {
+            $0.trailing.equalTo(safeAreaLayoutGuide).inset(RefreshFAB.margin)
+            $0.bottom.equalTo(safeAreaLayoutGuide).inset(RefreshFAB.margin)
+        }
+        // Lets the last card scroll clear of the button.
+        scrollView.contentInset.bottom = RefreshFAB.contentClearance - HYUMetrics.Layout.screenBottom
     }
 
     @objc

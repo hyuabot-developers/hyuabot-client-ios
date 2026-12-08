@@ -2,7 +2,7 @@
 //  ReadingRoomRenderCountTests.swift
 //  hyuabotTests
 //
-//  A 15 s reading-room poll that returns the same rooms must not reload the list
+//  A 30 s reading-room poll that returns the same rooms must not reload the list
 //  (it used to reload twice: once for the rooms, once for the loading flag).
 //
 
@@ -29,7 +29,7 @@ final class ReadingRoomRenderCountTests: XCTestCase {
         screen.roomSubject.accept([])
         try XCTUnwrap(loadingFlag(of: screen), "ReadingRoomVC.isLoading was renamed").accept(false)
 
-        ReloadCounter.report("[render] reading room: 15 s poll, same rooms -> table reloads = \(ReloadCounter.tables)")
+        ReloadCounter.report("[render] reading room: 30 s poll, same rooms -> table reloads = \(ReloadCounter.tables)")
         XCTAssertEqual(ReloadCounter.tables, 0)
     }
 

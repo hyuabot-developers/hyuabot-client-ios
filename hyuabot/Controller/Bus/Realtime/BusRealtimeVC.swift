@@ -35,7 +35,10 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
         )
     }
     private let contentView = BusRealtimeContentView()
-    private var subscription: Disposable?
+    private lazy var refreshScheduler = AutoRefreshScheduler(interval: 15) { [weak self] completion in
+        guard let self else { return completion() }
+        fetchBusRealtimeData(completion: completion)
+    }
     private var noticeView: NoticeCarouselView { contentView.noticeBar.carousel }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -159,13 +162,24 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
         contentView.onSelectTab = { [weak self] in self?.selectedTab = $0; self?.render() }
         contentView.onRefresh = { [weak self] in
             AnalyticsManager.logSelect(.busRefresh)
-            self?.fetchBusRealtimeData()
+            self?.refreshScheduler.requestRefresh { [weak self] in self?.contentView.endRefreshing() }
         }
+        contentView.refreshButton.onTap = { [weak self] in
+            AnalyticsManager.logSelect(.busRefresh)
+            self?.refreshScheduler.requestRefresh()
+        }
+        refreshScheduler.onStateChange = { [weak self] in self?.contentView.refreshButton.apply($0) }
+        #if DEBUG
+            // UI-test fixtures pin a state; the button would only add a moving part to their screenshots.
+            contentView.refreshButton.isHidden = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-UIDebugBus") }
+        #endif
         contentView.onRetry = { [weak self] in
-            self?.lastRequestFailed = false
+            // A retry right after a failure must not wait out the 2 s gap (same as Android).
+            guard let self, refreshScheduler.acceptsManualRequest(ignoringGap: true) else { return }
+            lastRequestFailed = false
             BusRealtimeData.shared.isLoading.accept(true)
-            self?.render()
-            self?.fetchBusRealtimeData()
+            render()
+            refreshScheduler.requestRefresh(ignoringGap: true)
         }
         contentView.onSettingsTap = { [weak self] in self?.openQuickSettings() }
         contentView.onStopInfoTap = { [weak self] in self?.openBusStopVC($0.stopID, $0.routes) }
@@ -476,9 +490,13 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
         return currentLanguage.starts(with: "ko") ? "KOREAN" : "ENGLISH"
     }
 
-    private func fetchBusRealtimeData() {
+    /// `completion` runs once on the main actor when this request ends: applied, failed, or dropped as stale.
+    private func fetchBusRealtimeData(completion: (@MainActor () -> Void)? = nil) {
         #if DEBUG
-            if applyDebugFetchOverride() { return }
+            if applyDebugFetchOverride() {
+                completion?()
+                return
+            }
         #endif
         latestRequestGeneration += 1
         let requestGeneration = latestRequestGeneration
@@ -509,6 +527,7 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
                 await self.fetchBusRealtimePage(input: input, language: noticeLanguage)
             }
             await MainActor.run {
+                defer { completion?() }
                 if !outcome.supportsLogWindow {
                     serverSupportsLogWindow = false
                 }
@@ -567,18 +586,13 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
         }
     }
 
+    /// Fetches now, then every 15 s counted from the end of the previous fetch.
     private func startPolling() {
-        stopPolling()
-        fetchBusRealtimeData()
-        subscription = Observable<Int>.interval(.seconds(15), scheduler: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] _ in
-                self?.fetchBusRealtimeData()
-            })
+        refreshScheduler.start()
     }
 
     private func stopPolling() {
-        subscription?.dispose()
-        subscription = nil
+        refreshScheduler.stop()
     }
 
     private func moveToEntireTimetable(_ spec: BusRealtimeSectionSpec) {
