@@ -206,9 +206,9 @@ enum SubwayDisplayLogic {
         return String(format: String(localized: String.LocalizationValue(key)), location)
     }
 
-    /// The delay is measured against the departure time and rounded, so a minute or two is noise. Early trains
-    /// and unknown delays show nothing.
-    static let delayThresholdMinutes = 3
+    /// Any delay shows. The value is measured against the departure time and rounded, so a minute or two can be
+    /// the train simply having just arrived. Early trains (zero or negative) and unknown delays show nothing.
+    static let delayThresholdMinutes = 1
 
     static func delayText(_ info: SubwayArrivalInfo) -> String? {
         guard info.isRealtime, let delay = info.delayMinutes, delay >= delayThresholdMinutes else { return nil }

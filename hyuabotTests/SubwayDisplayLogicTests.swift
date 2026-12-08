@@ -44,8 +44,10 @@ final class SubwayDisplayLogicTests: XCTestCase {
             SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: threshold)).delayText,
             String(format: String(localized: "subway.realtime.delay.%lld"), threshold)
         )
-        // Noise, early trains, unknown delays and timetable rows show nothing.
+        // On time, early trains, unknown delays and timetable rows show nothing.
         XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: threshold - 1)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: 0)).delayText)
+        XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: -1)).delayText)
         XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: -4)).delayText)
         XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: true, delay: nil)).delayText)
         XCTAssertNil(SubwayDisplayLogic.arrivalRow(info(minutes: 5, realtime: false, delay: 17)).delayText)
