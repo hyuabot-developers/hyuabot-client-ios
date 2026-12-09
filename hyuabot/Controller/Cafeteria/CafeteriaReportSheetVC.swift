@@ -15,6 +15,8 @@ final class CafeteriaReportSheetVC: UIViewController {
     private let onReport: CafeteriaReportMenu.Handler
     private var horizontalInsets: [Constraint] = []
     private var rows: [CafeteriaReportSheetRow] = []
+    /// A second tap while the sheet closes must not send the report twice.
+    private var didPick = false
     /// The grabber sits in the top safe area, so the shared 11pt title offset reads as cramped under it.
     private static let titleTop: CGFloat = 24
 
@@ -93,7 +95,9 @@ final class CafeteriaReportSheetVC: UIViewController {
         let onReport = onReport
         let actions = CafeteriaReportMenu.actions(for: row) { [weak self] target, kind, withdraw in
             // The sheet is gone by the time the report is sent, so the handler must not hang off `self`.
-            self?.dismissOrClearDuoDetail { onReport(target, kind, withdraw) }
+            guard let self, !self.didPick else { return }
+            self.didPick = true
+            self.dismissOrClearDuoDetail { onReport(target, kind, withdraw) }
         }
         let view = CafeteriaReportSheetRow(row: row, cafeteria: cafeteria, actions: actions)
         view.onToggle = { [weak self] tapped in self?.toggle(tapped) }

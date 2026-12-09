@@ -57,9 +57,24 @@ extension CafeteriaVC {
 
     func startClock() {
         clockTimer?.invalidate()
+        clockDay = today
         clockTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.renderIfCardsChanged() }
+            Task { @MainActor in self?.clockTicked() }
         }
+    }
+
+    private func clockTicked() {
+        renderIfCardsChanged()
+        // Tomorrow picked at night becomes today at midnight; its reports were never fetched.
+        guard clockDay != today else { return }
+        clockDay = today
+        refreshReports()
+    }
+
+    /// Refreshes the cached menus of a day that is not on screen, so the stale rows are gone when it is selected.
+    func refreshCachedMenus(for day: Foundation.Date) {
+        let query = CafeteriaPageQuery(date: day.toLocalDateString(), campusID: Int32(campusID))
+        Task { _ = try? await Network.shared.client.fetch(query: query, cachePolicy: .networkOnly) }
     }
 
     func stopClock() {
