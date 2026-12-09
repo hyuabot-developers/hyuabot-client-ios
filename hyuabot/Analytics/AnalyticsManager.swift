@@ -137,6 +137,10 @@ enum AnalyticsItem: String, CaseIterable {
     case cafeteriaDateChanged = "cafeteria_date_changed"
     case cafeteriaInfoButton = "cafeteria_info_button"
     case cafeteriaShareButton = "cafeteria_share_button"
+    case cafeteriaReportOpen = "cafeteria_report_open"
+    case cafeteriaReportSoldOut = "cafeteria_report_sold_out"
+    case cafeteriaReportChanged = "cafeteria_report_changed"
+    case cafeteriaReportWithdraw = "cafeteria_report_withdraw"
 
     // Reading room
     case readingRoomRefresh = "reading_room_refresh"

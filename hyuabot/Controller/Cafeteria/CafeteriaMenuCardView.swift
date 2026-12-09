@@ -9,6 +9,8 @@ import UIKit
 final class CafeteriaMenuCardView: UIView {
     let infoButton = UIButton(type: .system)
     var onInfoTap: ((Int) -> Void)?
+    /// Report or withdraw (`true`) a kind for a row.
+    var onReport: ((CafeteriaMenuReportTarget, CafeteriaReportKind, Bool) -> Void)?
 
     private let header = UIView()
     private let nameLabel = UILabel()
@@ -18,7 +20,7 @@ final class CafeteriaMenuCardView: UIView {
     private let statusLabel = UILabel()
     private let separator = UIView()
     private let rowsStack = UIStackView()
-    private var model: CafeteriaCardModel?
+    private(set) var model: CafeteriaCardModel?
     private var configurationID = UUID()
     private var translationTask: Task<Void, Never>?
     private var translatedRows: [[String?]] = []
@@ -172,15 +174,23 @@ final class CafeteriaMenuCardView: UIView {
         if let sides {
             column.addArrangedSubview(makeSideLabel(sides))
         }
+        let badges = CafeteriaDisplayLogic.reportBadges(row.report)
+        badges.forEach { column.addArrangedSubview(makeReportBadge($0)) }
         container.addSubview(column)
         let price = makePriceLabel(row.price)
         container.addSubview(price)
         column.snp.makeConstraints { $0.leading.equalToSuperview(); $0.top.equalToSuperview(); $0.bottom.equalToSuperview() }
+        let reportButton = addReportControls(to: container, row: row, mainText: main, index: index)
         price.snp.makeConstraints { make in
-            make.trailing.equalToSuperview(); make.centerY.equalToSuperview(); make.width
+            if let reportButton {
+                make.trailing.equalTo(reportButton.snp.leading).offset(2)
+            } else {
+                make.trailing.equalToSuperview()
+            }
+            make.centerY.equalToSuperview(); make.width
                 .greaterThanOrEqualTo(64); make.leading.greaterThanOrEqualTo(column.snp.trailing).offset(12)
         }
-        let accessibility = [tag, main, sides, row.price].compactMap { $0 }.joined(separator: ", ")
+        let accessibility = ([tag, main, sides, row.price] + badges.map(\.text)).compactMap { $0 }.joined(separator: ", ")
         container.isAccessibilityElement = true
         container.accessibilityLabel = accessibility
         container.accessibilityIdentifier = "cafeteria.row.\(index)"

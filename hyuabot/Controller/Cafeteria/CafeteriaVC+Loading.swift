@@ -1,0 +1,63 @@
+//
+//  CafeteriaVC+Loading.swift
+//  hyuabot
+//
+
+import Api
+import Apollo
+import UIKit
+
+extension CafeteriaVC {
+    var campusID: Int {
+        UserDefaults.standard.integer(forKey: "campusID") == 0 ? 2 : UserDefaults.standard.integer(forKey: "campusID")
+    }
+
+    func loadMenus(for feedDate: Foundation.Date, cachePolicy: CachePolicy.Query.SingleResponse) {
+        // Seoul date with a fixed POSIX/ISO calendar so device locale and time zone cannot shift it.
+        let date = feedDate.toLocalDateString()
+        let campusID = campusID
+        fetchTask?.cancel()
+        fetchTask = Task {
+            let response = try? await Network.shared.client.fetch(
+                query: CafeteriaPageQuery(date: date, campusID: Int32(campusID)),
+                cachePolicy: cachePolicy
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                if let data = response?.data {
+                    self.sources = data.cafeteria.map(CafeteriaSource.init)
+                    self.loadedDate = date
+                    self.loadFailed = false
+                } else if self.loadedDate != date {
+                    // Another day's menus must not stay on screen, so a failed load of a new day shows the error.
+                    self.sources = []
+                    self.loadFailed = true
+                }
+                CafeteriaData.shared.isLoading.accept(false)
+                self.isLoading = false
+                self.render()
+            }
+        }
+    }
+
+    func currentCards() -> [CafeteriaCardModel] {
+        let selectedDate = CafeteriaData.shared.feedDate.value
+        let isToday = CafeteriaDisplayLogic.seoulCalendar.isDate(selectedDate, inSameDayAs: today)
+        // Reports only belong to the day the server says they are for, never to whatever date is selected.
+        let dayReports = reports?.date == selectedDate.toLocalDateString() ? reports?.reports ?? [:] : [:]
+        return CafeteriaDisplayLogic.cards(
+            from: sources,
+            meal: selectedMeal,
+            showsStatus: isToday,
+            now: now,
+            reports: dayReports,
+            acceptsReports: isToday
+        )
+    }
+
+    /// Opening status, and with it the report button, moves with the clock; re-render when it has.
+    func renderIfCardsChanged() {
+        guard !isLoading, currentCards() != lastRenderedCards else { return }
+        render()
+    }
+}
