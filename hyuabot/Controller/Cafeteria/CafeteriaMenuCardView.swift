@@ -170,9 +170,10 @@ final class CafeteriaMenuCardView: UIView {
         if let tag {
             column.addArrangedSubview(makeTagChip(tag))
         }
-        column.addArrangedSubview(makeMainLabel(main))
+        let soldOut = CafeteriaDisplayLogic.isSoldOut(row.report)
+        column.addArrangedSubview(makeMainLabel(main, soldOut: soldOut))
         if let sides {
-            column.addArrangedSubview(makeSideLabel(sides))
+            column.addArrangedSubview(makeSideLabel(sides, soldOut: soldOut))
         }
         let badges = CafeteriaDisplayLogic.reportBadges(row.report)
         badges.forEach { column.addArrangedSubview(makeReportBadge($0)) }
@@ -220,7 +221,7 @@ final class CafeteriaMenuCardView: UIView {
         return chip
     }
 
-    private func makeMainLabel(_ main: String) -> UILabel {
+    private func makeMainLabel(_ main: String, soldOut: Bool) -> UILabel {
         let label = UILabel()
         label.numberOfLines = 0
         label.font = SettingsStyle.font(15, bold: true)
@@ -228,14 +229,14 @@ final class CafeteriaMenuCardView: UIView {
         label.attributedText = SettingsStyle.attributedText(
             main,
             font: SettingsStyle.font(15, bold: true),
-            color: SettingsStyle.Color.text,
+            color: soldOut ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.text,
             lineHeight: 20
-        )
+        ).struckThrough(soldOut)
         label.lineBreakStrategy = .hangulWordPriority
         return label
     }
 
-    private func makeSideLabel(_ sides: String) -> UILabel {
+    private func makeSideLabel(_ sides: String, soldOut: Bool) -> UILabel {
         let label = UILabel()
         label.numberOfLines = 2
         label.lineBreakMode = .byTruncatingTail
@@ -245,7 +246,7 @@ final class CafeteriaMenuCardView: UIView {
             font: SettingsStyle.font(13),
             color: SettingsStyle.Color.secondaryText,
             lineHeight: 18
-        )
+        ).struckThrough(soldOut)
         return label
     }
 

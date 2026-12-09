@@ -60,8 +60,9 @@ final class CafeteriaReportSheetRow: UIView {
         let title = UILabel()
         title.numberOfLines = 0
         title.font = SettingsStyle.font(15, bold: true)
-        title.textColor = SettingsStyle.Color.text
-        title.text = row.main
+        let soldOut = CafeteriaDisplayLogic.isSoldOut(row.report)
+        title.textColor = soldOut ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.text
+        title.attributedText = NSAttributedString(string: row.main).struckThrough(soldOut)
         let detail = UILabel()
         detail.numberOfLines = 0
         detail.font = SettingsStyle.font(13)

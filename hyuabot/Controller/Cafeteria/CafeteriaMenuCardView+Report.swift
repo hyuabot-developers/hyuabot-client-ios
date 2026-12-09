@@ -53,3 +53,13 @@ extension CafeteriaMenuCardView: UIContextMenuInteractionDelegate {
         return chip
     }
 }
+
+extension NSAttributedString {
+    /// Crosses out a sold-out menu; the report line under it still says why, for VoiceOver and at a glance.
+    func struckThrough(_ apply: Bool) -> NSAttributedString {
+        guard apply else { return self }
+        let struck = NSMutableAttributedString(attributedString: self)
+        struck.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 0, length: length))
+        return struck
+    }
+}

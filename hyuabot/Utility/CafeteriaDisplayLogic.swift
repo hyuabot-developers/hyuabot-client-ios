@@ -310,6 +310,12 @@ enum CafeteriaDisplayLogic {
         }
     }
 
+    /// A menu is struck through only once its sold-out report is public or confirmed,
+    /// so a single unverified report never crosses a menu out.
+    static func isSoldOut(_ report: CafeteriaMenuReportSnapshot?) -> Bool {
+        report?.soldOut.visible == true
+    }
+
     /// Lines to show under a row: public or admin-confirmed reports for everyone, and the reporter's own pending ones.
     static func reportBadges(_ report: CafeteriaMenuReportSnapshot?) -> [CafeteriaReportBadge] {
         guard let report else { return [] }

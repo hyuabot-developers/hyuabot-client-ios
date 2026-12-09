@@ -57,6 +57,20 @@ final class CafeteriaReportDisplayTests: XCTestCase {
         XCTAssertFalse(cards(at: at(hour: 12), showsStatus: false)[0].rows[0].canReport)
     }
 
+    func testOnlyPublicSoldOutReportsStrikeTheMenuThrough() {
+        XCTAssertFalse(CafeteriaDisplayLogic.isSoldOut(nil))
+        let ownOnly = CafeteriaMenuReportSnapshot(soldOut: .none, changed: .none, mine: [.soldOut])
+        XCTAssertFalse(CafeteriaDisplayLogic.isSoldOut(ownOnly), "one unverified report must not cross a menu out")
+        let changedOnly = CafeteriaMenuReportSnapshot(
+            soldOut: .none, changed: CafeteriaReportKindState(visible: true, confirmed: true, count: 1), mine: []
+        )
+        XCTAssertFalse(CafeteriaDisplayLogic.isSoldOut(changedOnly))
+        let reported = CafeteriaMenuReportSnapshot(
+            soldOut: CafeteriaReportKindState(visible: true, confirmed: false, count: 2), changed: .none, mine: []
+        )
+        XCTAssertTrue(CafeteriaDisplayLogic.isSoldOut(reported))
+    }
+
     func testBadgesShowPublicConfirmedAndOwnPendingReports() {
         XCTAssertEqual(CafeteriaDisplayLogic.reportBadges(nil), [])
         let hidden = CafeteriaMenuReportSnapshot(
