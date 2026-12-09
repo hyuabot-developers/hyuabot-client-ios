@@ -51,6 +51,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     private let footnote = UILabel()
     private let footnoteContainer = UIView()
     private let bottomFade = CafeteriaBottomFadeView()
+    let reportFAB = CafeteriaReportFAB()
     private let coachMarkFlow = CafeteriaCoachMarkFlow()
     var fetchTask: Task<Void, Never>?
     var reports: CafeteriaReportService.Reports?
@@ -75,6 +76,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 isLoading = mode == .loading
                 sources = CafeteriaDebugFixture.sources(for: mode)
                 reports = CafeteriaDebugFixture.reports(for: mode)
+                loadedDate = CafeteriaDebugFixture.today.toLocalDateString()
                 CafeteriaData.shared.isLoading.accept(isLoading)
                 render()
             }
@@ -158,6 +160,14 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         view.addSubview(scrollView)
         scrollView.addSubview(contentStack)
         view.addSubview(bottomFade)
+        view.addSubview(reportFAB)
+        reportFAB.onTap = { [weak self] in self?.reportFABTapped() }
+        // Lets the footnote scroll clear of the report button.
+        scrollView.contentInset.bottom = RefreshFAB.contentClearance - HYUMetrics.Layout.screenBottom
+        reportFAB.snp.makeConstraints {
+            $0.trailing.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+            $0.bottom.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+        }
         scrollView.snp.makeConstraints {
             $0.top.bottom.equalToSuperview()
             // Horizontal safe-area is 0 on phones; in the Duo wide layout it carries the rail / detail pane.
@@ -277,6 +287,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         } else if !isLoading, !showsError {
             configureEmpty(date: selectedDate, isToday: isToday)
         }
+        updateReportFAB()
         presentPendingInfoCoachMarkIfPossible()
     }
 

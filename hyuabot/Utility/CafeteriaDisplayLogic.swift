@@ -80,7 +80,7 @@ struct CafeteriaMenuRowModel: Equatable {
     /// Raw identity of the menu row for reports. Never derived from localized or translated text.
     var target: CafeteriaMenuReportTarget?
     var report: CafeteriaMenuReportSnapshot?
-    /// The row offers the report button: today's menu during the meal's opening hours.
+    /// The row can be reported: today's menu during the meal's opening hours.
     var canReport = false
 
     init(

@@ -180,14 +180,9 @@ final class CafeteriaMenuCardView: UIView {
         let price = makePriceLabel(row.price)
         container.addSubview(price)
         column.snp.makeConstraints { $0.leading.equalToSuperview(); $0.top.equalToSuperview(); $0.bottom.equalToSuperview() }
-        let reportButton = addReportControls(to: container, row: row, mainText: main, index: index)
+        addReportControls(to: container, row: row, index: index)
         price.snp.makeConstraints { make in
-            if let reportButton {
-                make.trailing.equalTo(reportButton.snp.leading).offset(2)
-            } else {
-                make.trailing.equalToSuperview()
-            }
-            make.centerY.equalToSuperview(); make.width
+            make.trailing.equalToSuperview(); make.centerY.equalToSuperview(); make.width
                 .greaterThanOrEqualTo(64); make.leading.greaterThanOrEqualTo(column.snp.trailing).offset(12)
         }
         let accessibility = ([tag, main, sides, row.price] + badges.map(\.text)).compactMap { $0 }.joined(separator: ", ")
