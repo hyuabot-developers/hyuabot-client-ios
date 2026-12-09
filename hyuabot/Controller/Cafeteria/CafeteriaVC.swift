@@ -56,6 +56,8 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     var fetchTask: Task<Void, Never>?
     var reports: CafeteriaReportService.Reports?
     var reportTask: Task<Void, Never>?
+    /// Re-renders while visible so opening status, and which rows take reports, follow the clock.
+    var clockTimer: Timer?
     /// What the last `render()` showed, so appear and foreground re-render only when status or reports changed.
     var lastRenderedCards: [CafeteriaCardModel]?
 
@@ -108,6 +110,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         super.viewWillDisappear(animated)
         releaseDuoSecondary(duoColumn)
         SettingsNavigationStyle.screenWillDisappear(self)
+        stopClock()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -122,6 +125,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         logScreenView(.cafeteria)
         renderIfCardsChanged()
         refreshReports()
+        startClock()
         showCoachMarksIfNeeded()
         presentPendingInfoCoachMarkIfPossible()
     }

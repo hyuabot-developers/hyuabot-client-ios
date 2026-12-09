@@ -55,6 +55,18 @@ extension CafeteriaVC {
         )
     }
 
+    func startClock() {
+        clockTimer?.invalidate()
+        clockTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.renderIfCardsChanged() }
+        }
+    }
+
+    func stopClock() {
+        clockTimer?.invalidate()
+        clockTimer = nil
+    }
+
     /// Opening status, and with it which rows can be reported, moves with the clock; re-render when it has.
     func renderIfCardsChanged() {
         // The FAB follows every meal, not only the selected tab's cards, so it updates even when they are unchanged.

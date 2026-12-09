@@ -40,12 +40,15 @@ extension CafeteriaVC {
         let event: AnalyticsItem = withdraw ? .cafeteriaReportWithdraw : reported
         AnalyticsManager.logSelect(event)
         let container: UIView = navigationController?.view ?? view
+        // A fetch that started before this report would land with the row's old state; the reply below is newer.
+        reportTask?.cancel()
+        let todayKey = today.toLocalDateString()
         Task {
             let result = await CafeteriaReportService.send(kind, for: target, withdraw: withdraw)
             await MainActor.run {
                 switch result {
                 case let .success(snapshot):
-                    if let current = reports {
+                    if let current = reports, current.date == todayKey {
                         var entries = current.reports
                         entries[target] = snapshot
                         apply(reports: CafeteriaReportService.Reports(date: current.date, reports: entries))
