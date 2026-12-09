@@ -11,13 +11,13 @@ import UIKit
 
 class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate {
     private let disposeBag = DisposeBag()
-    private var selectedMeal: CafeteriaMeal = .breakfast
-    private var sources: [CafeteriaSource] = []
-    private var isLoading = false
+    var selectedMeal: CafeteriaMeal = .breakfast
+    var sources: [CafeteriaSource] = []
+    var isLoading = false
     private var lastWeekShift = 0
     private var didApplyInitialMealSelection = false
     private var didReceiveExternalMealSelection = false
-    private var today: Foundation.Date {
+    var today: Foundation.Date {
         #if DEBUG
             let now = CafeteriaDebugFixture.activeMode == nil ? Foundation.Date.now : CafeteriaDebugFixture.now
             return CafeteriaDisplayLogic.seoulCalendar.startOfDay(for: now)
@@ -26,7 +26,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         #endif
     }
 
-    private var now: Foundation.Date {
+    var now: Foundation.Date {
         #if DEBUG
             return CafeteriaDebugFixture.activeMode == nil ? .now : CafeteriaDebugFixture.now
         #else
@@ -46,13 +46,20 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     private var splitWide = false
     private let emptyCard = CafeteriaEmptyCardView()
     private let errorStateView = StateView(sourceScreen: .cafeteria)
-    private var loadFailed = false
-    private var loadedDate: String?
+    var loadFailed = false
+    var loadedDate: String?
     private let footnote = UILabel()
     private let footnoteContainer = UIView()
     private let bottomFade = CafeteriaBottomFadeView()
+    let reportFAB = CafeteriaReportFAB()
     private let coachMarkFlow = CafeteriaCoachMarkFlow()
-    private var fetchTask: Task<Void, Never>?
+    var fetchTask: Task<Void, Never>?
+    var reports: CafeteriaReportService.Reports?
+    var reportTask: Task<Void, Never>?
+    /// Re-renders while visible so opening status, and which rows take reports, follow the clock.
+    var clockTimer: Timer?
+    /// What the last `render()` showed, so appear and foreground re-render only when status or reports changed.
+    var lastRenderedCards: [CafeteriaCardModel]?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -70,11 +77,19 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 CafeteriaData.shared.feedDate.accept(CafeteriaDebugFixture.today)
                 isLoading = mode == .loading
                 sources = CafeteriaDebugFixture.sources(for: mode)
+                reports = CafeteriaDebugFixture.reports(for: mode)
+                loadedDate = CafeteriaDebugFixture.today.toLocalDateString()
                 CafeteriaData.shared.isLoading.accept(isLoading)
                 render()
             }
         #endif
         observeSubjects()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(refreshReportsOnForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -95,6 +110,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         super.viewWillDisappear(animated)
         releaseDuoSecondary(duoColumn)
         SettingsNavigationStyle.screenWillDisappear(self)
+        stopClock()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -107,6 +123,9 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         logScreenView(.cafeteria)
+        renderIfCardsChanged()
+        refreshReports()
+        startClock()
         showCoachMarksIfNeeded()
         presentPendingInfoCoachMarkIfPossible()
     }
@@ -145,6 +164,14 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         view.addSubview(scrollView)
         scrollView.addSubview(contentStack)
         view.addSubview(bottomFade)
+        view.addSubview(reportFAB)
+        reportFAB.onTap = { [weak self] in self?.reportFABTapped() }
+        // Lets the footnote scroll clear of the report button.
+        scrollView.contentInset.bottom = RefreshFAB.contentClearance - HYUMetrics.Layout.screenBottom
+        reportFAB.snp.makeConstraints {
+            $0.trailing.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+            $0.bottom.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
+        }
         scrollView.snp.makeConstraints {
             $0.top.bottom.equalToSuperview()
             // Horizontal safe-area is 0 on phones; in the Duo wide layout it carries the rail / detail pane.
@@ -175,7 +202,6 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     }
 
     private func observeSubjects() {
-        let campusID = UserDefaults.standard.integer(forKey: "campusID") == 0 ? 2 : UserDefaults.standard.integer(forKey: "campusID")
         CafeteriaData.shared.feedDate.subscribe(onNext: { [weak self] feedDate in
             guard let self else { return }
             #if DEBUG
@@ -184,27 +210,8 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 }
             #endif
             CafeteriaData.shared.isLoading.accept(true)
-            // Seoul date with a fixed POSIX/ISO calendar so device locale and time zone cannot shift it.
-            let date = feedDate.toLocalDateString()
-            fetchTask?.cancel()
-            fetchTask = Task {
-                let response = try? await Network.shared.client.fetch(query: CafeteriaPageQuery(date: date, campusID: Int32(campusID)))
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    if let data = response?.data {
-                        self.sources = data.cafeteria.map(CafeteriaSource.init)
-                        self.loadedDate = date
-                        self.loadFailed = false
-                    } else if self.loadedDate != date {
-                        // Another day's menus must not stay on screen, so a failed load of a new day shows the error.
-                        self.sources = []
-                        self.loadFailed = true
-                    }
-                    CafeteriaData.shared.isLoading.accept(false)
-                    self.isLoading = false
-                    self.render()
-                }
-            }
+            loadMenus(for: feedDate, cachePolicy: .cacheFirst)
+            refreshReports()
         }).disposed(by: disposeBag)
         CafeteriaData.shared.isLoading.observe(on: MainScheduler.instance).subscribe(onNext: { [weak self] loading in
             guard let self else { return }
@@ -214,11 +221,11 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     }
 
     // swiftlint:disable:next function_body_length
-    private func render() {
+    func render() {
         let selectedDate = CafeteriaData.shared.feedDate.value
         let isToday = CafeteriaDisplayLogic.seoulCalendar.isDate(selectedDate, inSameDayAs: today)
-        let cards = CafeteriaDisplayLogic.cards(from: sources, meal: selectedMeal, showsStatus: isToday, now: now)
-        let campusID = UserDefaults.standard.integer(forKey: "campusID") == 0 ? 2 : UserDefaults.standard.integer(forKey: "campusID")
+        let cards = currentCards()
+        lastRenderedCards = cards
         headerBar.configure(
             campusName: String(localized: campusID == 1 ? "campus.seoul" : "campus.erica"),
             monthText: formatted(selectedDate, template: "yMMMM"),
@@ -272,6 +279,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 let view = CafeteriaMenuCardView()
                 view.configure(card)
                 view.onInfoTap = { [weak self] id in self?.openCafeteriaInfoVC(cafeteriaID: id) }
+                view.onReport = { [weak self] target, kind, withdraw in self?.sendReport(kind, for: target, withdraw: withdraw) }
                 if splitWide, !cardsStack.arrangedSubviews.isEmpty, spilled || leftWeight + weight / 2 > half {
                     spilled = true
                     duoColumn.stack.addArrangedSubview(view)
@@ -283,6 +291,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         } else if !isLoading, !showsError {
             configureEmpty(date: selectedDate, isToday: isToday)
         }
+        updateReportFAB()
         presentPendingInfoCoachMarkIfPossible()
     }
 

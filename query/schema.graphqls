@@ -250,6 +250,61 @@ input CafeteriaInput {
   campus: Int
 }
 
+""" 메뉴 한 행에 대한 제보 상태. 메뉴는 (cafeteriaId, type, food) 원문으로 식별한다."""
+type CafeteriaMenuReport {
+  cafeteriaId: Int!
+  type: String!
+  food: String!
+  soldOut: CafeteriaMenuReportState!
+  changed: CafeteriaMenuReportState!
+  mine: [CafeteriaMenuReportKind!]!
+}
+
+enum CafeteriaMenuReportError {
+  INVALID_INPUT
+  MENU_NOT_FOUND
+  RATE_LIMITED
+}
+
+input CafeteriaMenuReportInput {
+  installationId: String!
+  cafeteriaId: Int!
+  type: String!
+  food: String!
+  kind: CafeteriaMenuReportKind!
+}
+
+enum CafeteriaMenuReportKind {
+  SOLD_OUT
+  CHANGED
+}
+
+type CafeteriaMenuReportResult {
+  report: CafeteriaMenuReport
+  error: CafeteriaMenuReportError
+}
+
+""" 공개 여부는 서버가 정한다. count는 공개된 경우에만 담긴다."""
+type CafeteriaMenuReportState {
+  visible: Boolean!
+  confirmed: Boolean!
+  count: Int
+}
+
+type CafeteriaReports {
+  """ 제보가 해당하는 날짜. 앱은 고른 날짜가 이 값과 같을 때만 제보를 보여 준다."""
+  date: Date!
+  updatedAt: DateTime!
+  reports: [CafeteriaMenuReport!]!
+}
+
+input CafeteriaReportsInput {
+  campus: Int!
+
+  """ 넘기면 이 설치 ID가 남긴 제보를 mine에 담는다."""
+  installationId: String
+}
+
 type CafeteriaRunningTime {
   breakfast: String
   lunch: String
@@ -610,6 +665,14 @@ type Menu {
   price: String!
 }
 
+type Mutation {
+  """ 오늘 메뉴 한 행에 대한 익명 제보. 같은 설치 ID의 같은 제보는 한 번만 센다."""
+  reportCafeteriaMenu(input: CafeteriaMenuReportInput!): CafeteriaMenuReportResult!
+
+  """ 이 설치 ID가 남긴 제보를 철회한다."""
+  withdrawCafeteriaMenuReport(input: CafeteriaMenuReportInput!): CafeteriaMenuReportResult!
+}
+
 type Notice {
   seq: Int!
   title: String!
@@ -667,11 +730,14 @@ type Query {
   commute: [CommuteShuttleRoute!]!
   building(buildingInput: BuildingInput, roomInput: RoomInput): [Building!]!
   cafeteria(input: CafeteriaInput!): [Cafeteria!]!
+
+  """ 오늘(KST) 학식 메뉴 제보. 메뉴 쿼리와 달리 캐시하지 말고 매번 받아야 한다."""
+  cafeteriaReports(input: CafeteriaReportsInput!): CafeteriaReports!
   bus(input: [BusRouteStopInput!]!): [BusRouteStop!]!
   subway(input: SubwayInput!): [SubwayStation!]!
   shuttle(input: ShuttleInput!): Shuttle!
-  _service: _Service!
   publicHolidays(start: Date!, end: Date!): [Date!]!
+  _service: _Service!
 }
 
 """ 열람실 정보와 열람실 좌석 정보를 반환하는 쿼리입니다."""
@@ -823,7 +889,10 @@ type SubwayArrival {
   messageDetail: String
   seconds: Int
   arrivalCode: Int
-  """Minutes behind the timetable at the train's current station (negative: ahead). Null when unknown."""
+
+  """
+  Minutes behind the timetable at the train's current station (negative: ahead). Null when unknown.
+  """
   delayMinutes: Int
 }
 
@@ -912,7 +981,10 @@ type SubwayTimetable {
   direction: String!
   origin: SubwayOriginTerminal!
   terminal: SubwayOriginTerminal!
-  """Train number of this run (the Excel row's 열차번호); null for rows imported without one."""
+
+  """
+  Train number of this run (the Excel row's 열차번호); null for rows imported without one.
+  """
   trainNumber: String
 }
 

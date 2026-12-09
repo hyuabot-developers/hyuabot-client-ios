@@ -77,6 +77,68 @@ struct CafeteriaMenuRowModel: Equatable {
     let main: String
     let sides: String?
     let price: String?
+    /// Raw identity of the menu row for reports. Never derived from localized or translated text.
+    var target: CafeteriaMenuReportTarget?
+    var report: CafeteriaMenuReportSnapshot?
+    /// The row can be reported: today's menu during the meal's opening hours.
+    var canReport = false
+
+    init(
+        tag: String?,
+        main: String,
+        sides: String?,
+        price: String?,
+        target: CafeteriaMenuReportTarget? = nil,
+        report: CafeteriaMenuReportSnapshot? = nil,
+        canReport: Bool = false
+    ) {
+        self.tag = tag
+        self.main = main
+        self.sides = sides
+        self.price = price
+        self.target = target
+        self.report = report
+        self.canReport = canReport
+    }
+}
+
+enum CafeteriaReportKind: String, CaseIterable, Equatable {
+    case soldOut = "SOLD_OUT"
+    case changed = "CHANGED"
+}
+
+/// A cafeteria menu row as the server identifies it: restaurant, meal type and menu text, all verbatim.
+struct CafeteriaMenuReportTarget: Hashable {
+    let cafeteriaID: Int
+    let type: String
+    let food: String
+}
+
+struct CafeteriaReportKindState: Equatable {
+    let visible: Bool
+    let confirmed: Bool
+    let count: Int?
+
+    static let none = CafeteriaReportKindState(visible: false, confirmed: false, count: nil)
+}
+
+struct CafeteriaMenuReportSnapshot: Equatable {
+    let soldOut: CafeteriaReportKindState
+    let changed: CafeteriaReportKindState
+    let mine: Set<CafeteriaReportKind>
+
+    func state(_ kind: CafeteriaReportKind) -> CafeteriaReportKindState {
+        kind == .soldOut ? soldOut : changed
+    }
+}
+
+/// One line under a menu row describing a report.
+struct CafeteriaReportBadge: Equatable {
+    enum Style: Equatable { case reported, confirmed, pending }
+
+    let kind: CafeteriaReportKind
+    let style: Style
+    let text: String
 }
 
 struct CafeteriaCardModel: Equatable {
@@ -212,25 +274,78 @@ enum CafeteriaDisplayLogic {
         Dictionary(uniqueKeysWithValues: CafeteriaMeal.allCases.map { ($0, self.sources(sources, for: $0).count) })
     }
 
+    /// - Parameters:
+    ///   - reports: Today's reports keyed by row. Pass them only when the selected date is the reports' date.
+    ///   - acceptsReports: The selected date is today, so open meals may take reports.
     static func cards(
         from sources: [CafeteriaSource],
         meal: CafeteriaMeal,
         showsStatus: Bool,
         now: Foundation.Date,
         calendar: Calendar = seoulCalendar,
-        korean: Bool = isKoreanApp
+        korean: Bool = isKoreanApp,
+        reports: [CafeteriaMenuReportTarget: CafeteriaMenuReportSnapshot] = [:],
+        acceptsReports: Bool = false
     ) -> [CafeteriaCardModel] {
         self.sources(sources, for: meal).map { source in
             let time = source.runningTime(for: meal)
+            let status = showsStatus ? cardStatus(runningTime: time, now: now, calendar: calendar) : nil
+            let canReport = acceptsReports && (status == .open || status == .closingSoon)
             return CafeteriaCardModel(
                 seq: source.seq,
                 name: cafeteriaName(seq: source.seq),
                 timeText: time.flatMap(timeRangeText),
-                status: showsStatus ? cardStatus(runningTime: time, now: now, calendar: calendar) : nil,
+                status: status,
                 rows: source.menus
                     .filter { $0.type.contains(meal.typeKeyword) }
-                    .map { menuRow(food: $0.food, price: $0.price, korean: korean) }
+                    .map { menu in
+                        var row = menuRow(food: menu.food, price: menu.price, korean: korean)
+                        let target = CafeteriaMenuReportTarget(cafeteriaID: source.seq, type: menu.type, food: menu.food)
+                        row.target = target
+                        row.report = reports[target]
+                        row.canReport = canReport
+                        return row
+                    }
             )
+        }
+    }
+
+    /// A menu is struck through only once its sold-out report is public or confirmed,
+    /// so a single unverified report never crosses a menu out.
+    static func isSoldOut(_ report: CafeteriaMenuReportSnapshot?) -> Bool {
+        report?.soldOut.visible == true
+    }
+
+    /// Lines to show under a row: public or admin-confirmed reports for everyone, and the reporter's own pending ones.
+    static func reportBadges(_ report: CafeteriaMenuReportSnapshot?) -> [CafeteriaReportBadge] {
+        guard let report else { return [] }
+        return CafeteriaReportKind.allCases.compactMap { kind in
+            let state = report.state(kind)
+            if state.visible {
+                if state.confirmed {
+                    return CafeteriaReportBadge(kind: kind, style: .confirmed, text: reportText(kind, key: "confirmed"))
+                }
+                return CafeteriaReportBadge(
+                    kind: kind,
+                    style: .reported,
+                    text: String(format: reportText(kind, key: "count.format"), state.count ?? 0)
+                )
+            }
+            if report.mine.contains(kind) {
+                return CafeteriaReportBadge(kind: kind, style: .pending, text: reportText(kind, key: "pending"))
+            }
+            return nil
+        }
+    }
+
+    private static func reportText(_ kind: CafeteriaReportKind, key: String) -> String {
+        switch (kind, key) {
+        case (.soldOut, "confirmed"): String(localized: "cafeteria.report.soldout.confirmed")
+        case (.soldOut, "count.format"): String(localized: "cafeteria.report.soldout.count.format")
+        case (.soldOut, _): String(localized: "cafeteria.report.soldout.pending")
+        case (.changed, "confirmed"): String(localized: "cafeteria.report.changed.confirmed")
+        case (.changed, "count.format"): String(localized: "cafeteria.report.changed.count.format")
+        case (.changed, _): String(localized: "cafeteria.report.changed.pending")
         }
     }
 

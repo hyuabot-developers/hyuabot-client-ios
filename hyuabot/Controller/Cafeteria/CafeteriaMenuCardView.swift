@@ -9,6 +9,8 @@ import UIKit
 final class CafeteriaMenuCardView: UIView {
     let infoButton = UIButton(type: .system)
     var onInfoTap: ((Int) -> Void)?
+    /// Report or withdraw (`true`) a kind for a row.
+    var onReport: ((CafeteriaMenuReportTarget, CafeteriaReportKind, Bool) -> Void)?
 
     private let header = UIView()
     private let nameLabel = UILabel()
@@ -18,7 +20,7 @@ final class CafeteriaMenuCardView: UIView {
     private let statusLabel = UILabel()
     private let separator = UIView()
     private let rowsStack = UIStackView()
-    private var model: CafeteriaCardModel?
+    private(set) var model: CafeteriaCardModel?
     private var configurationID = UUID()
     private var translationTask: Task<Void, Never>?
     private var translatedRows: [[String?]] = []
@@ -168,19 +170,23 @@ final class CafeteriaMenuCardView: UIView {
         if let tag {
             column.addArrangedSubview(makeTagChip(tag))
         }
-        column.addArrangedSubview(makeMainLabel(main))
+        let soldOut = CafeteriaDisplayLogic.isSoldOut(row.report)
+        column.addArrangedSubview(makeMainLabel(main, soldOut: soldOut))
         if let sides {
-            column.addArrangedSubview(makeSideLabel(sides))
+            column.addArrangedSubview(makeSideLabel(sides, soldOut: soldOut))
         }
+        let badges = CafeteriaDisplayLogic.reportBadges(row.report)
+        badges.forEach { column.addArrangedSubview(makeReportBadge($0)) }
         container.addSubview(column)
         let price = makePriceLabel(row.price)
         container.addSubview(price)
         column.snp.makeConstraints { $0.leading.equalToSuperview(); $0.top.equalToSuperview(); $0.bottom.equalToSuperview() }
+        addReportControls(to: container, row: row, index: index)
         price.snp.makeConstraints { make in
             make.trailing.equalToSuperview(); make.centerY.equalToSuperview(); make.width
                 .greaterThanOrEqualTo(64); make.leading.greaterThanOrEqualTo(column.snp.trailing).offset(12)
         }
-        let accessibility = [tag, main, sides, row.price].compactMap { $0 }.joined(separator: ", ")
+        let accessibility = ([tag, main, sides, row.price] + badges.map(\.text)).compactMap { $0 }.joined(separator: ", ")
         container.isAccessibilityElement = true
         container.accessibilityLabel = accessibility
         container.accessibilityIdentifier = "cafeteria.row.\(index)"
@@ -215,7 +221,7 @@ final class CafeteriaMenuCardView: UIView {
         return chip
     }
 
-    private func makeMainLabel(_ main: String) -> UILabel {
+    private func makeMainLabel(_ main: String, soldOut: Bool) -> UILabel {
         let label = UILabel()
         label.numberOfLines = 0
         label.font = SettingsStyle.font(15, bold: true)
@@ -223,14 +229,14 @@ final class CafeteriaMenuCardView: UIView {
         label.attributedText = SettingsStyle.attributedText(
             main,
             font: SettingsStyle.font(15, bold: true),
-            color: SettingsStyle.Color.text,
+            color: soldOut ? SettingsStyle.Color.secondaryText : SettingsStyle.Color.text,
             lineHeight: 20
-        )
+        ).struckThrough(soldOut)
         label.lineBreakStrategy = .hangulWordPriority
         return label
     }
 
-    private func makeSideLabel(_ sides: String) -> UILabel {
+    private func makeSideLabel(_ sides: String, soldOut: Bool) -> UILabel {
         let label = UILabel()
         label.numberOfLines = 2
         label.lineBreakMode = .byTruncatingTail
@@ -240,7 +246,7 @@ final class CafeteriaMenuCardView: UIView {
             font: SettingsStyle.font(13),
             color: SettingsStyle.Color.secondaryText,
             lineHeight: 18
-        )
+        ).struckThrough(soldOut)
         return label
     }
 

@@ -12,6 +12,8 @@
             case loading
             case emptyDay
             case emptyMeal
+            /// The standard menus with every report state: public, admin-confirmed, the user's own pending one and none.
+            case reports
         }
 
         static var activeMode: Mode? {
@@ -69,7 +71,7 @@
                 ])
             ]
             switch mode {
-            case .standard: return standard
+            case .standard, .reports: return standard
             case .emptyMeal:
                 return standard.filter { $0.menus.contains { $0.type == "조식" } }.map { item in
                     let meals = item.menus.filter { $0.type == "조식" }.map {
@@ -79,6 +81,30 @@
                 }
             case .loading, .emptyDay: return []
             }
+        }
+
+        static func reports(for mode: Mode) -> CafeteriaReportService.Reports? {
+            guard mode == .reports else { return nil }
+            func target(_ seq: Int, _ index: Int) -> CafeteriaMenuReportTarget? {
+                sources(for: .standard).first { $0.seq == seq }.map { source in
+                    let menu = source.menus.filter { $0.type == "중식" }[index]
+                    return CafeteriaMenuReportTarget(cafeteriaID: seq, type: menu.type, food: menu.food)
+                }
+            }
+            let none = CafeteriaReportKindState.none
+            let entries: [(CafeteriaMenuReportTarget?, CafeteriaMenuReportSnapshot)] = [
+                (target(11, 0), CafeteriaMenuReportSnapshot(
+                    soldOut: CafeteriaReportKindState(visible: true, confirmed: false, count: 3), changed: none, mine: []
+                )),
+                (target(11, 1), CafeteriaMenuReportSnapshot(
+                    soldOut: none, changed: CafeteriaReportKindState(visible: true, confirmed: true, count: 1), mine: [.changed]
+                )),
+                (target(12, 0), CafeteriaMenuReportSnapshot(soldOut: none, changed: none, mine: [.soldOut]))
+            ]
+            return CafeteriaReportService.Reports(
+                date: today.toLocalDateString(),
+                reports: Dictionary(entries.compactMap { entry in entry.0.map { ($0, entry.1) } }, uniquingKeysWith: { first, _ in first })
+            )
         }
     }
 #endif
