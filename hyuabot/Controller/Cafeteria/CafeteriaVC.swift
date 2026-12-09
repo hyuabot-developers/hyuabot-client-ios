@@ -56,6 +56,10 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     var fetchTask: Task<Void, Never>?
     var reports: CafeteriaReportService.Reports?
     var reportTask: Task<Void, Never>?
+    /// Bumped when a report is sent and when its reply is applied; a fetch spanning either is stale and fetched again.
+    var reportGeneration = 0
+    /// The day the clock last saw, so staying on screen past midnight fetches the new day's reports.
+    var clockDay: Foundation.Date?
     /// Re-renders while visible so opening status, and which rows take reports, follow the clock.
     var clockTimer: Timer?
     /// What the last `render()` showed, so appear and foreground re-render only when status or reports changed.
