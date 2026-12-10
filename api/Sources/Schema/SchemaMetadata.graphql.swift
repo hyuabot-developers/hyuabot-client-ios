@@ -43,6 +43,7 @@ nonisolated public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     "CommuteShuttleRoute": Api.Objects.CommuteShuttleRoute,
     "CommuteShuttleStop": Api.Objects.CommuteShuttleStop,
     "CommuteShuttleTimetable": Api.Objects.CommuteShuttleTimetable,
+    "HomeWeather": Api.Objects.HomeWeather,
     "Menu": Api.Objects.Menu,
     "Mutation": Api.Objects.Mutation,
     "Notice": Api.Objects.Notice,
