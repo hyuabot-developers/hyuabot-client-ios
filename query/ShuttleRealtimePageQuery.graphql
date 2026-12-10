@@ -9,12 +9,20 @@ query ShuttleRealtimePageQuery(
     $transferBusInput: [BusRouteStopInput!]!
     $alternativeInput: [BusRouteStopInput!]!
 ) {
-    notices(input: {language: $language, category: "셔틀,날씨"}) {
+    notices(input: {language: $language, category: "셔틀"}) {
         notices {
             title
             url
             expiredAt
         }
+    },
+    homeWeather {
+        expiresAt
+        currentTemperature
+        currentPrecipitationType
+        primaryCondition
+        precipitationStartAt
+        precipitationType
     },
     shuttle(input: {
         stops: $shuttleStops,

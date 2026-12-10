@@ -8,7 +8,7 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
   public static let operationName: String = "ShuttleRealtimePageQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
     definition: .init(
-      #"query ShuttleRealtimePageQuery($language: String!, $subwayLanguage: String!, $after: LocalTime, $date: Date, $shuttleStops: [ShuttleStopInput!]!, $subwayKeys: [SubwayStationInput!]!, $subwayTimetableKeys: [SubwayStationInput!]!, $transferBusInput: [BusRouteStopInput!]!, $alternativeInput: [BusRouteStopInput!]!) { notices(input: { language: $language, category: "셔틀,날씨" }) { __typename notices { __typename title url expiredAt } } shuttle(input: { stops: $shuttleStops, date: $date, after: $after }) { __typename holiday { __typename type } initialStopRules { __typename seq stopName priority polygon { __typename latitude longitude } } stops { __typename latitude longitude name timetable { __typename order { __typename seq route { __typename tag name } time stops { __typename stop time } } destination { __typename destination entries { __typename seq route { __typename tag name } time stops { __typename stop time } } } } } } subway(input: { language: $subwayLanguage, keys: $subwayKeys }) { __typename stationID arrival { __typename direction entries { __typename minutes isRealtime location stops terminal { __typename stationID name } } } } subwayTimetable: subway( input: { language: $subwayLanguage, keys: $subwayTimetableKeys } ) { __typename stationID timetable { __typename weekday direction time terminal { __typename stationID name } } } transferBus: bus(input: $transferBusInput) { __typename route { __typename seq name } stop { __typename seq } arrival { __typename minutes stops isRealtime } log { __typename date time } } alternativeBus: bus(input: $alternativeInput) { __typename minutes route { __typename seq } stop { __typename seq name latitude longitude } arrival { __typename stops seats minutes lowFloor isRealtime time } } }"#
+      #"query ShuttleRealtimePageQuery($language: String!, $subwayLanguage: String!, $after: LocalTime, $date: Date, $shuttleStops: [ShuttleStopInput!]!, $subwayKeys: [SubwayStationInput!]!, $subwayTimetableKeys: [SubwayStationInput!]!, $transferBusInput: [BusRouteStopInput!]!, $alternativeInput: [BusRouteStopInput!]!) { notices(input: { language: $language, category: "셔틀" }) { __typename notices { __typename title url expiredAt } } homeWeather { __typename expiresAt currentTemperature currentPrecipitationType primaryCondition precipitationStartAt precipitationType } shuttle(input: { stops: $shuttleStops, date: $date, after: $after }) { __typename holiday { __typename type } initialStopRules { __typename seq stopName priority polygon { __typename latitude longitude } } stops { __typename latitude longitude name timetable { __typename order { __typename seq route { __typename tag name } time stops { __typename stop time } } destination { __typename destination entries { __typename seq route { __typename tag name } time stops { __typename stop time } } } } } } subway(input: { language: $subwayLanguage, keys: $subwayKeys }) { __typename stationID arrival { __typename direction entries { __typename minutes isRealtime location stops terminal { __typename stationID name } } } } subwayTimetable: subway( input: { language: $subwayLanguage, keys: $subwayTimetableKeys } ) { __typename stationID timetable { __typename weekday direction time terminal { __typename stationID name } } } transferBus: bus(input: $transferBusInput) { __typename route { __typename seq name } stop { __typename seq } arrival { __typename minutes stops isRealtime } log { __typename date time } } alternativeBus: bus(input: $alternativeInput) { __typename minutes route { __typename seq } stop { __typename seq name latitude longitude } arrival { __typename stops seats minutes lowFloor isRealtime time } } }"#
     ))
 
   public var language: String
@@ -63,8 +63,9 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
     @_spi(Execution) public static var __selections: [ApolloAPI.Selection] { [
       .field("notices", [Notice].self, arguments: ["input": [
         "language": .variable("language"),
-        "category": "셔틀,날씨"
+        "category": "셔틀"
       ]]),
+      .field("homeWeather", HomeWeather?.self),
       .field("shuttle", Shuttle.self, arguments: ["input": [
         "stops": .variable("shuttleStops"),
         "date": .variable("date"),
@@ -86,6 +87,7 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
     ] }
 
     public var notices: [Notice] { __data["notices"] }
+    public var homeWeather: HomeWeather? { __data["homeWeather"] }
     public var shuttle: Shuttle { __data["shuttle"] }
     public var subway: [Subway] { __data["subway"] }
     public var subwayTimetable: [SubwayTimetable] { __data["subwayTimetable"] }
@@ -132,6 +134,35 @@ nonisolated public struct ShuttleRealtimePageQuery: GraphQLQuery {
         public var url: String { __data["url"] }
         public var expiredAt: Api.DateTime { __data["expiredAt"] }
       }
+    }
+
+    /// HomeWeather
+    ///
+    /// Parent Type: `HomeWeather`
+    nonisolated public struct HomeWeather: Api.SelectionSet {
+      @_spi(Unsafe) public let __data: DataDict
+      @_spi(Unsafe) public init(_dataDict: DataDict) { __data = _dataDict }
+
+      @_spi(Execution) public static var __parentType: any ApolloAPI.ParentType { Api.Objects.HomeWeather }
+      @_spi(Execution) public static var __selections: [ApolloAPI.Selection] { [
+        .field("__typename", String.self),
+        .field("expiresAt", Api.DateTime.self),
+        .field("currentTemperature", Double?.self),
+        .field("currentPrecipitationType", String?.self),
+        .field("primaryCondition", String.self),
+        .field("precipitationStartAt", Api.DateTime?.self),
+        .field("precipitationType", String.self),
+      ] }
+      @_spi(Execution) public static var __fulfilledFragments: [any ApolloAPI.SelectionSet.Type] { [
+        ShuttleRealtimePageQuery.Data.HomeWeather.self
+      ] }
+
+      public var expiresAt: Api.DateTime { __data["expiresAt"] }
+      public var currentTemperature: Double? { __data["currentTemperature"] }
+      public var currentPrecipitationType: String? { __data["currentPrecipitationType"] }
+      public var primaryCondition: String { __data["primaryCondition"] }
+      public var precipitationStartAt: Api.DateTime? { __data["precipitationStartAt"] }
+      public var precipitationType: String { __data["precipitationType"] }
     }
 
     /// Shuttle
