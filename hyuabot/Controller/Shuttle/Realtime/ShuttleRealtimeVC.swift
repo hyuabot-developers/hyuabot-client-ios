@@ -68,6 +68,8 @@ class ShuttleRealtimeVC: UIViewController {
         "shuttle.stop.shuttlecock.in"
     ]
     private lazy var stopTitles = stopTitleKeys.map { String(localized: $0) }
+    /// Weather in the empty leading slot of the navigation bar, so it takes no height from the list.
+    private let weatherToken = ShuttleWeatherTokenView()
     private let settingsButton = HYUHeaderButton(
         style: .capsule,
         symbolName: "slider.horizontal.3",
@@ -182,7 +184,6 @@ class ShuttleRealtimeVC: UIViewController {
     private var hasManualStopSelection = false
     private var hasLoadedInitialShuttlePageData = false
     private var hasLoadedInitialBusAlternativeData = false
-    private var hasLoadedInitialNotices = false
     /// The 10 s poll also drives the minute countdowns, so it keeps going after failures.
     private lazy var refreshScheduler = AutoRefreshScheduler(interval: 10) { [weak self] completion in
         guard let self else { return completion() }
@@ -654,12 +655,7 @@ class ShuttleRealtimeVC: UIViewController {
             }
         }
         listHeader.setLocationSource(isManual: initialStopID != nil)
-        settingsButton.accessibilityLabel = String(localized: "shuttle.quick_settings.title")
-        settingsButton.accessibilityIdentifier = "shuttle.quick_settings"
-        settingsButton.addAction(UIAction { [weak self] _ in self?.openQuickSettings() }, for: .touchUpInside)
-        let settingsItem = UIBarButtonItem(customView: settingsButton)
-        if #available(iOS 26.0, *) { settingsItem.hidesSharedBackground = true }
-        navigationItem.rightBarButtonItem = settingsItem
+        installBarItems()
         listHeader.onSelectStop = { [weak self] index in
             self?.handleUserStopSelection(index)
         }
@@ -775,10 +771,9 @@ class ShuttleRealtimeVC: UIViewController {
         }).disposed(by: disposeBag)
         ShuttleRealtimeData.shared.notices.subscribe(onNext: { [weak self] notices in
             guard let self else { return }
-            if !self.hasLoadedInitialNotices, notices.isEmpty {
-                self.listHeader.setNoticeHidden(false)
-                self.noticeView.setLoading(true)
-            } else if notices.isEmpty {
+            // Weather no longer rides in the notices, so most launches have none: no loading placeholder that
+            // would show and then collapse. The bar appears only once a shuttle notice arrives.
+            if notices.isEmpty {
                 self.listHeader.setNoticeHidden(true)
                 self.noticeView.stopAutoScroll()
             } else {
@@ -787,6 +782,28 @@ class ShuttleRealtimeVC: UIViewController {
             }
             self.installedTab?.layoutHeader()
         }).disposed(by: disposeBag)
+        ShuttleRealtimeData.shared.weather
+            .distinctUntilChanged()
+            .subscribe(onNext: { [weak self] weather in
+                guard let self else { return }
+                self.weatherToken.configure(weather)
+                // Hide the bar item, not just its view, so an empty token leaves no gap in the bar.
+                self.navigationItem.leftBarButtonItem?.isHidden = weather == nil
+            }).disposed(by: disposeBag)
+    }
+
+    /// Quick settings on the right; the weather token takes the otherwise empty left slot.
+    private func installBarItems() {
+        settingsButton.accessibilityLabel = String(localized: "shuttle.quick_settings.title")
+        settingsButton.accessibilityIdentifier = "shuttle.quick_settings"
+        settingsButton.addAction(UIAction { [weak self] _ in self?.openQuickSettings() }, for: .touchUpInside)
+        let settingsItem = UIBarButtonItem(customView: settingsButton)
+        if #available(iOS 26.0, *) { settingsItem.hidesSharedBackground = true }
+        navigationItem.rightBarButtonItem = settingsItem
+        let weatherItem = UIBarButtonItem(customView: weatherToken)
+        if #available(iOS 26.0, *) { weatherItem.hidesSharedBackground = true }
+        weatherItem.isHidden = true
+        navigationItem.leftBarButtonItem = weatherItem
     }
 
     /// Fetches now, then every 10 s counted from the end of the previous fetch.
@@ -839,6 +856,8 @@ class ShuttleRealtimeVC: UIViewController {
         let selection = currentPayloadSelection()
         let now = Date.now
         let dataDelegate = ShuttleRealtimeData.shared
+        // Coming back to the screen after expiry must not show old weather while this request is in flight.
+        dataDelegate.clearExpiredWeather(now: now)
         let currentLanguage = LanguageManager.shared.apiLanguageTag
         let noticeLanguage = currentLanguage.starts(with: "ko") ? "KOREAN" : "ENGLISH"
         dataDelegate.prepareForSubwayLanguage(currentLanguage)
@@ -873,6 +892,8 @@ class ShuttleRealtimeVC: UIViewController {
             )
             await MainActor.run {
                 defer { completion?() }
+                // A failed or dropped poll must not keep showing weather past its expiry.
+                dataDelegate.clearExpiredWeather(now: .now)
                 // Timer ticks create newer requests with the same selection, so a slow response is still applied
                 // unless the selection changed or a newer response has already been rendered.
                 guard request > lastAppliedDataRequest, selection == currentPayloadSelection() else { return }
@@ -898,8 +919,18 @@ class ShuttleRealtimeVC: UIViewController {
                     lastAppliedNoticeLanguage = noticeLanguage
                     lastAppliedSubwayLanguage = currentLanguage
                     dataDelegate.transferData.accept(data)
-                    self.hasLoadedInitialNotices = true
                     dataDelegate.notices.accept(data.notices.flatMap(\.notices))
+                    dataDelegate.weather.accept(data.homeWeather.flatMap { weather in
+                        ShuttleWeatherLogic.make(
+                            expiresAt: weather.expiresAt,
+                            currentTemperature: weather.currentTemperature,
+                            currentPrecipitationType: weather.currentPrecipitationType,
+                            primaryCondition: weather.primaryCondition,
+                            precipitationStartAt: weather.precipitationStartAt,
+                            precipitationType: weather.precipitationType,
+                            now: now
+                        )
+                    })
                     dataDelegate.isHalted.accept(ShuttleDisplayLogic.isHalted(holidayType: data.shuttle.holiday?.type))
                     dataDelegate.arrival.accept(data.shuttle.stops)
                     dataDelegate.busAlternatives.accept(Self.buildBusAlternatives(data.alternativeBus))

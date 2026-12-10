@@ -107,6 +107,8 @@ class ShuttleRealtimeData {
     let isHalted = BehaviorRelay<Bool>(value: false)
     let nextDayTimetable = BehaviorRelay<ShuttleNextDayTimetable?>(value: nil)
     let notices = BehaviorRelay<[ShuttleRealtimePageQuery.Data.Notice.Notice]>(value: [])
+    /// Weather for the navigation bar token; nil when the server has none or it has expired.
+    let weather = BehaviorRelay<ShuttleWeather?>(value: nil)
     let shuttleDormitoryData = BehaviorRelay<[ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Order]>(value: [])
     let shuttleDormitoryToStationData = BehaviorRelay<[ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry]>(value: [])
     let shuttleDormitoryToTerminalData =
@@ -146,5 +148,12 @@ class ShuttleRealtimeData {
         loadedSubwayLanguage = language
         transferData.accept(nil)
         isLoading.accept(true)
+    }
+
+    /// Drops the weather once it has expired, whether or not a newer response arrives.
+    func clearExpiredWeather(now: Foundation.Date) {
+        if weather.value != nil, ShuttleWeatherLogic.unexpired(weather.value, now: now) == nil {
+            weather.accept(nil)
+        }
     }
 }
