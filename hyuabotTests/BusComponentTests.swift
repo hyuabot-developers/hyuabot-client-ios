@@ -381,6 +381,9 @@ extension BusComponentTests {
                                            remaining: .minutes(28), seats: .unknown, isLowFloor: false,
                                            destinationArrival: "22:33")
         XCTAssertEqual(BusArrivalRowView.subtitle(timetable).string, "22:33 도착")
+        var named = realtime
+        named.destinationName = "상록수역"
+        XCTAssertEqual(BusArrivalRowView.subtitle(named).string, "2전 · 22석 · 상록수역 15:05 도착")
         let full = BusArrivalRowModel(route: "3102", isRealtime: true, primary: .stopsBefore(5),
                                       remaining: .minutes(9), seats: .full, isLowFloor: false,
                                       destinationArrival: nil)
