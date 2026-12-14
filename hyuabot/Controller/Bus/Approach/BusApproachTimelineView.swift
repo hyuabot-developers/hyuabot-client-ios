@@ -253,7 +253,7 @@ final class BusApproachStopRowView: UIView {
         case .stop:
             // Non-stopping stops get a lighter ring.
             let ring = SettingsStyle.Color.chevron.resolvedColor(with: traitCollection)
-            marker.layer.borderColor = (row.isNonStop ? ring.withAlphaComponent(0.4) : ring).cgColor
+            marker.layer.borderColor = (row.isNonStop ? ring.withAlphaComponent(0.6) : ring).cgColor
         default: break
         }
     }
@@ -265,7 +265,7 @@ final class BusApproachStopRowView: UIView {
 
     static func addDivider(to view: UIView, leading: CGFloat) {
         let divider = UIView()
-        divider.backgroundColor = SettingsStyle.Color.separator
+        divider.backgroundColor = SettingsStyle.Android.sheetCardDivider
         divider.accessibilityIdentifier = "bus.approach.divider"
         view.addSubview(divider)
         divider.snp.makeConstraints { make in
@@ -276,8 +276,8 @@ final class BusApproachStopRowView: UIView {
     }
 
     private func buildRail(isFirst: Bool, isLast: Bool) {
-        let top = UIView().then { $0.backgroundColor = SettingsStyle.Color.separator; $0.isHidden = isFirst }
-        let bottom = UIView().then { $0.backgroundColor = SettingsStyle.Color.separator; $0.isHidden = isLast }
+        let top = UIView().then { $0.backgroundColor = SettingsStyle.Android.sheetCardRail; $0.isHidden = isFirst }
+        let bottom = UIView().then { $0.backgroundColor = SettingsStyle.Android.sheetCardRail; $0.isHidden = isLast }
         let marker = makeMarker()
         self.marker = marker
         [top, bottom, marker].forEach(addSubview)
