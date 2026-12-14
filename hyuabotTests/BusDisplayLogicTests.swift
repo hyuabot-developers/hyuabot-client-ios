@@ -387,3 +387,48 @@ extension BusDisplayLogicTests {
         XCTAssertEqual(BusRealtimeSections.shortName(for: 216_000_379), String(localized: "home.bus.stop.convention.short"))
     }
 }
+
+extension BusDisplayLogicTests {
+    func testRouteTypeLabelMapsKnownCodesAndFallsBackToServerName() {
+        let cases: [(String, String)] = [
+            ("11", "bus.c.route_type_express_seat"), ("12", "bus.c.route_type_seat"),
+            ("13", "bus.c.route_type_general"), ("14", "bus.c.route_type_metro_express"),
+            ("15", "bus.c.route_type_ttabok"), ("16", "bus.c.route_type_gyeonggi_circular"),
+            ("30", "bus.c.route_type_village")
+        ]
+        for (code, key) in cases {
+            let label = BusDisplayLogic.routeTypeLabel(code: code, serverName: "직행좌석형시내버스")
+            XCTAssertEqual(label, String(localized: String.LocalizationValue(key)))
+            XCTAssertNotEqual(label, key)
+        }
+        XCTAssertEqual(BusDisplayLogic.routeTypeLabel(code: "99", serverName: " 공항버스 "), "공항버스")
+        XCTAssertNil(BusDisplayLogic.routeTypeLabel(code: "99", serverName: ""))
+    }
+
+    func testTelephoneURLStripsFormattingAndRejectsBlankNumbers() {
+        XCTAssertEqual(BusDisplayLogic.telephoneURL("031-492-2260")?.absoluteString, "tel:0314922260")
+        XCTAssertEqual(BusDisplayLogic.telephoneURL(" 031 293 3483 ")?.absoluteString, "tel:0312933483")
+        XCTAssertNil(BusDisplayLogic.telephoneURL(""))
+        XCTAssertNil(BusDisplayLogic.telephoneURL(" - "))
+        XCTAssertEqual(BusDisplayLogic.telephoneURL("+82 31-492-2260")?.absoluteString, "tel:+82314922260")
+        XCTAssertEqual(BusDisplayLogic.telephoneURL("(031) 492.2260")?.absoluteString, "tel:0314922260")
+        // Extensions, ranges and a second number would dial something other than what is shown.
+        XCTAssertNil(BusDisplayLogic.telephoneURL("031-123-4567~8"))
+        XCTAssertNil(BusDisplayLogic.telephoneURL("031-123-4567 (내선 2)"))
+        XCTAssertNil(BusDisplayLogic.telephoneURL("031-123-4567, 031-765-4321"))
+        XCTAssertNil(BusDisplayLogic.telephoneURL("031+492"))
+    }
+
+    func testRouteOperatorDropsBlankPhoneAndEmptyCompanies() {
+        XCTAssertEqual(
+            BusDisplayLogic.routeOperator(name: "경원여객", telephone: "031-492-2260"),
+            BusStopRouteOperator(name: "경원여객", telephone: "031-492-2260")
+        )
+        XCTAssertEqual(
+            BusDisplayLogic.routeOperator(name: "성우운수", telephone: " "),
+            BusStopRouteOperator(name: "성우운수", telephone: "")
+        )
+        XCTAssertNil(BusDisplayLogic.routeOperator(name: " ", telephone: ""))
+        XCTAssertNil(BusDisplayLogic.routeOperator(name: " ", telephone: "031-492-2260"))
+    }
+}

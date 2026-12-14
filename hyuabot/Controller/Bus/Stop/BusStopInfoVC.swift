@@ -114,7 +114,14 @@ class BusStopInfoVC: UIViewController {
             routeCards.arrangedSubviews.forEach { $0.removeFromSuperview() }
             for item in stops {
                 let card = BusStopRouteCardView()
-                card.configure(route: item.route.name, directions: BusStopRouteCardView.directions(of: item))
+                card.configure(
+                    route: item.route.name,
+                    routeType: BusDisplayLogic.routeTypeLabel(code: item.route.type.code, serverName: item.route.type.name),
+                    routeOperator: BusDisplayLogic.routeOperator(
+                        name: item.route.company.name, telephone: item.route.company.telephone
+                    ),
+                    directions: BusStopRouteCardView.directions(of: item)
+                )
                 routeCards.addArrangedSubview(card)
             }
             sheetPresentationController?.animateChanges { [weak self] in
