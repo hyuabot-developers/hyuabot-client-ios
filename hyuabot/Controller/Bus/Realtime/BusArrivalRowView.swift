@@ -17,14 +17,29 @@ final class BusArrivalRowView: UIView {
     private let minutesLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let separator = UIView()
+    private let chevron = UIImageView(image: UIImage(
+        systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+    ))
+    private var trailingToEdge: Constraint?
+    private var trailingToChevron: Constraint?
+    private var onTap: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         buildView()
     }
 
-    func configure(_ model: BusArrivalRowModel, showsSeparator: Bool = true) {
+    /// `onTap` makes the row a button with a trailing chevron (realtime rows open the bus location sheet).
+    func configure(_ model: BusArrivalRowModel, showsSeparator: Bool = true, onTap: (() -> Void)? = nil) {
         isAccessibilityElement = true
+        self.onTap = onTap
+        let tappable = onTap != nil
+        chevron.isHidden = !tappable
+        if tappable { trailingToEdge?.deactivate(); trailingToChevron?.activate() } else {
+            trailingToChevron?.deactivate(); trailingToEdge?.activate()
+        }
+        accessibilityTraits = tappable ? .button : .none
+        accessibilityHint = tappable ? String(localized: "bus.approach.row_hint") : nil
         routeLabel.attributedText = SettingsStyle.attributedText(
             model.route, font: SettingsStyle.monospacedDigitFont(17, bold: true),
             color: SettingsStyle.Android.busTheme(routeName: model.route).text, lineHeight: 22
@@ -138,13 +153,24 @@ final class BusArrivalRowView: UIView {
         rightColumn.alignment = .trailing
         rightColumn.spacing = 1
         separator.backgroundColor = SettingsStyle.Color.separator
-        [routeLabel, rightColumn, separator].forEach(addSubview)
+        chevron.tintColor = SettingsStyle.Color.chevron
+        chevron.isHidden = true
+        chevron.isAccessibilityElement = false
+        chevron.accessibilityIdentifier = "bus.arrival.chevron"
+        chevron.setContentHuggingPriority(.required, for: .horizontal)
+        chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+        [routeLabel, rightColumn, chevron, separator].forEach(addSubview)
+        chevron.snp.makeConstraints { make in
+            make.trailing.equalToSuperview().inset(12)
+            make.centerY.equalToSuperview()
+        }
         routeLabel.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(16)
             make.centerY.equalToSuperview()
         }
         rightColumn.snp.makeConstraints { make in
-            make.trailing.equalToSuperview().inset(16)
+            trailingToEdge = make.trailing.equalToSuperview().inset(16).constraint
+            trailingToChevron = make.trailing.equalTo(chevron.snp.leading).offset(-8).constraint
             make.leading.greaterThanOrEqualTo(routeLabel.snp.trailing).offset(12)
             make.top.greaterThanOrEqualToSuperview().inset(10)
             make.bottom.lessThanOrEqualToSuperview().inset(10)
@@ -157,10 +183,41 @@ final class BusArrivalRowView: UIView {
             make.trailing.equalToSuperview()
             make.height.equalTo(1)
         }
+        trailingToChevron?.deactivate()
         snp.makeConstraints { $0.height.greaterThanOrEqualTo(Self.minHeight) }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        // Let touchesEnded run so the pressed highlight shows and fades instead of being cancelled at once.
+        tap.cancelsTouchesInView = false
+        addGestureRecognizer(tap)
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Self, _: UITraitCollection) in
             view.subtitleLabel.numberOfLines = view.traitCollection.preferredContentSizeCategory >= .extraExtraExtraLarge ? 2 : 1
         }
+    }
+
+    @objc
+    private func tapped() {
+        onTap?()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let onTap else { return false }
+        onTap()
+        return true
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        if onTap != nil { backgroundColor = SettingsStyle.Color.segmentBackground.withAlphaComponent(0.6) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        UIView.animate(withDuration: 0.2) { self.backgroundColor = nil }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesCancelled(touches, with: event)
+        backgroundColor = nil
     }
 
     @available(*, unavailable)

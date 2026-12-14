@@ -3,7 +3,7 @@
 //  hyuabot
 //
 //  Android BusCommon.kt BusSheet: a 56 header with the title at 22/28 bold and a plain X (24 icon, 48 tap area),
-//  then a scrolling body padded 20 left/right, 4 top and 34 bottom.
+//  then a scrolling body padded 20 left/right, 4 top and 34 bottom. A headerless frame starts the body under the grabber.
 //
 
 import SnapKit
@@ -19,21 +19,49 @@ final class BusSheetFrameView: UIView {
     private var headerLeading: Constraint?
     private var headerTrailing: Constraint?
 
-    init(title: String, titleIdentifier: String, closeIdentifier: String) {
-        super.init(frame: .zero)
-        backgroundColor = SettingsStyle.Color.busSheetBackground
-        titleLabel.numberOfLines = 1
-        titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.accessibilityTraits = .header
+    /// Top padding of a headerless body: clears the sheet grabber.
+    private static let headerlessTopInset: CGFloat = 20
+
+    convenience init(title: String, titleIdentifier: String, closeIdentifier: String) {
+        self.init(showsHeader: true)
         titleLabel.accessibilityIdentifier = titleIdentifier
         titleLabel.attributedText = SettingsStyle.attributedText(
             title, font: SettingsStyle.font(22, bold: true), color: SettingsStyle.Color.text,
             lineHeight: 28, lineBreakMode: .byTruncatingTail
         )
         closeButton.accessibilityIdentifier = closeIdentifier
+    }
+
+    /// `showsHeader` false: no title or close button (the sheet closes by its grabber and swipe).
+    init(showsHeader: Bool) {
+        super.init(frame: .zero)
+        backgroundColor = SettingsStyle.Color.busSheetBackground
+        contentStack.axis = .vertical
+        contentStack.isLayoutMarginsRelativeArrangement = true
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.alwaysBounceVertical = false
+        addSubview(scrollView)
+        scrollView.addSubview(contentStack)
+        contentStack.snp.makeConstraints { make in
+            make.edges.equalTo(scrollView.contentLayoutGuide)
+            make.width.equalTo(scrollView.frameLayoutGuide)
+        }
+        guard showsHeader else {
+            contentStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+                top: Self.headerlessTopInset, leading: 20, bottom: 34, trailing: 20
+            )
+            scrollView.snp.makeConstraints { make in
+                make.top.equalTo(safeAreaLayoutGuide.snp.top)
+                make.leading.trailing.bottom.equalToSuperview()
+            }
+            return
+        }
+        contentStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 20, bottom: 34, trailing: 20)
+        titleLabel.numberOfLines = 1
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.accessibilityTraits = .header
         [titleLabel, closeButton].forEach(header.addSubview)
         addSubview(header)
-        addSubview(scrollView)
         header.snp.makeConstraints { make in
             make.top.equalTo(safeAreaLayoutGuide.snp.top).offset(10)
             headerLeading = make.leading.equalToSuperview().constraint
@@ -53,19 +81,9 @@ final class BusSheetFrameView: UIView {
             make.centerY.equalToSuperview()
             make.size.equalTo(48)
         }
-        scrollView.showsVerticalScrollIndicator = false
-        scrollView.alwaysBounceVertical = false
         scrollView.snp.makeConstraints { make in
             make.top.equalTo(header.snp.bottom)
             make.leading.trailing.bottom.equalToSuperview()
-        }
-        contentStack.axis = .vertical
-        contentStack.isLayoutMarginsRelativeArrangement = true
-        contentStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 20, bottom: 34, trailing: 20)
-        scrollView.addSubview(contentStack)
-        contentStack.snp.makeConstraints { make in
-            make.edges.equalTo(scrollView.contentLayoutGuide)
-            make.width.equalTo(scrollView.frameLayoutGuide)
         }
     }
 

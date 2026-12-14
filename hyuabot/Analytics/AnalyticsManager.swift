@@ -34,6 +34,7 @@ enum AnalyticsScreen: String, CaseIterable {
     case busRealtime = "bus_realtime"
     case busTimetable = "bus_timetable"
     case busStopInfo = "bus_stop_info"
+    case busApproach = "bus_approach"
     case busDepartureLog = "bus_departure_log"
     case busHelp = "bus_help"
     // Subway

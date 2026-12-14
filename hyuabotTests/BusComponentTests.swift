@@ -364,7 +364,10 @@ extension BusComponentTests {
         XCTAssertEqual(card.stopInfoButton.tintColor, SettingsStyle.Color.accent)
         XCTAssertTrue(allLabels(in: card).contains { $0.text == String(localized: "bus.c.card_timetable") })
         XCTAssertTrue(allLabels(in: card).contains { $0.text == String(localized: "bus.c.card_log") })
-        XCTAssertFalse(descendants(of: card).contains { $0 is UIImageView && !($0.superview is UIButton) })
+        // The only bare image is the trailing chevron of a tappable realtime row.
+        XCTAssertFalse(descendants(of: card).contains {
+            $0 is UIImageView && !($0.superview is UIButton) && $0.accessibilityIdentifier != "bus.arrival.chevron"
+        })
     }
 
     /// Android rowSubtitle: realtime rows read "2전 · 22석 · 15:05 도착"; timetable-based rows only the arrival time.

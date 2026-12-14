@@ -43,6 +43,7 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     var onStopInfoTap: ((BusRealtimeSectionSpec) -> Void)?
     var onTimetableTap: ((BusRealtimeSectionSpec) -> Void)?
     var onLogTap: ((BusRealtimeSectionSpec) -> Void)?
+    var onArrivalTap: ((BusRealtimeSectionSpec, BusArrivalRowModel) -> Void)?
 
     let segmentView = HYUCapsuleSegmentView(buttonIdentifierPrefix: "viewpager.tab", tone: BusRealtimeContentView.tone(for: .city))
     /// Refresh button with the countdown to the next poll; its tone follows the segment's.
@@ -143,6 +144,7 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
             card.onStopInfoTap = { [weak self] in self?.onStopInfoTap?(spec) }
             card.onTimetableTap = { [weak self] in self?.onTimetableTap?(spec) }
             card.onLogTap = { [weak self] in self?.onLogTap?(spec) }
+            card.onArrivalTap = { [weak self] in self?.onArrivalTap?(spec, $0) }
             cardsStack.addArrangedSubview(card)
         }
     }

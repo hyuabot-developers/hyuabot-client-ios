@@ -155,7 +155,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
 
         /// Debug routes that open a bottom sheet or modal page over a tab
-        /// (hyuabot://debug/bus-departure-sheet, bus-stop-sheet, cafeteria-info-sheet, map-building-sheet, web-sheet).
+        /// (hyuabot://debug/bus-departure-sheet, bus-stop-sheet, bus-approach-sheet, cafeteria-info-sheet, map-building-sheet,
+        /// web-sheet).
         private func handleDebugSheetRoute(
             _ route: String,
             rootVC: RootVC,
@@ -178,6 +179,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                     stopID: int("stopID", 216_000_383),
                     routes: [int("routeID", 216_000_068)]
                 )
+
+            case "bus-approach-sheet":
+                // ?fixture=data|empty|error|loading shows fake data; without it the live sheet opens.
+                rootVC.selectedViewController = rootVC.busNC
+                (rootVC.busNC.topViewController as? BusRealtimeVC)?.presentDebugApproach(query: query)
 
             case "cafeteria-info-sheet":
                 rootVC.selectedViewController = rootVC.cafeteriaNC
