@@ -24,6 +24,11 @@ extension SettingsStyle {
         static let error = adaptive(light: 0xD70015, dark: 0xFF453A)
         static let iconTertiary = adaptive(light: 0x9AA1AA, dark: 0x6C6C72)
         static let sheetCard = adaptive(light: 0xFFFFFF, dark: 0x2A2C31)
+        /// Dividers on `sheetCard`. `Color.separator` is tuned for the page background and disappears on the
+        /// dark card (#262D36 on #2A2C31, 1.01:1); this keeps the light value and lifts dark to 1.38:1.
+        static let sheetCardDivider = adaptive(light: 0xE5E8EC, dark: 0x3E4249)
+        /// A connecting line drawn on `sheetCard` (the bus location rail): a little stronger than a divider (1.86:1 dark).
+        static let sheetCardRail = adaptive(light: 0xE5E8EC, dark: 0x50555E)
         static let primaryContainer = adaptive(light: 0xD6E3F7, dark: 0x1F3D63)
         static let onPrimaryContainer = adaptive(light: 0x0E4A84, dark: 0xD6E3FF)
         static let outline = adaptive(light: 0x7C828A, dark: 0x8E9099)
