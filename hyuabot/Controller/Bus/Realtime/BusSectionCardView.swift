@@ -20,6 +20,8 @@ final class BusSectionCardView: UIView {
     var onStopInfoTap: (() -> Void)?
     var onTimetableTap: (() -> Void)?
     var onLogTap: (() -> Void)?
+    /// A realtime arrival row was tapped (opens the bus location sheet for that row's route).
+    var onArrivalTap: ((BusArrivalRowModel) -> Void)?
     let stopInfoButton = UIButton(type: .system)
     let timetableButton = BusSectionFooterButton()
     let logButton = BusSectionFooterButton()
@@ -108,7 +110,8 @@ final class BusSectionCardView: UIView {
         if content.rows.isEmpty { bodyStack.addArrangedSubview(emptyState()); return }
         for model in content.rows {
             let row = BusArrivalRowView()
-            row.configure(model, showsSeparator: true)
+            let onTap: (() -> Void)? = BusApproachLogic.opensApproach(model) ? { [weak self] in self?.onArrivalTap?(model) } : nil
+            row.configure(model, showsSeparator: true, onTap: onTap)
             bodyStack.addArrangedSubview(row)
         }
     }

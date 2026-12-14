@@ -1,0 +1,9 @@
+query BusApproachSheetQuery($routeStops: [BusRouteStopInput!]!) {
+  bus(input: $routeStops) {
+    approach(count: 100) {
+      sequence
+      name
+      vehicles { seats }
+    }
+  }
+}

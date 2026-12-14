@@ -12,6 +12,8 @@ struct BusArrivalItem {
     var secondaryArrivalTime: Api.LocalTime?
     var scheduledTime: Api.LocalTime?
     var destinationStopID: Int32?
+    /// The route's ID from the realtime response; opens the bus location sheet for this route.
+    var routeID: Int32?
     var convertedTime: String? {
         guard let time = scheduledTime ?? item.arrivalTime else { return nil }
         let components = Calendar.current.dateComponents([.hour, .minute], from: time.toLocalTime())

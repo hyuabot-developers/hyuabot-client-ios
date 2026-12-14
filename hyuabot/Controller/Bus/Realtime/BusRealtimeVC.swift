@@ -184,6 +184,7 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
         contentView.onSettingsTap = { [weak self] in self?.openQuickSettings() }
         contentView.onStopInfoTap = { [weak self] in self?.openBusStopVC($0.stopID, $0.routes) }
         contentView.onLogTap = { [weak self] in self?.openDepartureLogSheet($0.stopID, $0.routes) }
+        contentView.onArrivalTap = { [weak self] in self?.openApproachSheet(spec: $0, row: $1) }
         contentView.onTimetableTap = { [weak self] spec in
             self?.moveToEntireTimetable(spec)
         }
@@ -365,7 +366,8 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
                     destinationStop: destinationStop,
                     showSecondary: showSecondary
                 ),
-                destinationStopID: destinationStop
+                destinationStopID: destinationStop,
+                routeID: Int32(exactly: bus.route.seq)
             )
         }
         // Logs from another service-day type (holiday-aware) are dropped here, so both
@@ -438,7 +440,8 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
                     showSecondary: showSecondary
                 ),
                 scheduledTime: log.time,
-                destinationStopID: destinationStop
+                destinationStopID: destinationStop,
+                routeID: Int32(exactly: bus.route.seq)
             )
             return (item, serviceDate)
         }

@@ -14,6 +14,7 @@ struct BusArrivalRowInput: Equatable {
     let isLowFloor: Bool
     let destinationArrival: String?
     var destinationName: String?
+    var routeID: Int32?
 }
 
 /// Arrival logs from different reference dates (or duplicate records) that are closer than `sameVehicleWindow` describe the same vehicle run.
@@ -130,6 +131,8 @@ struct BusArrivalRowModel: Equatable {
     var destinationName: String?
     /// Raw remaining minutes, kept for `.soon` rows too so the hero orders cards like Android.
     var minutes: Int = 0
+    /// Set for rows from the realtime response; realtime rows with it open the bus location sheet.
+    var routeID: Int32?
 }
 
 /// One hero cell: the stop the row belongs to and its earliest arrival.
@@ -239,7 +242,7 @@ enum BusDisplayLogic {
         return BusArrivalRowModel(route: input.route, isRealtime: isRealtime, primary: primary,
                                   remaining: remaining, seats: seats, isLowFloor: input.isLowFloor,
                                   destinationArrival: input.destinationArrival, destinationName: input.destinationName,
-                                  minutes: minutes)
+                                  minutes: minutes, routeID: input.routeID)
     }
 
     static let heroCount = 2
@@ -371,7 +374,7 @@ extension BusArrivalItem {
             route: route, isRealtime: item.isRealtime, stops: item.stops, seats: item.seats,
             realtimeMinutes: item.minutes, scheduledMinutes: scheduledMinutes, isLowFloor: item.lowFloor ?? false,
             destinationArrival: showSecondary ? secondaryConvertedTime : nil,
-            destinationName: destinationStopID.map { BusRealtimeSections.destinationName(for: $0) }
+            destinationName: destinationStopID.map { BusRealtimeSections.destinationName(for: $0) }, routeID: routeID
         ))
     }
 }
