@@ -263,72 +263,42 @@ class SubwayRealtimeVC: UIViewController {
         }).disposed(by: disposeBag)
     }
 
+    private typealias ArrivalEntry = SubwayRealtimePageQuery.Data.Subway.Arrival.Entry
+
+    private static let transferFields = SubwayOidoTransfer.Fields<ArrivalEntry>(
+        minutes: { $0.minutes },
+        terminalID: { $0.terminal.stationID },
+        originID: { $0.origin?.stationID },
+        isRealtime: { $0.isRealtime },
+        trainNumber: { $0.trainNumber }
+    )
+
+    private func entries(_ subway: SubwayRealtimePageQuery.Data.Subway?, _ direction: String) -> [ArrivalEntry] {
+        subway?.arrival.first(where: { $0.direction == direction })?.entries ?? []
+    }
+
     private func processIncheonDirection(
         campusBlue: SubwayRealtimePageQuery.Data.Subway,
         campusYellow: SubwayRealtimePageQuery.Data.Subway,
         oidoYellow: SubwayRealtimePageQuery.Data.Subway
     ) -> [SubwayTransferItem] {
-        let downRealtimeWithoutTransfer: [SubwayTransferItem] = campusYellow.arrival.first(where: { $0.direction == "down" })?.entries
-            .filter { entry in entry.terminal.stationID > "K258" && entry.isRealtime && entry.terminal.stationID.hasPrefix("K2")
-            }.map { entry in SubwayTransferItem(
-                take: entry,
-                transfer: nil,
-                transferWaitMinutes: nil
-            )
-            } ?? []
-        let downTimetableToTransfer: [SubwayRealtimePageQuery.Data.Subway.Arrival.Entry] = oidoYellow.arrival
-            .first(where: { $0.direction == "down" })?.entries.filter { entry in entry.origin?.stationID == "K258"
-            } ?? []
-        let downRealtimeWithTransfer: [SubwayTransferItem] = campusBlue.arrival.first(where: { $0.direction == "down" })?.entries
-            .filter { entry in entry.terminal.stationID == "K456" }
-            .map { entry in
-                let firstItemWithOutTransfer = findTakeTrain(compare: downRealtimeWithoutTransfer, target: entry)
-                return SubwayTransferItem(
-                    take: entry,
-                    transfer: findTransferTrain(compare: downTimetableToTransfer, entry: entry, target: firstItemWithOutTransfer),
-                    transferWaitMinutes: nil
-                )
-            }.filter { entry in entry.transfer != nil
-            } ?? []
-        return (downRealtimeWithoutTransfer + downRealtimeWithTransfer).sorted { $0.take.minutes < $1.take.minutes }
+        SubwayOidoTransfer.toIncheon(
+            campusLine4Down: entries(campusBlue, "down"),
+            campusSuinDown: entries(campusYellow, "down"),
+            oidoSuinDown: entries(oidoYellow, "down"),
+            fields: Self.transferFields
+        ).map(SubwayTransferItem.init(route:))
     }
 
     private func processHanyangDirection(
         oidoBlue: SubwayRealtimePageQuery.Data.Subway?,
         oidoYellow: SubwayRealtimePageQuery.Data.Subway
     ) -> [SubwayTransferItem] {
-        let first = oidoYellow.arrival.first(where: { $0.direction == "up" })?.entries ?? []
-        let line4 = oidoBlue?.arrival.first(where: { $0.direction == "up" })?.entries ?? []
-        return SubwayHanyangTransfer.routes(
-            arrivingAtOido: first,
-            line4Departures: line4,
-            minutes: { $0.minutes },
-            terminalID: { $0.terminal.stationID },
-            isRealtime: { $0.isRealtime }
-        ).map {
-            SubwayTransferItem(take: $0.take, transfer: $0.transfer, transferWaitMinutes: $0.waitMinutes)
-        }
-    }
-
-    private func findTakeTrain(
-        compare: [SubwayTransferItem],
-        target: SubwayRealtimePageQuery.Data.Subway.Arrival.Entry
-    ) -> SubwayTransferItem? {
-        compare.first(where: { $0.take.minutes > target.minutes })
-    }
-
-    private func findTransferTrain(
-        compare: [SubwayRealtimePageQuery.Data.Subway.Arrival.Entry],
-        entry: SubwayRealtimePageQuery.Data.Subway.Arrival.Entry,
-        target: SubwayTransferItem?
-    ) -> SubwayRealtimePageQuery.Data.Subway.Arrival.Entry? {
-        compare.first(where: { transfer in
-            if let target {
-                transfer.minutes > entry.minutes + 20 && transfer.minutes < target.take.minutes + 20
-            } else {
-                transfer.minutes > entry.minutes + 20
-            }
-        })
+        SubwayOidoTransfer.toHanyang(
+            oidoSuinUp: entries(oidoYellow, "up"),
+            oidoLine4Up: entries(oidoBlue, "up"),
+            fields: Self.transferFields
+        ).map(SubwayTransferItem.init(route:))
     }
 
     /// `completion` runs once on the main actor when this request ends: applied, failed, or dropped as stale.
@@ -432,7 +402,7 @@ extension SubwayTransferRouteInfo {
             self.init(
                 first: first,
                 transferStation: transferStation,
-                waitMinutes: item.transferWaitMinutes ?? (transfer.minutes - item.take.minutes),
+                waitMinutes: item.transferWaitMinutes ?? 0,
                 second: SubwayTransferLegInfo(
                     line: .from(stationID: transfer.terminal.stationID),
                     terminalName: transfer.terminal.name,
