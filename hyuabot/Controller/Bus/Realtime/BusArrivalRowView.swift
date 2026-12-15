@@ -3,7 +3,7 @@
 //  hyuabot
 //
 //  Android BusComponents.kt BusArrivalRowItem: padding 16/10 (min 52 on iOS: user feedback), route number as plain text in the
-//  theme colour on the left, minutes over "2전 · 22석 · 15:05 도착" on the right.
+//  theme colour on the left, minutes over "2전 · 22석 · 상록수역 15:05 도착" on the right.
 //
 
 import SnapKit
@@ -52,7 +52,7 @@ final class BusArrivalRowView: UIView {
         accessibilityLabel = Self.accessibilityText(model)
     }
 
-    /// "7전 · 38석 · 14:56 도착". "0석" is bold in the error colour. Timetable-based rows show only the arrival time.
+    /// "7전 · 38석 · 상록수역 14:56 도착". "0석" is bold in the error colour. Timetable-based rows show only the arrival time.
     static func subtitle(_ model: BusArrivalRowModel) -> NSAttributedString {
         let base = SettingsStyle.attributedText(
             " ", font: SettingsStyle.monospacedDigitFont(13), color: SettingsStyle.Color.secondaryText,
@@ -75,7 +75,9 @@ final class BusArrivalRowView: UIView {
                 break
             }
         }
-        if let arrival = model.destinationArrival {
+        if let eta = BusDisplayLogic.destinationETA(model) {
+            parts.append(NSAttributedString(string: eta, attributes: base))
+        } else if let arrival = model.destinationArrival {
             parts.append(NSAttributedString(string: String(format: String(localized: "bus.c.arrive_time"), arrival), attributes: base))
         }
         let result = NSMutableAttributedString()
