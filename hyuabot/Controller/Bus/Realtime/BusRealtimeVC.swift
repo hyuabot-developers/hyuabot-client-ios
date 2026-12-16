@@ -619,7 +619,8 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
         do {
             let response = try await Network.shared.client.fetch(
                 query: BusRealtimePageQuery(language: language, busInput: input),
-                cachePolicy: .networkOnly
+                cachePolicy: .networkOnly,
+                requestConfiguration: Network.pollingConfiguration
             )
             return BusRealtimeLogRequest.Attempt(
                 data: response.data,

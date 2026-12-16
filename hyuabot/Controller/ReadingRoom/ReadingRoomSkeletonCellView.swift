@@ -30,6 +30,7 @@ class ReadingRoomSkeletonCellView: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         placeholders = [barA, barB, block, circle, bar]
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        (layer as? VisibilityReportingLayer)?.onHiddenChange = { [weak self] in self?.restartPulse() }
         setupUI()
         configure(index: 0, isFirst: true, isLast: true)
         restartPulse()
@@ -157,9 +158,14 @@ class ReadingRoomSkeletonCellView: UITableViewCell {
         if window != nil { restartPulse() } else { stopPulse() }
     }
 
+    override class var layerClass: AnyClass {
+        VisibilityReportingLayer.self
+    }
+
     private func restartPulse() {
         stopPulse()
-        guard window != nil else { return }
+        // Not while waiting in the reuse pool (hidden) or off screen: see VisibilityReportingLayer.
+        guard window != nil, !layer.isHidden else { return }
         let animation = CABasicAnimation(keyPath: "opacity")
         animation.fromValue = 0.45
         animation.toValue = 1.0
