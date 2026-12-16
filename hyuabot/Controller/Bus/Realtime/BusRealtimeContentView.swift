@@ -62,6 +62,8 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
     private let heroView = BusHeroView()
     private let serviceEndedCard = BusServiceEndedCardView()
     private let heroSkeleton = UIView()
+    let alternativeCard = BusAlternativeRouteCardView()
+    private var alternativeHasOptions = false
     let errorBlock = BusErrorBlockView(title: String(localized: "bus.c.realtime_error_title"))
     private let refreshControl = UIRefreshControl()
 
@@ -160,6 +162,7 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         cardsStack.isHidden = failed
         heroSlot.isHidden = failed
         if failed { noticeBar.isHidden = true }
+        alternativeCard.isHidden = failed || !alternativeHasOptions
         heroView.isHidden = true
         serviceEndedCard.isHidden = true
         heroSkeleton.isHidden = true
@@ -173,6 +176,15 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         }
         // Android: 12 below the hero, 16 between cards; the skeleton sits 16 down.
         contentStack.setCustomSpacing(top == .loading ? 16 : 12, after: noticeBar)
+    }
+
+    /// The alternative-route card below the stop cards; hidden when the scenario is nil or nothing can be made.
+    func renderAlternatives(scenario: BusAlternativeScenario?, options: [BusAlternativeOption], now: Date) {
+        alternativeHasOptions = scenario != nil && !options.isEmpty
+        if alternativeHasOptions {
+            alternativeCard.configure(options: options, now: now)
+        }
+        alternativeCard.isHidden = rendered?.top == .failed || !alternativeHasOptions
     }
 
     func endRefreshing() {
@@ -231,6 +243,9 @@ final class BusRealtimeContentView: UIView, UIScrollViewDelegate {
         cardsStack.axis = .vertical
         cardsStack.spacing = 16
         contentStack.addArrangedSubview(cardsStack)
+        contentStack.setCustomSpacing(16, after: cardsStack)
+        alternativeCard.isHidden = true
+        contentStack.addArrangedSubview(alternativeCard)
         errorBlock.isHidden = true
         errorBlock.onRetry = { [weak self] in self?.onRetry?() }
         contentStack.addArrangedSubview(errorBlock)

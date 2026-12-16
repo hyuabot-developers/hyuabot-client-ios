@@ -28,6 +28,13 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
     private var lastRequestedBusInput: [BusRouteStopInput]?
     private var lastRequestedNoticeLanguage: String?
     private var selectedTab: BusRealtimeType = .city
+    private var alternativeScenario: BusAlternativeScenario?
+    private var alternativeOptions: [BusAlternativeOption] = []
+    /// When the shown options were fetched; their minutes count from this instant, so they are always drawn against it.
+    private var alternativeBase: Foundation.Date = .now
+    /// Last fetch attempt, for the 30 s throttle; cleared on failure so the next render retries.
+    private var alternativeAttemptAt: Foundation.Date?
+    private var alternativeGeneration = 0
     private var layout: BusRealtimeLayout {
         BusRealtimeLayout.layout(
             for: BusRealtimeData.shared.busLocationGroup.value,
@@ -221,6 +228,43 @@ class BusRealtimeVC: UIViewController, @preconcurrency CLLocationManagerDelegate
             hero: BusDisplayLogic.heroEntries(cards: zip(specs, contents).map { ($0.stopID, $1.rows) })
         )
         contentView.render(tab: selectedTab, specs: specs, contents: contents, top: top)
+        refreshAlternatives()
+    }
+
+    /// Fetches the alternative-route card for the current GPS group and tab, at most every 30 s.
+    private func refreshAlternatives() {
+        let scenario = BusAlternativeScenario.resolve(
+            group: BusRealtimeData.shared.busLocationGroup.value,
+            tab: selectedTab,
+            seoulTarget: BusRealtimeData.shared.seoulTargetStop.value
+        )
+        if scenario != alternativeScenario {
+            alternativeScenario = scenario
+            alternativeOptions = []
+            alternativeAttemptAt = nil
+            alternativeGeneration += 1
+        }
+        contentView.renderAlternatives(scenario: scenario, options: alternativeOptions, now: alternativeBase)
+        // UI-test fixtures pin the page; a live fetch would make the card appear or not depending on the network.
+        guard let scenario, !ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-UIDebugBus") }) else { return }
+        let now = Foundation.Date.now
+        if let attemptAt = alternativeAttemptAt, now.timeIntervalSince(attemptAt) < 30 { return }
+        alternativeAttemptAt = now
+        alternativeGeneration += 1
+        let generation = alternativeGeneration
+        let language = LanguageManager.shared.apiLanguageTag
+        Task {
+            let options = await BusAlternativeRouteLoader.fetch(scenario, language: language, now: now)
+            guard generation == alternativeGeneration, scenario == alternativeScenario else { return }
+            guard let options else {
+                // Retry on the next render rather than waiting out the throttle.
+                alternativeAttemptAt = nil
+                return
+            }
+            alternativeOptions = options
+            alternativeBase = now
+            contentView.renderAlternatives(scenario: scenario, options: options, now: now)
+        }
     }
 
     private func selectNearestBusStop() {
