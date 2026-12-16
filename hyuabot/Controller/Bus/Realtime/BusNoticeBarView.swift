@@ -10,6 +10,10 @@ import Then
 final class BusNoticeBarView: UIView {
     let carousel = NoticeCarouselView()
 
+    override var isHidden: Bool {
+        didSet { carousel.isHostVisible = !isHidden }
+    }
+
     private let megaphoneView = UIImageView().then {
         $0.image = UIImage(systemName: "megaphone", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16))
         $0.tintColor = SettingsStyle.Color.link

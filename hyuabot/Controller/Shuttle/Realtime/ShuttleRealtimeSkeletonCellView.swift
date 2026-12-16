@@ -17,6 +17,7 @@ class ShuttleRealtimeSkeletonCellView: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        (layer as? VisibilityReportingLayer)?.onHiddenChange = { [weak self] in self?.updatePulse() }
         setupUI()
     }
 
@@ -27,7 +28,16 @@ class ShuttleRealtimeSkeletonCellView: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        startAnimating()
+        updatePulse()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updatePulse()
+    }
+
+    override class var layerClass: AnyClass {
+        VisibilityReportingLayer.self
     }
 
     private func setupUI() {
@@ -90,7 +100,7 @@ class ShuttleRealtimeSkeletonCellView: UITableViewCell {
             make.height.equalTo(14)
         }
 
-        startAnimating()
+        updatePulse()
     }
 
     func setIsLast(_ isLast: Bool) {
@@ -100,7 +110,11 @@ class ShuttleRealtimeSkeletonCellView: UITableViewCell {
         cardView.clipsToBounds = isLast
     }
 
-    private func startAnimating() {
+    private func updatePulse() {
+        let placeholders = [leadingPlaceholder, upperPlaceholder, lowerPlaceholder, trailingPlaceholder]
+        placeholders.forEach { $0.layer.removeAnimation(forKey: "shuttleRealtimeSkeletonOpacity") }
+        // Not while waiting in the reuse pool (hidden) or off screen: see VisibilityReportingLayer.
+        guard window != nil, !layer.isHidden else { return }
         let animation = CABasicAnimation(keyPath: "opacity")
         animation.fromValue = 0.45
         animation.toValue = 1.0
@@ -109,9 +123,6 @@ class ShuttleRealtimeSkeletonCellView: UITableViewCell {
         animation.repeatCount = .infinity
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
 
-        for view in [leadingPlaceholder, upperPlaceholder, lowerPlaceholder, trailingPlaceholder] {
-            view.layer.removeAnimation(forKey: "shuttleRealtimeSkeletonOpacity")
-            view.layer.add(animation, forKey: "shuttleRealtimeSkeletonOpacity")
-        }
+        placeholders.forEach { $0.layer.add(animation, forKey: "shuttleRealtimeSkeletonOpacity") }
     }
 }

@@ -15,6 +15,7 @@ final class ShuttleTimetableSkeletonCellView: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        (layer as? VisibilityReportingLayer)?.onHiddenChange = { [weak self] in self?.updatePulse() }
         setupUI()
     }
 
@@ -25,7 +26,16 @@ final class ShuttleTimetableSkeletonCellView: UITableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        startAnimating()
+        updatePulse()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updatePulse()
+    }
+
+    override static var layerClass: AnyClass {
+        VisibilityReportingLayer.self
     }
 
     private func setupUI() {
@@ -70,10 +80,14 @@ final class ShuttleTimetableSkeletonCellView: UITableViewCell {
             make.height.equalTo(14)
         }
 
-        startAnimating()
+        updatePulse()
     }
 
-    private func startAnimating() {
+    private func updatePulse() {
+        let placeholders = [typePlaceholder, timePlaceholder, trailingPlaceholder]
+        placeholders.forEach { $0.layer.removeAnimation(forKey: "shuttleTimetableSkeletonOpacity") }
+        // Not while waiting in the reuse pool (hidden) or off screen: see VisibilityReportingLayer.
+        guard window != nil, !layer.isHidden else { return }
         let animation = CABasicAnimation(keyPath: "opacity")
         animation.fromValue = 0.45
         animation.toValue = 1.0
@@ -82,9 +96,6 @@ final class ShuttleTimetableSkeletonCellView: UITableViewCell {
         animation.repeatCount = .infinity
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
 
-        for view in [typePlaceholder, timePlaceholder, trailingPlaceholder] {
-            view.layer.removeAnimation(forKey: "shuttleTimetableSkeletonOpacity")
-            view.layer.add(animation, forKey: "shuttleTimetableSkeletonOpacity")
-        }
+        placeholders.forEach { $0.layer.add(animation, forKey: "shuttleTimetableSkeletonOpacity") }
     }
 }
