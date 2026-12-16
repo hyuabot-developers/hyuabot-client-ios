@@ -316,7 +316,8 @@ class SubwayRealtimeVC: UIViewController {
                     keys: keys,
                     language: language
                 ),
-                cachePolicy: .networkOnly
+                cachePolicy: .networkOnly,
+                requestConfiguration: Network.pollingConfiguration
             )
             await MainActor.run {
                 defer { completion?() }

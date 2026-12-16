@@ -35,7 +35,8 @@ extension SubwayTimetableVC {
         Task {
             let response = try? await Network.shared.client.fetch(
                 query: SubwayRealtimePageQuery(keys: inputs, language: LanguageManager.shared.apiLanguageTag),
-                cachePolicy: .networkOnly
+                cachePolicy: .networkOnly,
+                requestConfiguration: Network.pollingConfiguration
             )
             var result: [String: Int]?
             if let stations = response?.data?.subway {

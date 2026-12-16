@@ -888,7 +888,8 @@ class ShuttleRealtimeVC: UIViewController {
                     )] : [],
                     alternativeInput: selection.alternativePairs.map { BusRouteStopInput(route: $0.0, stop: $0.1, limit: 3) }
                 ),
-                cachePolicy: .networkOnly
+                cachePolicy: .networkOnly,
+                requestConfiguration: Network.pollingConfiguration
             )
             await MainActor.run {
                 defer { completion?() }
