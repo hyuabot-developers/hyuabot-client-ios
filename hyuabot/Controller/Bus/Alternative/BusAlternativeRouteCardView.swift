@@ -101,7 +101,10 @@ final class BusAlternativeSignView: UIView {
         static let gap: CGFloat = 2
         /// Width of the origin bar; its height stacks one bar-high slot per lane, `gap` apart.
         static let originWidth: CGFloat = 6
-        static let destinationWidth: CGFloat = 62
+        /// Widest the destination column may get, and its gap from the last arrow tip. The column shrinks to fit
+        /// its text so the right inset matches the left one.
+        static let destinationWidth: CGFloat = 56
+        static let destinationGap: CGFloat = 6
         static let badgeHeight: CGFloat = 20
         static let barTop: CGFloat = 26
         static let labelLine: CGFloat = 15
@@ -216,7 +219,11 @@ final class BusAlternativeSignView: UIView {
         shapes.frame = bounds
         guard !lanes.isEmpty else { return }
         let laneStart = Metric.originWidth + Metric.sweep
-        let laneEnd = bounds.width - Metric.destinationWidth
+        let textWidth = lanes
+            .flatMap { [$0.destination, $0.arrival] }
+            .map { ceil($0.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: Metric.labelLine)).width) }
+            .max() ?? 0
+        let laneEnd = bounds.width - min(textWidth, Metric.destinationWidth) - 1 - Metric.destinationGap
         drawFork(laneStart: laneStart)
         let span = laneEnd - laneStart
         for (index, lane) in lanes.enumerated() {
@@ -242,7 +249,7 @@ final class BusAlternativeSignView: UIView {
                 )
             }
             // Destination stacked above the arrival time, the pair centred on the line past the last arrow tip.
-            let destX = laneEnd + 6
+            let destX = laneEnd + Metric.destinationGap
             let destWidth = bounds.width - destX
             let blockTop = mid - (Metric.labelLine * 2 + 1) / 2
             lane.destination.frame = CGRect(x: destX, y: blockTop, width: destWidth, height: Metric.labelLine)
