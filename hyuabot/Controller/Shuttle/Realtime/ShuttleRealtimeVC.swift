@@ -918,7 +918,7 @@ class ShuttleRealtimeVC: UIViewController {
                     lastAppliedPayloadSelection = selection
                     lastAppliedNoticeLanguage = noticeLanguage
                     lastAppliedSubwayLanguage = currentLanguage
-                    dataDelegate.transferData.accept(data)
+                    dataDelegate.publishTransferData(data)
                     dataDelegate.notices.accept(data.notices.flatMap(\.notices))
                     dataDelegate.weather.accept(data.homeWeather.flatMap { weather in
                         ShuttleWeatherLogic.make(

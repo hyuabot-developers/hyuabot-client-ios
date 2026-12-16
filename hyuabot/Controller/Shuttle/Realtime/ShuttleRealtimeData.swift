@@ -136,6 +136,9 @@ class ShuttleRealtimeData {
     let shuttleShuttlecockInToDormitoryData =
         BehaviorRelay<[ShuttleRealtimePageQuery.Data.Shuttle.Stop.Timetable.Destination.Entry]>(value: [])
     let transferData = BehaviorRelay<ShuttleRealtimePageQuery.Data?>(value: nil)
+    /// Goes up each time `transferData` is published with different content. Every stop tab observes `transferData`;
+    /// comparing the whole page once here keeps each of them from repeating that comparison on every poll.
+    private(set) var transferDataRevision = 0
     /// Bus alternative data
     let busAlternatives = BehaviorRelay<[String: [ShuttleBusAlternativeDisplayData]]>(value: [:])
     /// Show Remaining Time
@@ -146,8 +149,13 @@ class ShuttleRealtimeData {
     func prepareForSubwayLanguage(_ language: String) {
         guard loadedSubwayLanguage != language else { return }
         loadedSubwayLanguage = language
-        transferData.accept(nil)
+        publishTransferData(nil)
         isLoading.accept(true)
+    }
+
+    func publishTransferData(_ data: ShuttleRealtimePageQuery.Data?) {
+        if data != transferData.value { transferDataRevision += 1 }
+        transferData.accept(data)
     }
 
     /// Drops the weather once it has expired, whether or not a newer response arrives.

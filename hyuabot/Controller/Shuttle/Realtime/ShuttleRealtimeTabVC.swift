@@ -44,6 +44,7 @@ class ShuttleRealtimeTabVC: UIViewController {
     private var expandedShuttleIndexPath: IndexPath?
     private var isAnimatingShuttleExpansion = false
     private var latestTransferData: ShuttleRealtimePageQuery.Data?
+    private var latestTransferRevision = 0
     private var busAlternatives: [String: [ShuttleBusAlternativeDisplayData]] = [:]
     private var busAlternativeLastNonEmptyAt: [String: Foundation.Date] = [:]
     private let busAlternativeEmptyGraceInterval: TimeInterval = 60
@@ -249,7 +250,11 @@ class ShuttleRealtimeTabVC: UIViewController {
         ShuttleRealtimeData.shared.transferData
             .subscribe(onNext: { [weak self] data in
                 guard let self else { return }
-                let changed = data != latestTransferData
+                // The publisher already compared the page (see `transferDataRevision`); comparing it again here
+                // would cost every stop tab a full walk of the response on each poll.
+                let revision = ShuttleRealtimeData.shared.transferDataRevision
+                let changed = revision != latestTransferRevision
+                latestTransferRevision = revision
                 latestTransferData = data
                 // Transfer rows count down against the clock to the second (bus logs, the empty-rows grace), so the
                 // cached views are set up on every poll as before. That does not reload the table; the table reloads
