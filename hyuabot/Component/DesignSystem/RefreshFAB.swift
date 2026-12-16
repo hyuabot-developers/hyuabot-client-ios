@@ -3,9 +3,9 @@
 //  hyuabot
 //
 //  Circular refresh button for auto-refreshing screens (same design as the Android app).
-//  The ring depletes from full to empty until the next automatic refresh (a Core Animation stroke animation,
-//  so the screen content never re-renders for it) and the centre shows the seconds left. While a fetch is in
-//  flight the seconds give way to an arrow that spins.
+//  The ring depletes from full to empty until the next automatic refresh (in point-sized steps on its own layer,
+//  so the screen content never re-renders for it and nothing is composited between steps) and the centre shows
+//  the seconds left. While a fetch is in flight the seconds give way to an arrow that spins.
 //  Colours: fill = tone.selected, seconds, arrow and remaining arc = tone.onSelected, spent arc = tone.onSelected at 25%.
 //  VoiceOver reads "Refresh" only; the per-second ticks are not announced.
 //  Layout: the seconds and the arrow are placed by frame inside the button, so its per-second ticks stay local to it.
@@ -28,8 +28,10 @@ final class RefreshFAB: UIControl {
     private static let arrowBox: CGFloat = 22
     private static let arrowRadius: CGFloat = 7
     private static let arrowWidth: CGFloat = 2.2
-    private static let countdownKey = "refreshFAB.countdown"
-    /// Reduce motion: the ring moves in this many discrete steps instead of continuously.
+    /// The ring's circumference in points: it depletes in this many steps over one countdown.
+    private static let ringSteps: Double = 135
+    private static let minRingStep: TimeInterval = 0.05
+    /// Reduce motion: the ring moves in this many steps instead.
     private static let reducedMotionSteps = 4
 
     var tone: SettingsStyle.Android.SegmentTone {
@@ -49,6 +51,8 @@ final class RefreshFAB: UIControl {
     /// Fires on each whole-second boundary of the countdown to update `secondsLabel`. One-shot and weakly bound, and
     /// invalidated when the button leaves the window, so it needs no cleanup in deinit.
     private var secondsTimer: Timer?
+    /// Steps the ring down, one-shot per step like `secondsTimer`.
+    private var ringTimer: Timer?
     private var refreshState = AutoRefreshScheduler.State(isFetching: false, nextFireDate: nil, interval: 0)
 
     init(tone: SettingsStyle.Android.SegmentTone = SettingsStyle.Android.brandTone) {
@@ -119,12 +123,14 @@ final class RefreshFAB: UIControl {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        // Core Animation drops animations while the view is off screen; rebuild them for the current state.
+        // Core Animation drops animations while the view is off screen and the timers stop there; rebuild both.
         if window != nil {
             applyState()
         } else {
             secondsTimer?.invalidate()
             secondsTimer = nil
+            ringTimer?.invalidate()
+            ringTimer = nil
         }
     }
 
@@ -284,44 +290,41 @@ final class RefreshFAB: UIControl {
     }
 
     private func applyCountdown(reduceMotion: Bool) {
-        progressLayer.removeAnimation(forKey: Self.countdownKey)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
+        ringTimer?.invalidate()
+        ringTimer = nil
         // While fetching (or stopped) the ring is full: it refills when a fetch starts and depletes after it completes.
         guard let nextFireDate = refreshState.nextFireDate, refreshState.interval > 0 else {
-            progressLayer.strokeEnd = 1
+            setRing(1)
             return
         }
-        let remaining = nextFireDate.timeIntervalSinceNow
-        guard remaining > 0 else {
-            progressLayer.strokeEnd = 0
-            return
+        guard window != nil else { return }
+        let interval = refreshState.interval
+        let steps = reduceMotion ? Double(Self.reducedMotionSteps) : Self.ringSteps
+        tickRing(until: nextFireDate, interval: interval, step: max(interval / steps, Self.minRingStep))
+    }
+
+    /// Moves the ring to where the clock says it is, then waits for the next step boundary. Stepping (about one point
+    /// of arc at a time) instead of a continuous animation keeps the render server from compositing every frame of
+    /// the countdown while the rest of the screen is still.
+    private func tickRing(until nextFireDate: Date, interval: TimeInterval, step: TimeInterval) {
+        let remaining = max(nextFireDate.timeIntervalSinceNow, 0)
+        // Rounded up to a whole step, so the ring starts full and only empties as the fetch takes over.
+        setRing(min((remaining / step).rounded(.up) * step / interval, 1))
+        guard remaining > 0 else { return }
+        let fraction = remaining.truncatingRemainder(dividingBy: step)
+        let timer = Timer(timeInterval: fraction > 0.001 ? fraction : step, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tickRing(until: nextFireDate, interval: interval, step: step) }
         }
-        let fraction = min(max(remaining / refreshState.interval, 0), 1)
-        // The model value is the end state; the animation shows the way there.
-        progressLayer.strokeEnd = 0
-        let animation: CAAnimation
-        if reduceMotion {
-            let steps = Self.reducedMotionSteps
-            let keyframes = CAKeyframeAnimation(keyPath: "strokeEnd")
-            // Discrete steps: each value holds until the next key time, so there is one more key time than values;
-            // the model value (0) takes over at the end.
-            keyframes.calculationMode = .discrete
-            let values = (0 ..< steps).map { fraction * Double(steps - $0) / Double(steps) }
-            keyframes.values = values
-            keyframes.keyTimes = (0 ... steps).map { NSNumber(value: Double($0) / Double(steps)) }
-            animation = keyframes
-        } else {
-            let basic = CABasicAnimation(keyPath: "strokeEnd")
-            basic.fromValue = fraction
-            basic.toValue = 0
-            basic.timingFunction = CAMediaTimingFunction(name: .linear)
-            animation = basic
-        }
-        animation.duration = remaining
-        animation.isRemovedOnCompletion = true
-        progressLayer.add(animation, forKey: Self.countdownKey)
+        timer.tolerance = step / 4
+        RunLoop.main.add(timer, forMode: .common)
+        ringTimer = timer
+    }
+
+    private func setRing(_ strokeEnd: Double) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        progressLayer.strokeEnd = strokeEnd
+        CATransaction.commit()
     }
 
     // MARK: - Actions
