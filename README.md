@@ -157,8 +157,8 @@ All data is fetched from the HYUabot backend:
 To update the schema and regenerate Swift types after the backend schema changes:
 
 ```bash
-# Download the latest schema from the backend
-./apollo-ios-cli fetch-schema --path apollo-codegen-config.json
+# Copy the latest schema from the backend repository (production does not serve introspection)
+scripts/sync-graphql-schema.sh
 
 # Regenerate Swift code from updated .graphql files
 ./apollo-ios-cli generate --path apollo-codegen-config.json
