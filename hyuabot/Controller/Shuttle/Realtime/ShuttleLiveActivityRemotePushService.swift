@@ -79,6 +79,7 @@ private let shuttleLiveActivityRemotePushServiceLogger = Logger(
                 var request = URLRequest(url: endpoint)
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                AppRequestHeaders.apply(to: &request)
                 request.httpBody = try encoder.encode(requestBody)
                 let (_, response) = try await URLSession.shared.data(for: request)
                 if let httpResponse = response as? HTTPURLResponse, !(200 ... 299).contains(httpResponse.statusCode) {
@@ -97,6 +98,7 @@ private let shuttleLiveActivityRemotePushServiceLogger = Logger(
             let url = endpoint.appendingPathComponent(serverKey(for: key))
             var request = URLRequest(url: url)
             request.httpMethod = "DELETE"
+            AppRequestHeaders.apply(to: &request)
             URLSession.shared.dataTask(with: request).resume()
         }
     }

@@ -9,7 +9,16 @@ import Foundation
 
 final class WidgetNetwork: @unchecked Sendable {
     static let shared = WidgetNetwork()
-    private(set) lazy var client = ApolloClient(url: URL(string: "https://backend.hyuabot.app/graphql")!)
+    private(set) lazy var client: ApolloClient = {
+        let store = ApolloStore(cache: InMemoryNormalizedCache())
+        let transport = RequestChainNetworkTransport(
+            urlSession: URLSession(configuration: .default),
+            interceptorProvider: WidgetRequestHeaders.InterceptorProvider(),
+            store: store,
+            endpointURL: URL(string: "https://backend.hyuabot.app/graphql")!
+        )
+        return ApolloClient(networkTransport: transport, store: store)
+    }()
 
     private init() {}
 

@@ -6,6 +6,7 @@
 //
 
 import Firebase
+import FirebaseAppCheck
 import FirebaseMessaging
 import OSLog
 import UIKit
@@ -20,8 +21,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         LegacyHomeExperienceCleanup.run()
+        // App Check must be set up before Firebase is configured. Auto-refresh is off: only the app session
+        // exchange needs a (limited-use) token, so background refreshes would only spend attestation budget.
+        AppCheck.setAppCheckProviderFactory(HyuabotAppCheckProviderFactory())
         // Initialize Firebase SDK
         FirebaseApp.configure()
+        AppCheck.appCheck().isTokenAutoRefreshEnabled = false
         AnalyticsManager.applyCollectionSettings()
         KoreanTextTranslator.shared.invalidateStoredDataIfLanguageChanged()
         KoreanTextTranslator.shared.prepareForCurrentLanguage()

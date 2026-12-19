@@ -38,6 +38,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             ReviewRequestManager.shared.trackLaunch()
         }
         showLanguageSuggestionIfNeeded()
+        checkRequiredUpdate()
 
         let webURL = connectionOptions.userActivities.first(where: { $0.activityType == NSUserActivityTypeBrowsingWeb })?.webpageURL
         if let urlContext = connectionOptions.urlContexts.first {
@@ -350,6 +351,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidEnterBackground(_ scene: UIScene) {}
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        // Renews the app session in the background when due; requests never wait for it.
+        AppSessionManager.shared.refreshIfNeeded()
         if ProcessInfo.processInfo.arguments.contains("-UITestsDisableReviewPrompt") {
             return
         }
