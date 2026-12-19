@@ -86,10 +86,6 @@ actor InquiryService {
 
     private var lastRegisteredPushToken: String?
 
-    private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-    }
-
     private func makeRequest(
         path: String,
         query: [URLQueryItem] = [],
@@ -105,8 +101,7 @@ actor InquiryService {
         request.httpMethod = method
         request.timeoutInterval = Self.requestTimeout(forPath: path)
         request.setValue(installationId, forHTTPHeaderField: "X-Installation-Id")
-        request.setValue("ios", forHTTPHeaderField: "X-App-Platform")
-        request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
+        AppRequestHeaders.apply(to: &request)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return request
     }

@@ -128,6 +128,7 @@ actor ShuttlePresenceService {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        AppRequestHeaders.apply(to: &request)
         request.timeoutInterval = 10
         request.httpBody = try? JSONEncoder().encode(payload)
 
@@ -147,6 +148,7 @@ actor ShuttlePresenceService {
         #endif
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
+        AppRequestHeaders.apply(to: &request)
         request.timeoutInterval = 10
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let httpResponse = response as? HTTPURLResponse,

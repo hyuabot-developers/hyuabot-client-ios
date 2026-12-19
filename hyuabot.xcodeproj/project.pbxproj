@@ -19,6 +19,7 @@
 		C79048E02FC94800005BF1C1 /* Apollo in Frameworks */ = {isa = PBXBuildFile; productRef = C79048E22FC94800005BF1C1 /* Apollo */; };
 		C79048E12FC94800005BF1C1 /* Api in Frameworks */ = {isa = PBXBuildFile; productRef = C79048E32FC94800005BF1C1 /* Api */; };
 		C7BAB0372D2804EA00BBE940 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = C7BAB0362D2804EA00BBE940 /* FirebaseMessaging */; };
+		C7A1C0012F00000100000001 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = C7A1C0022F00000100000002 /* FirebaseAppCheck */; };
 		C7BAB03A2D28092A00BBE940 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = C7BAB0392D28092A00BBE940 /* FirebaseCrashlytics */; };
 		C7BAB03E2D294AE400BBE940 /* Apollo in Frameworks */ = {isa = PBXBuildFile; productRef = C7BAB03D2D294AE400BBE940 /* Apollo */; };
 		C7BAB0472D294FEB00BBE940 /* RxSwift in Frameworks */ = {isa = PBXBuildFile; productRef = C7BAB0462D294FEB00BBE940 /* RxSwift */; };
@@ -187,6 +188,7 @@
 				Font/Font.swift,
 				Font/GodoB.otf,
 				Font/GodoM.otf,
+				Service/WatchRequestHeaders.swift,
 			);
 			target = FE01C3C32BD8840DDC54034D /* watchWidget */;
 		};
@@ -285,6 +287,7 @@
 				C7C51A772F8D02550002329A /* Api in Frameworks */,
 				C7BAB03E2D294AE400BBE940 /* Apollo in Frameworks */,
 				C7BAB0372D2804EA00BBE940 /* FirebaseMessaging in Frameworks */,
+				C7A1C0012F00000100000001 /* FirebaseAppCheck in Frameworks */,
 				C70119632D2954670077A1A5 /* SnapKit in Frameworks */,
 				C7CBC01E2F91E8A100010444 /* FirebaseAnalytics in Frameworks */,
 			);
@@ -433,6 +436,7 @@
 			name = hyuabot;
 			packageProductDependencies = (
 				C7BAB0362D2804EA00BBE940 /* FirebaseMessaging */,
+				C7A1C0022F00000100000002 /* FirebaseAppCheck */,
 				C7BAB0392D28092A00BBE940 /* FirebaseCrashlytics */,
 				C7BAB03D2D294AE400BBE940 /* Apollo */,
 				C7BAB0462D294FEB00BBE940 /* RxSwift */,
@@ -1391,6 +1395,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = C7BAB0332D2802F400BBE940 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseMessaging;
+		};
+		C7A1C0022F00000100000002 /* FirebaseAppCheck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C7BAB0332D2802F400BBE940 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAppCheck;
 		};
 		C7BAB0392D28092A00BBE940 /* FirebaseCrashlytics */ = {
 			isa = XCSwiftPackageProductDependency;

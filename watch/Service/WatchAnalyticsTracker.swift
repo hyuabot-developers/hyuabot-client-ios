@@ -92,6 +92,7 @@ actor WatchAnalyticsTracker {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        WatchRequestHeaders.apply(to: &request)
         request.httpBody = body
 
         _ = try? await session.data(for: request)

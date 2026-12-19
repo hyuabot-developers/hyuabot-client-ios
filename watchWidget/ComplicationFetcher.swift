@@ -9,7 +9,7 @@ enum ComplicationFetchError: Error {
 /// Loads the day's timetable for a stop using the same query shape as the watch app, with an explicit `order` cap.
 enum ComplicationFetcher {
     static func schedule(for stop: ComplicationStop, now: Foundation.Date) async throws -> KnownSchedule {
-        let client = ApolloClient(url: URL(string: "https://backend.hyuabot.app/graphql")!)
+        let client = WatchRequestHeaders.makeApolloClient()
         let response = try await client.fetch(query: ShuttleRealtimePageWatchQuery(
             stops: stop.queryStops.map {
                 ShuttleStopInput(
