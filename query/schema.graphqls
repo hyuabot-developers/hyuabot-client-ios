@@ -1,1006 +1,663 @@
-directive @extends on OBJECT | INTERFACE
-
-directive @external on FIELD_DEFINITION
-
-directive @key(fields: _FieldSet!) on OBJECT | INTERFACE
-
-directive @provides(fields: _FieldSet!) on FIELD_DEFINITION
-
-directive @requires(fields: _FieldSet!) on FIELD_DEFINITION
-
-"""This directive allows results to be deferred during execution"""
-directive @defer(
-  """Deferred behaviour is controlled by this argument"""
-  if: Boolean! = true
-
-  """A unique label that represents the fragment being deferred"""
-  label: String
-) on FRAGMENT_SPREAD | INLINE_FRAGMENT
-
-"""
-This directive disables error propagation when a non nullable field returns null for the given operation.
-"""
-directive @experimental_disableErrorPropagation on QUERY | MUTATION | SUBSCRIPTION
-
-"""
-A directive used by the Apollo iOS client to annotate operations or fragments that should be used exclusively for generating local cache mutations instead of as standard operations.
-"""
-directive @apollo_client_ios_localCacheMutation on QUERY | MUTATION | SUBSCRIPTION | FRAGMENT_DEFINITION
-
-"""
-A directive used by the Apollo iOS code generation engine to generate custom import statements in operation or fragment definition files. An import statement to import a module with the name provided in the `module` argument will be added to the generated definition file.
-"""
-directive @import(
-  """The name of the module to import."""
-  module: String!
-) repeatable on QUERY | MUTATION | SUBSCRIPTION | FRAGMENT_DEFINITION
-
-"""Attach extra information to a given type."""
-directive @typePolicy(
-  """
-  A selection set containing fields used to compute the cache key of an object. Referenced fields must have non-nullable scalar types. Order is important.
-  """
-  keyFields: String!
-) on OBJECT | INTERFACE
-
-"""
-A directive used by Apollo iOS to map query input data to cache keys of objects.
-"""
-directive @fieldPolicy(
-  """The field you are setting the @fieldPolicy for."""
-  forField: String!
-
-  """Set of fields used to compute the cache key."""
-  keyArgs: String!
-) repeatable on OBJECT | INTERFACE
-
-type AcademicCalendar {
-  version: String!
-  categories: [AcademicCalendarCategory!]!
-}
-
-type AcademicCalendarCategory {
-  seq: Int!
-  name: String!
-  events: [AcademicCalendarEvent!]!
-}
-
-type AcademicCalendarEvent {
-  seq: Int!
-  title: String!
-  description: String!
-  start: Date!
-  end: Date!
-}
-
-""" 학사일정 버전, 학사일정 카테고리 및 학사일정을 반환하는 쿼리입니다."""
-input AcademicCalendarInput {
-  category: String
-  start: Date
-  end: Date
-}
-
-type Building {
-  seq: String
-  name: String!
-  latitude: Float!
-  longitude: Float!
-  url: String
-  rooms: [Room!]!
-}
-
-""" 건물 및 강의실 정보를 반환하는 쿼리입니다."""
-input BuildingInput {
-  name: String
-  north: Float
-  south: Float
-  east: Float
-  west: Float
-}
-
-type BusApproachStation {
-  sequence: Int!
-  stopID: Int!
-  name: String!
-  vehicles: [BusVehicle!]!
-}
-
-type BusArrival {
-  stops: Int
-  seats: Int
-  minutes: Int
-  lowFloor: Boolean
-  isRealtime: Boolean!
-  time: LocalTime
-  arrivalTime: LocalTime
-  destinationTravelMinutes: [BusDestinationTravelMinutes!]!
-
-  """Deprecated. Use destinationTravelMinutes instead."""
-  destinationArrivalTime: LocalTime
-  currentStopName: String
-  plateNumber: String
-  crowded: Int
-  stateCode: Int
-}
-
-type BusCompany {
-  seq: Int!
-  name: String!
-  telephone: String!
-}
-
-type BusDepartureLog {
-  seq: Int!
-  date: Date!
-  time: LocalTime!
-  vehicle: String!
-}
-
-type BusDestinationTravelMinutes {
-  destinationStopId: Int!
-  minutes: Int!
-}
-
-type BusMinimumDispatchInterval {
-  weekday: String!
-  minutes: Int!
-}
-
-type BusRealtime {
-  order: Int!
-  stops: Int!
-  seats: Int!
-  minutes: Int!
-  lowFloor: Boolean!
-  updatedAt: DateTime!
-  currentStopName: String
-  plateNumber: String
-  crowded: Int
-  stateCode: Int
-}
-
-type BusRoute {
-  seq: Int!
-  name: String!
-  type: BusRouteType!
-  company: BusCompany!
-  runningTime: BusRunningTime!
-}
-
-type BusRouteStop {
-  route: BusRoute!
-  stop: BusStop!
-  order: Int!
-  startStop: BusStop!
-  minutes: Int!
-  realtime: [BusRealtime!]!
-  timetable: [BusTimetable!]!
-  arrival: [BusArrival!]!
-  log: [BusDepartureLog!]!
-  minimumDispatchIntervals: [BusMinimumDispatchInterval!]!
-  approach(count: Int = 5): [BusApproachStation!]
-}
-
-""" 노선 버스 정보를 반환하는 쿼리입니다."""
-input BusRouteStopInput {
-  route: Int!
-  stop: Int!
-  destinationStops: [Int!]
-  after: LocalTime
-  limit: Int
-  logLimit: Int
-  logAfter: LocalTime
-  dates: [Date!]
-  weekdays: [String!]
-}
-
-type BusRouteType {
-  code: String!
-  name: String!
-}
-
-type BusRunningTime {
-  up: BusRunningTimeEntry!
-  down: BusRunningTimeEntry!
-}
-
-type BusRunningTimeEntry {
-  first: LocalTime!
-  last: LocalTime!
-  terminal: BusStop!
-}
-
-type BusStop {
-  seq: Int!
-  name: String!
-  districtCode: Int!
-  region: String!
-  mobileNumber: String!
-  latitude: Float!
-  longitude: Float!
-}
-
-type BusTimetable {
-  seq: Int!
-  time: LocalTime!
-  weekday: String!
-}
-
-type BusVehicle {
-  plateNumber: String!
-  crowded: Int
-  seats: Int
-  lowFloor: Boolean
-  updatedAt: DateTime!
-}
-
-type Cafeteria {
-  seq: Int!
-  name: String!
-  campus: Int!
-  latitude: Float!
-  longitude: Float!
-  runningTime: CafeteriaRunningTime!
-  menus: [Menu!]!
-}
-
-""" 학식 식당 및 메뉴 정보를 반환하는 쿼리입니다."""
-input CafeteriaInput {
-  date: Date
-  campus: Int
-}
-
-""" 메뉴 한 행에 대한 제보 상태. 메뉴는 (cafeteriaId, type, food) 원문으로 식별한다."""
-type CafeteriaMenuReport {
-  cafeteriaId: Int!
-  type: String!
-  food: String!
-  soldOut: CafeteriaMenuReportState!
-  changed: CafeteriaMenuReportState!
-  mine: [CafeteriaMenuReportKind!]!
-}
-
-enum CafeteriaMenuReportError {
-  INVALID_INPUT
-  MENU_NOT_FOUND
-  RATE_LIMITED
-}
-
-input CafeteriaMenuReportInput {
-  installationId: String!
-  cafeteriaId: Int!
-  type: String!
-  food: String!
-  kind: CafeteriaMenuReportKind!
-}
-
-enum CafeteriaMenuReportKind {
-  SOLD_OUT
-  CHANGED
-}
-
-type CafeteriaMenuReportResult {
-  report: CafeteriaMenuReport
-  error: CafeteriaMenuReportError
-}
-
-""" 공개 여부는 서버가 정한다. count는 공개된 경우에만 담긴다."""
-type CafeteriaMenuReportState {
-  visible: Boolean!
-  confirmed: Boolean!
-  count: Int
-}
-
-type CafeteriaReports {
-  """ 제보가 해당하는 날짜. 앱은 고른 날짜가 이 값과 같을 때만 제보를 보여 준다."""
-  date: Date!
-  updatedAt: DateTime!
-  reports: [CafeteriaMenuReport!]!
-}
-
-input CafeteriaReportsInput {
-  campus: Int!
-
-  """ 넘기면 이 설치 ID가 남긴 제보를 mine에 담는다."""
-  installationId: String
-}
-
-type CafeteriaRunningTime {
-  breakfast: String
-  lunch: String
-  dinner: String
-}
-
-type CommuteShuttleDescription {
-  korean: String!
-  english: String!
-}
-
-""" 통학버스 노선 및 시간표를 반환하는 쿼리입니다."""
-type CommuteShuttleRoute {
-  name: String!
-  description: CommuteShuttleDescription!
-  timetable: [CommuteShuttleTimetable!]!
-}
-
-type CommuteShuttleStop {
-  name: String!
-  latitude: Float!
-  longitude: Float!
-  description: String!
-}
-
-type CommuteShuttleTimetable {
-  name: String!
-  order: Int!
-  stop: CommuteShuttleStop
-  time: LocalTime!
-}
-
-"""An RFC-3339 compliant Full Date Scalar"""
 scalar Date
-
-"""A slightly refined version of RFC-3339 compliant DateTime Scalar"""
 scalar DateTime
-
-enum ErrorDetail {
-  """
-  Unknown error.
-  
-  This error should only be returned when no other error detail applies.
-  If a client sees an unknown errorDetail, it will be interpreted as UNKNOWN.
-  
-  HTTP Mapping: 500 Internal Server Error
-  """
-  UNKNOWN
-
-  """
-  The requested field is not found in the schema.
-  
-  This differs from `NOT_FOUND` in that `NOT_FOUND` should be used when a
-  query is valid, but is unable to return a result (if, for example, a
-  specific video id doesn't exist). `FIELD_NOT_FOUND` is intended to be
-  returned by the server to signify that the requested field is not known to exist.
-  This may be returned in lieu of failing the entire query.
-  See also `PERMISSION_DENIED` for cases where the
-  requested field is invalid only for the given user or class of users.
-  
-  HTTP Mapping: 404 Not Found
-  Error Type: BAD_REQUEST
-  """
-  FIELD_NOT_FOUND
-
-  """
-  The provided cursor is not valid.
-  
-  The most common usage for this error is when a client is paginating
-  through a list that uses stateful cursors. In that case, the provided
-  cursor may be expired.
-  
-  HTTP Mapping: 404 Not Found
-  Error Type: NOT_FOUND
-  """
-  INVALID_CURSOR
-
-  """
-  The operation is not implemented or is not currently supported/enabled.
-  
-  HTTP Mapping: 501 Not Implemented
-  Error Type: BAD_REQUEST
-  """
-  UNIMPLEMENTED
-
-  """
-  The client specified an invalid argument.
-  
-  Note that this differs from `FAILED_PRECONDITION`.
-  `INVALID_ARGUMENT` indicates arguments that are problematic
-  regardless of the state of the system (e.g., a malformed file name).
-  
-  HTTP Mapping: 400 Bad Request
-  Error Type: BAD_REQUEST
-  """
-  INVALID_ARGUMENT
-
-  """
-  The deadline expired before the operation could complete.
-  
-  For operations that change the state of the system, this error
-  may be returned even if the operation has completed successfully.
-  For example, a successful response from a server could have been
-  delayed long enough for the deadline to expire.
-  
-  HTTP Mapping: 504 Gateway Timeout
-  Error Type: UNAVAILABLE
-  """
-  DEADLINE_EXCEEDED
-
-  """
-  Service Error.
-  
-  There is a problem with an upstream service.
-  
-  This may be returned if a gateway receives an unknown error from a service
-  or if a service is unreachable.
-  If a request times out which waiting on a response from a service,
-  `DEADLINE_EXCEEDED` may be returned instead.
-  If a service returns a more specific error Type, the specific error Type may
-  be returned instead.
-  
-  HTTP Mapping: 502 Bad Gateway
-  Error Type: UNAVAILABLE
-  """
-  SERVICE_ERROR
-
-  """
-  Request throttled based on server CPU limits
-  
-  HTTP Mapping: 503 Unavailable.
-  Error Type: UNAVAILABLE
-  """
-  THROTTLED_CPU
-
-  """
-  Request throttled based on server concurrency limits.
-  
-  HTTP Mapping: 503 Unavailable
-  Error Type: UNAVAILABLE
-  """
-  THROTTLED_CONCURRENCY
-
-  """
-  The server detected that the client is exhibiting a behavior that
-  might be generating excessive load.
-  
-  HTTP Mapping: 420 Enhance Your Calm
-  Error Type: UNAVAILABLE
-  """
-  ENHANCE_YOUR_CALM
-
-  """
-  The server detected that the client is exhibiting a behavior that
-  might be generating excessive load.
-  
-  HTTP Mapping: 429 Too Many Requests
-  Error Type: UNAVAILABLE
-  """
-  TOO_MANY_REQUESTS
-
-  """
-  Request failed due to network errors.
-  
-  HTTP Mapping: 503 Unavailable
-  Error Type: UNAVAILABLE
-  """
-  TCP_FAILURE
-
-  """
-  Unable to perform operation because a required resource is missing.
-  
-  Example: Client is attempting to refresh a list, but the specified
-  list is expired. This requires an action by the client to get a new list.
-  
-  If the user is simply trying GET a resource that is not found,
-  use the NOT_FOUND error type. FAILED_PRECONDITION.MISSING_RESOURCE
-  is to be used particularly when the user is performing an operation
-  that requires a particular resource to exist.
-  
-  HTTP Mapping: 400 Bad Request or 500 Internal Server Error
-  Error Type: FAILED_PRECONDITION
-  """
-  MISSING_RESOURCE
-}
-
-enum ErrorType {
-  """
-  Unknown error.
-  
-  For example, this error may be returned when
-  an error code received from another address space belongs to
-  an error space that is not known in this address space.  Also
-  errors raised by APIs that do not return enough error information
-  may be converted to this error.
-  
-  If a client sees an unknown errorType, it will be interpreted as UNKNOWN.
-  Unknown errors MUST NOT trigger any special behavior. These MAY be treated
-  by an implementation as being equivalent to INTERNAL.
-  
-  When possible, a more specific error should be provided.
-  
-  HTTP Mapping: 520 Unknown Error
-  """
-  UNKNOWN
-
-  """
-  Internal error.
-  
-  An unexpected internal error was encountered. This means that some
-  invariants expected by the underlying system have been broken.
-  This error code is reserved for serious errors.
-  
-  HTTP Mapping: 500 Internal Server Error
-  """
-  INTERNAL
-
-  """
-  The requested entity was not found.
-  
-  This could apply to a resource that has never existed (e.g. bad resource id),
-  or a resource that no longer exists (e.g. cache expired.)
-  
-  Note to server developers: if a request is denied for an entire class
-  of users, such as gradual feature rollout or undocumented allowlist,
-  `NOT_FOUND` may be used. If a request is denied for some users within
-  a class of users, such as user-based access control, `PERMISSION_DENIED`
-  must be used.
-  
-  HTTP Mapping: 404 Not Found
-  """
-  NOT_FOUND
-
-  """
-  The request does not have valid authentication credentials.
-  
-  This is intended to be returned only for routes that require
-  authentication.
-  
-  HTTP Mapping: 401 Unauthorized
-  """
-  UNAUTHENTICATED
-
-  """
-  The caller does not have permission to execute the specified
-  operation.
-  
-  `PERMISSION_DENIED` must not be used for rejections
-  caused by exhausting some resource or quota.
-  `PERMISSION_DENIED` must not be used if the caller
-  cannot be identified (use `UNAUTHENTICATED`
-  instead for those errors).
-  
-  This error Type does not imply the
-  request is valid or the requested entity exists or satisfies
-  other pre-conditions.
-  
-  HTTP Mapping: 403 Forbidden
-  """
-  PERMISSION_DENIED
-
-  """
-  Bad Request.
-  
-  There is a problem with the request.
-  Retrying the same request is not likely to succeed.
-  An example would be a query or argument that cannot be deserialized.
-  
-  HTTP Mapping: 400 Bad Request
-  """
-  BAD_REQUEST
-
-  """
-  Currently Unavailable.
-  
-  The service is currently unavailable.  This is most likely a
-  transient condition, which can be corrected by retrying with
-  a backoff.
-  
-  HTTP Mapping: 503 Unavailable
-  """
-  UNAVAILABLE
-
-  """
-  The operation was rejected because the system is not in a state
-  required for the operation's execution.  For example, the directory
-  to be deleted is non-empty, an rmdir operation is applied to
-  a non-directory, etc.
-  
-  Service implementers can use the following guidelines to decide
-  between `FAILED_PRECONDITION` and `UNAVAILABLE`:
-  
-  - Use `UNAVAILABLE` if the client can retry just the failing call.
-  - Use `FAILED_PRECONDITION` if the client should not retry until
-  the system state has been explicitly fixed.  E.g., if an "rmdir"
-       fails because the directory is non-empty, `FAILED_PRECONDITION`
-  should be returned since the client should not retry unless
-  the files are deleted from the directory.
-  
-  HTTP Mapping: 400 Bad Request or 500 Internal Server Error
-  """
-  FAILED_PRECONDITION
-}
-
-type HomeAirQuality {
-  pm10Value: Int
-  pm10Grade: Int
-  pm25Value: Int
-  pm25Grade: Int
-  khaiValue: Int
-  khaiGrade: Int
-  stationName: String
-  measuredAt: DateTime
-}
-
-type HomeUvIndex {
-  value: Int
-  grade: String
-  forecastAt: DateTime
-}
-
-type HomeWeather {
-  issuedAt: DateTime!
-  expiresAt: DateTime!
-  observedAt: DateTime
-  forecastUpdatedAt: DateTime
-  currentTemperature: Float
-  currentPrecipitationType: String
-  currentPrecipitationAmount: Float
-  minimumTemperature: Float
-  maximumTemperature: Float
-  precipitationProbabilityMax: Int!
-  precipitationStartAt: DateTime
-  precipitationEndAt: DateTime
-  precipitationType: String!
-  precipitationConfidence: String
-  availableModelCount: Int
-  agreeingModelCount: Int
-  primaryCondition: String!
-  attribution: String
-  humidity: Int
-  windSpeed: Float
-  snowAmount: Float
-  airQuality: HomeAirQuality
-  warnings: [WeatherWarning!]
-  uvIndex: HomeUvIndex
-}
-
-"""
-24-hour clock time value string in the format `hh:mm:ss` or `hh:mm:ss.sss`.
-"""
 scalar LocalTime
 
-type Menu {
-  seq: Int!
-  type: String!
-  food: String!
-  price: String!
+type Query {
+    homeWeather: HomeWeather
+    notices(input: NoticeInput): [NoticeCategory!]!
+    calendar(input: AcademicCalendarInput): AcademicCalendar!
+    phonebook(input: PhonebookInput): Phonebook!
+    readingRoom: [ReadingRoom!]!
+    commute: [CommuteShuttleRoute!]!
+    building(buildingInput: BuildingInput, roomInput: RoomInput): [Building!]!
+    cafeteria(input: CafeteriaInput!): [Cafeteria!]!
+    # 오늘(KST) 학식 메뉴 제보. 메뉴 쿼리와 달리 캐시하지 말고 매번 받아야 한다.
+    cafeteriaReports(input: CafeteriaReportsInput!): CafeteriaReports!
+    bus(input: [BusRouteStopInput!]!): [BusRouteStop!]!
+    subway(input: SubwayInput!): [SubwayStation!]!
+    shuttle(input: ShuttleInput!): Shuttle!
+    publicHolidays(start: Date!, end: Date!): [Date!]!
 }
 
 type Mutation {
-  """ 오늘 메뉴 한 행에 대한 익명 제보. 같은 설치 ID의 같은 제보는 한 번만 센다."""
-  reportCafeteriaMenu(input: CafeteriaMenuReportInput!): CafeteriaMenuReportResult!
-
-  """ 이 설치 ID가 남긴 제보를 철회한다."""
-  withdrawCafeteriaMenuReport(input: CafeteriaMenuReportInput!): CafeteriaMenuReportResult!
+    # 오늘 메뉴 한 행에 대한 익명 제보. 같은 설치 ID의 같은 제보는 한 번만 센다.
+    reportCafeteriaMenu(input: CafeteriaMenuReportInput!): CafeteriaMenuReportResult!
+    # 이 설치 ID가 남긴 제보를 철회한다.
+    withdrawCafeteriaMenuReport(input: CafeteriaMenuReportInput!): CafeteriaMenuReportResult!
 }
 
-type Notice {
-  seq: Int!
-  title: String!
-  url: String!
-  userID: String!
-  language: String!
-  expiredAt: DateTime!
+type HomeWeather {
+    issuedAt: DateTime!
+    expiresAt: DateTime!
+    observedAt: DateTime
+    forecastUpdatedAt: DateTime
+    currentTemperature: Float
+    currentPrecipitationType: String
+    currentPrecipitationAmount: Float
+    minimumTemperature: Float
+    maximumTemperature: Float
+    precipitationProbabilityMax: Int!
+    precipitationStartAt: DateTime
+    precipitationEndAt: DateTime
+    precipitationType: String!
+    precipitationConfidence: String
+    availableModelCount: Int
+    agreeingModelCount: Int
+    primaryCondition: String!
+    attribution: String
+    humidity: Int
+    windSpeed: Float
+    snowAmount: Float
+    airQuality: HomeAirQuality
+    warnings: [WeatherWarning!]
+    uvIndex: HomeUvIndex
 }
 
-type NoticeCategory {
-  seq: Int!
-  name: String!
-  notices: [Notice!]!
-}
-
-""" 공지사항 카테고리와 공지사항을 반환하는 쿼리입니다."""
-input NoticeInput {
-  category: String
-  language: String
-  timestamp: DateTime
-}
-
-type Phonebook {
-  version: String!
-  categories: [PhonebookCategory!]!
-}
-
-type PhonebookCategory {
-  seq: Int!
-  name: String!
-  entries: [PhonebookEntry!]!
-}
-
-type PhonebookEntry {
-  seq: Int!
-  name: String!
-  phone: String!
-  campus: Int!
-}
-
-""" 전화부 버전, 전화부 카테고리 및 전화부 항목을 반환하는 쿼리입니다."""
-input PhonebookInput {
-  category: String
-  campus: Int
-  name: String
-  phone: String
-}
-
-type Query {
-  homeWeather: HomeWeather
-  notices(input: NoticeInput): [NoticeCategory!]!
-  calendar(input: AcademicCalendarInput): AcademicCalendar!
-  phonebook(input: PhonebookInput): Phonebook!
-  readingRoom: [ReadingRoom!]!
-  commute: [CommuteShuttleRoute!]!
-  building(buildingInput: BuildingInput, roomInput: RoomInput): [Building!]!
-  cafeteria(input: CafeteriaInput!): [Cafeteria!]!
-
-  """ 오늘(KST) 학식 메뉴 제보. 메뉴 쿼리와 달리 캐시하지 말고 매번 받아야 한다."""
-  cafeteriaReports(input: CafeteriaReportsInput!): CafeteriaReports!
-  bus(input: [BusRouteStopInput!]!): [BusRouteStop!]!
-  subway(input: SubwayInput!): [SubwayStation!]!
-  shuttle(input: ShuttleInput!): Shuttle!
-  publicHolidays(start: Date!, end: Date!): [Date!]!
-  _service: _Service!
-}
-
-""" 열람실 정보와 열람실 좌석 정보를 반환하는 쿼리입니다."""
-type ReadingRoom {
-  seq: Int!
-  name: String!
-  campus: Int!
-  active: Boolean!
-  reservable: Boolean!
-  seats: ReadingRoomSeat!
-  updatedAt: DateTime!
-  unableMessage: String
-}
-
-type ReadingRoomSeat {
-  total: Int!
-  available: Int!
-  active: Int!
-  occupied: Int!
-}
-
-type Room {
-  seq: Int!
-  name: String!
-  number: String!
-}
-
-input RoomInput {
-  name: String
-}
-
-type Shuttle {
-  period: ShuttlePeriod
-  holiday: ShuttleHoliday
-  serviceNotices(start: Date!, end: Date!): [ShuttleServiceNotice!]!
-  initialStopRules: [ShuttleInitialStopRule!]!
-  stops: [ShuttleStop!]!
-}
-
-type ShuttleArrival {
-  stop: String!
-  time: LocalTime!
-}
-
-type ShuttleGeoPoint {
-  latitude: Float!
-  longitude: Float!
-}
-
-type ShuttleHoliday {
-  seq: Int!
-  date: Date!
-  type: String!
-  calendar: String!
-}
-
-type ShuttleInitialStopRule {
-  seq: Int!
-  name: String!
-  periodType: String!
-  weekday: Boolean!
-  startTime: LocalTime
-  endTime: LocalTime
-  stopName: String!
-  priority: Int!
-  polygon: [ShuttleGeoPoint!]!
-}
-
-""" 셔틀버스 노선 및 시간표를 반환하는 쿼리입니다."""
-input ShuttleInput {
-  stops: [ShuttleStopInput!]
-  periods: [String!]
-  weekdays: [Boolean!]
-  date: Date
-  after: LocalTime
-}
-
-input ShuttleLimitInput {
-  order: Int
-  destination: Int
-}
-
-type ShuttlePeriod {
-  seq: Int!
-  type: String!
-  start: DateTime!
-  end: DateTime!
-}
-
-type ShuttleRoute {
-  name: String!
-  tag: String!
-}
-
-type ShuttleServiceNotice {
-  id: String!
-  kind: String!
-  date: Date!
-  period: ShuttlePeriod
-  holiday: ShuttleHoliday
-}
-
-type ShuttleStop {
-  name: String!
-  latitude: Float!
-  longitude: Float!
-  timetable: ShuttleTimetable!
-}
-
-input ShuttleStopInput {
-  name: String!
-  limit: ShuttleLimitInput!
-  destinations: [String!]
-  routes: [String!]
-  tags: [String!]
-}
-
-type ShuttleTimetable {
-  order: [ShuttleTimetableEntry!]!
-  destination: [ShuttleTimetableGroup!]!
-}
-
-type ShuttleTimetableEntry {
-  seq: Int!
-  route: ShuttleRoute!
-  period: String!
-  weekday: Boolean!
-  time: LocalTime!
-  stops: [ShuttleArrival!]!
-}
-
-type ShuttleTimetableGroup {
-  destination: String!
-  entries: [ShuttleTimetableEntry!]!
-}
-
-type SubwayArrival {
-  minutes: Int!
-  origin: SubwayOriginTerminal
-  terminal: SubwayOriginTerminal!
-  isRealtime: Boolean!
-  location: String
-  stops: Int
-  trainNumber: String
-  isExpress: Boolean
-  isLast: Boolean
-  status: Int
-  message: String
-  messageDetail: String
-  seconds: Int
-  arrivalCode: Int
-
-  """
-  Minutes behind the timetable at the train's current station (negative: ahead). Null when unknown.
-  """
-  delayMinutes: Int
-}
-
-type SubwayArrivalGroup {
-  direction: String!
-  entries: [SubwayArrival!]!
-}
-
-type SubwayFirstLast {
-  direction: String
-  weekday: String
-  first: LocalTime
-  last: LocalTime
-}
-
-""" 전철 정보를 반환하는 쿼리입니다."""
-input SubwayInput {
-  keys: [SubwayStationInput!]!
-  language: String
-}
-
-type SubwayOriginTerminal {
-  stationID: String!
-  name: String!
-}
-
-type SubwayRealtime {
-  order: Int!
-  location: String!
-  stops: Int!
-  minutes: Int!
-  direction: String!
-  terminal: SubwayOriginTerminal!
-  trainNumber: String!
-  isExpress: Boolean!
-  isLast: Boolean!
-  status: Int!
-  updatedAt: DateTime!
-  message: String
-  messageDetail: String
-  seconds: Int
-  arrivalCode: Int
-}
-
-type SubwayRoute {
-  seq: Int!
-  name: String!
-}
-
-type SubwayStation {
-  stationID: String!
-  name: String!
-  order: Int!
-  minutes: Int!
-  route: SubwayRoute!
-  realtime: [SubwayRealtime!]!
-  timetable: [SubwayTimetable!]!
-  arrival: [SubwayArrivalGroup!]!
-  facilities: [SubwayStationFacility!]
-  firstLast: [SubwayFirstLast!]
-}
-
-type SubwayStationFacility {
-  type: String
-  order: Int
-  exitNumber: String
-  fromPlace: String
-  toPlace: String
-  descriptionKorean: String
-  descriptionEnglish: String
-  source: String
-}
-
-input SubwayStationInput {
-  stationID: String!
-  direction: [String!]!
-  weekdays: [String!]!
-  limit: Int
-  after: LocalTime
-}
-
-type SubwayTimetable {
-  seq: Int!
-  time: LocalTime!
-  weekday: String!
-  direction: String!
-  origin: SubwayOriginTerminal!
-  terminal: SubwayOriginTerminal!
-
-  """
-  Train number of this run (the Excel row's 열차번호); null for rows imported without one.
-  """
-  trainNumber: String
+type HomeAirQuality {
+    pm10Value: Int
+    pm10Grade: Int
+    pm25Value: Int
+    pm25Grade: Int
+    khaiValue: Int
+    khaiGrade: Int
+    stationName: String
+    measuredAt: DateTime
 }
 
 type WeatherWarning {
-  title: String
-  kind: String
-  level: String
-  area: String
-  issuedAt: DateTime
-  startsAt: DateTime
-  endsAt: DateTime
+    title: String
+    kind: String
+    level: String
+    area: String
+    issuedAt: DateTime
+    startsAt: DateTime
+    endsAt: DateTime
 }
 
-""""""
-scalar _FieldSet
+type HomeUvIndex {
+    value: Int
+    grade: String
+    forecastAt: DateTime
+}
 
-type _Service {
-  sdl: String!
+# 공지사항 카테고리와 공지사항을 반환하는 쿼리입니다.
+input NoticeInput {
+    category: String
+    language: String
+    timestamp: DateTime
+}
+
+type NoticeCategory {
+    seq: Int!
+    name: String!
+    notices: [Notice!]!
+}
+
+type Notice {
+    seq: Int!
+    title: String!
+    url: String!
+    userID: String!
+    language: String!
+    expiredAt: DateTime!
+}
+
+# 학사일정 버전, 학사일정 카테고리 및 학사일정을 반환하는 쿼리입니다.
+input AcademicCalendarInput {
+    category: String
+    start: Date
+    end: Date
+}
+
+type AcademicCalendar {
+    version: String!
+    categories: [AcademicCalendarCategory!]!
+}
+
+type AcademicCalendarCategory {
+    seq: Int!
+    name: String!
+    events: [AcademicCalendarEvent!]!
+}
+
+type AcademicCalendarEvent {
+    seq: Int!
+    title: String!
+    description: String!
+    start: Date!
+    end: Date!
+}
+
+# 전화부 버전, 전화부 카테고리 및 전화부 항목을 반환하는 쿼리입니다.
+input PhonebookInput {
+    category: String
+    campus: Int
+    name: String
+    phone: String
+}
+
+type Phonebook {
+    version: String!
+    categories: [PhonebookCategory!]!
+}
+
+type PhonebookCategory {
+    seq: Int!
+    name: String!
+    entries: [PhonebookEntry!]!
+}
+
+type PhonebookEntry {
+    seq: Int!
+    name: String!
+    phone: String!
+    campus: Int!
+}
+
+# 열람실 정보와 열람실 좌석 정보를 반환하는 쿼리입니다.
+type ReadingRoom {
+    seq: Int!
+    name: String!
+    campus: Int!
+    active: Boolean!
+    reservable: Boolean!
+    seats: ReadingRoomSeat!
+    updatedAt: DateTime!
+    unableMessage: String
+}
+
+type ReadingRoomSeat {
+    total: Int!
+    available: Int!
+    active: Int!
+    occupied: Int!
+}
+
+# 통학버스 노선 및 시간표를 반환하는 쿼리입니다.
+type CommuteShuttleRoute {
+    name: String!
+    description: CommuteShuttleDescription!
+    timetable: [CommuteShuttleTimetable!]!
+}
+
+type CommuteShuttleDescription {
+    korean: String!
+    english: String!
+}
+
+type CommuteShuttleTimetable {
+    name: String!
+    order: Int!
+    stop: CommuteShuttleStop
+    time: LocalTime!
+}
+
+type CommuteShuttleStop {
+    name: String!
+    latitude: Float!
+    longitude: Float!
+    description: String!
+}
+
+# 건물 및 강의실 정보를 반환하는 쿼리입니다.
+input BuildingInput {
+    name: String
+    north: Float
+    south: Float
+    east: Float
+    west: Float
+}
+
+input RoomInput {
+    name: String
+}
+
+type Building {
+    seq: String
+    name: String!
+    latitude: Float!
+    longitude: Float!
+    url: String
+    rooms: [Room!]!
+}
+
+type Room {
+    seq: Int!
+    name: String!
+    number: String!
+}
+
+# 학식 식당 및 메뉴 정보를 반환하는 쿼리입니다.
+input CafeteriaInput {
+    date: Date
+    campus: Int
+}
+
+type Cafeteria {
+    seq: Int!
+    name: String!
+    campus: Int!
+    latitude: Float!
+    longitude: Float!
+    runningTime: CafeteriaRunningTime!
+    menus: [Menu!]!
+}
+
+input CafeteriaReportsInput {
+    campus: Int!
+    # 넘기면 이 설치 ID가 남긴 제보를 mine에 담는다.
+    installationId: String
+}
+
+type CafeteriaReports {
+    # 제보가 해당하는 날짜. 앱은 고른 날짜가 이 값과 같을 때만 제보를 보여 준다.
+    date: Date!
+    updatedAt: DateTime!
+    reports: [CafeteriaMenuReport!]!
+}
+
+# 메뉴 한 행에 대한 제보 상태. 메뉴는 (cafeteriaId, type, food) 원문으로 식별한다.
+type CafeteriaMenuReport {
+    cafeteriaId: Int!
+    type: String!
+    food: String!
+    soldOut: CafeteriaMenuReportState!
+    changed: CafeteriaMenuReportState!
+    mine: [CafeteriaMenuReportKind!]!
+}
+
+# 공개 여부는 서버가 정한다. count는 공개된 경우에만 담긴다.
+type CafeteriaMenuReportState {
+    visible: Boolean!
+    confirmed: Boolean!
+    count: Int
+}
+
+enum CafeteriaMenuReportKind {
+    SOLD_OUT
+    CHANGED
+}
+
+input CafeteriaMenuReportInput {
+    installationId: String!
+    cafeteriaId: Int!
+    type: String!
+    food: String!
+    kind: CafeteriaMenuReportKind!
+}
+
+type CafeteriaMenuReportResult {
+    report: CafeteriaMenuReport
+    error: CafeteriaMenuReportError
+}
+
+enum CafeteriaMenuReportError {
+    INVALID_INPUT
+    MENU_NOT_FOUND
+    RATE_LIMITED
+}
+
+type CafeteriaRunningTime {
+    breakfast: String
+    lunch: String
+    dinner: String
+}
+
+type Menu {
+    seq: Int!
+    type: String!
+    food: String!
+    price: String!
+}
+
+# 노선 버스 정보를 반환하는 쿼리입니다.
+
+input BusRouteStopInput {
+    route: Int!
+    stop: Int!
+    destinationStops: [Int!]
+    destinationStop: Int @deprecated(reason: "Use destinationStops to request travel times for multiple destinations")
+    after: LocalTime
+    limit: Int
+    logLimit: Int
+    logAfter: LocalTime
+    dates: [Date!]
+    weekdays: [String!]
+}
+
+type BusRouteStop {
+    route: BusRoute!
+    stop: BusStop!
+    order: Int!
+    startStop: BusStop!
+    minutes: Int!
+    realtime: [BusRealtime!]!
+    timetable: [BusTimetable!]!
+    arrival: [BusArrival!]!
+    log: [BusDepartureLog!]!
+    minimumDispatchIntervals: [BusMinimumDispatchInterval!]!
+    approach(count: Int = 5): [BusApproachStation!]
+}
+
+type BusRoute {
+    seq: Int!
+    name: String!
+    type: BusRouteType!
+    company: BusCompany!
+    runningTime: BusRunningTime!
+}
+
+type BusRouteType {
+    code: String!
+    name: String!
+}
+
+type BusCompany {
+    seq: Int!
+    name: String!
+    telephone: String!
+}
+
+type BusRunningTime {
+    up: BusRunningTimeEntry!
+    down: BusRunningTimeEntry!
+}
+
+type BusRunningTimeEntry {
+    first: LocalTime!
+    last: LocalTime!
+    terminal: BusStop!
+}
+
+type BusStop {
+    seq: Int!
+    name: String!
+    districtCode: Int!
+    region: String!
+    mobileNumber: String!
+    latitude: Float!
+    longitude: Float!
+}
+
+type BusRealtime {
+    order: Int!
+    stops: Int!
+    seats: Int!
+    minutes: Int!
+    lowFloor: Boolean!
+    updatedAt: DateTime!
+    currentStopName: String
+    plateNumber: String
+    crowded: Int
+    stateCode: Int
+}
+
+type BusTimetable {
+    seq: Int!
+    time: LocalTime!
+    weekday: String!
+}
+
+type BusMinimumDispatchInterval {
+    weekday: String!
+    minutes: Int!
+}
+
+type BusDepartureLog {
+    seq: Int!
+    date: Date!
+    time: LocalTime!
+    vehicle: String!
+}
+
+type BusArrival {
+    stops: Int
+    seats: Int
+    minutes: Int
+    lowFloor: Boolean
+    isRealtime: Boolean!
+    time: LocalTime
+    arrivalTime: LocalTime
+    destinationTravelMinutes: [BusDestinationTravelMinutes!]!
+    """Deprecated. Use destinationTravelMinutes instead."""
+    destinationArrivalTime: LocalTime
+    currentStopName: String
+    plateNumber: String
+    crowded: Int
+    stateCode: Int
+}
+
+type BusDestinationTravelMinutes {
+    destinationStopId: Int!
+    minutes: Int!
+}
+
+type BusApproachStation {
+    sequence: Int!
+    stopID: Int!
+    name: String!
+    vehicles: [BusVehicle!]!
+}
+
+type BusVehicle {
+    plateNumber: String!
+    crowded: Int
+    seats: Int
+    lowFloor: Boolean
+    updatedAt: DateTime!
+}
+
+# 전철 정보를 반환하는 쿼리입니다.
+input SubwayInput {
+    keys: [SubwayStationInput!]!
+    language: String
+}
+
+input SubwayStationInput {
+    stationID: String!
+    direction: [String!]!
+    weekdays: [String!]!
+    limit: Int
+    after: LocalTime
+}
+
+type SubwayStation {
+    stationID: String!
+    name: String!
+    order: Int!
+    minutes: Int!
+    route: SubwayRoute!
+    realtime: [SubwayRealtime!]!
+    timetable: [SubwayTimetable!]!
+    arrival: [SubwayArrivalGroup!]!
+    facilities: [SubwayStationFacility!]
+    firstLast: [SubwayFirstLast!]
+}
+
+type SubwayOriginTerminal {
+    stationID: String!
+    name: String!
+}
+
+type SubwayRoute {
+    seq: Int!
+    name: String!
+}
+
+type SubwayRealtime {
+    order: Int!
+    location: String!
+    stops: Int!
+    minutes: Int!
+    direction: String!
+    terminal: SubwayOriginTerminal!
+    trainNumber: String!
+    isExpress: Boolean!
+    isLast: Boolean!
+    status: Int!
+    updatedAt: DateTime!
+    message: String
+    messageDetail: String
+    seconds: Int
+    arrivalCode: Int
+}
+
+type SubwayTimetable {
+    seq: Int!
+    time: LocalTime!
+    weekday: String!
+    direction: String!
+    origin: SubwayOriginTerminal!
+    terminal: SubwayOriginTerminal!
+    """Train number of this run (the Excel row's 열차번호); null for rows imported without one."""
+    trainNumber: String
+}
+
+type SubwayArrivalGroup {
+    direction: String!
+    entries: [SubwayArrival!]!
+}
+
+type SubwayArrival {
+    minutes: Int!
+    origin: SubwayOriginTerminal,
+    terminal: SubwayOriginTerminal!
+    isRealtime: Boolean!
+    location: String
+    stops: Int
+    trainNumber: String
+    isExpress: Boolean
+    isLast: Boolean
+    status: Int
+    message: String
+    messageDetail: String
+    seconds: Int
+    arrivalCode: Int
+    """Minutes behind the timetable at the train's current station (negative: ahead). Null when unknown."""
+    delayMinutes: Int
+}
+
+type SubwayStationFacility {
+    type: String
+    order: Int
+    exitNumber: String
+    fromPlace: String
+    toPlace: String
+    descriptionKorean: String
+    descriptionEnglish: String
+    source: String
+}
+
+type SubwayFirstLast {
+    direction: String
+    weekday: String
+    first: LocalTime
+    last: LocalTime
+}
+
+
+
+# 셔틀버스 노선 및 시간표를 반환하는 쿼리입니다.
+input ShuttleInput {
+    stops: [ShuttleStopInput!]
+    periods: [String!]
+    weekdays: [Boolean!]
+    date: Date
+    after: LocalTime
+}
+
+input ShuttleStopInput {
+    name: String!
+    limit: ShuttleLimitInput!
+    destinations: [String!]
+    routes: [String!]
+    tags: [String!]
+}
+
+input ShuttleLimitInput {
+    order: Int
+    destination: Int
+}
+
+type Shuttle {
+    period: ShuttlePeriod
+    holiday: ShuttleHoliday
+    serviceNotices(start: Date!, end: Date!): [ShuttleServiceNotice!]!
+    initialStopRules: [ShuttleInitialStopRule!]!
+    stops: [ShuttleStop!]!
+}
+
+type ShuttleInitialStopRule {
+    seq: Int!
+    name: String!
+    periodType: String!
+    weekday: Boolean!
+    startTime: LocalTime
+    endTime: LocalTime
+    stopName: String!
+    priority: Int!
+    polygon: [ShuttleGeoPoint!]!
+}
+
+type ShuttleGeoPoint {
+    latitude: Float!
+    longitude: Float!
+}
+
+type ShuttleServiceNotice {
+    id: String!
+    kind: String!
+    date: Date!
+    period: ShuttlePeriod
+    holiday: ShuttleHoliday
+}
+
+type ShuttlePeriod {
+    seq: Int!
+    type: String!
+    start: DateTime!
+    end: DateTime!
+}
+
+type ShuttleHoliday {
+    seq: Int!
+    date: Date!
+    type: String!
+    calendar: String!
+}
+
+type ShuttleStop {
+    name: String!
+    latitude: Float!
+    longitude: Float!
+    timetable: ShuttleTimetable!
+}
+
+type ShuttleTimetable {
+    order: [ShuttleTimetableEntry!]!
+    destination: [ShuttleTimetableGroup!]!
+}
+
+type ShuttleTimetableGroup {
+    destination: String!
+    entries:  [ShuttleTimetableEntry!]!
+}
+
+type ShuttleTimetableEntry {
+    seq: Int!
+    route: ShuttleRoute!
+    period: String!
+    weekday: Boolean!
+    time: LocalTime!
+    stops: [ShuttleArrival!]!
+}
+
+type ShuttleRoute {
+    name: String!
+    tag: String!
+}
+
+type ShuttleArrival {
+    stop: String!
+    time: LocalTime!
 }

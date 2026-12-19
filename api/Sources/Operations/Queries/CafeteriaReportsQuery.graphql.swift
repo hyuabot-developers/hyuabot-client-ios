@@ -43,7 +43,6 @@ nonisolated public struct CafeteriaReportsQuery: GraphQLQuery {
       CafeteriaReportsQuery.Data.self
     ] }
 
-    ///  오늘(KST) 학식 메뉴 제보. 메뉴 쿼리와 달리 캐시하지 말고 매번 받아야 한다.
     public var cafeteriaReports: CafeteriaReports { __data["cafeteriaReports"] }
 
     /// CafeteriaReports
@@ -63,7 +62,6 @@ nonisolated public struct CafeteriaReportsQuery: GraphQLQuery {
         CafeteriaReportsQuery.Data.CafeteriaReports.self
       ] }
 
-      ///  제보가 해당하는 날짜. 앱은 고른 날짜가 이 값과 같을 때만 제보를 보여 준다.
       public var date: Api.Date { __data["date"] }
       public var reports: [Report] { __data["reports"] }
 

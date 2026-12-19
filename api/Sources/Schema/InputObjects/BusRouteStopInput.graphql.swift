@@ -3,7 +3,6 @@
 
 @_spi(Internal) @_spi(Unsafe) import ApolloAPI
 
-///  노선 버스 정보를 반환하는 쿼리입니다.
 nonisolated public struct BusRouteStopInput: InputObject {
   @_spi(Unsafe) public private(set) var __data: InputDict
 
@@ -35,6 +34,33 @@ nonisolated public struct BusRouteStopInput: InputObject {
     ])
   }
 
+  @available(*, deprecated, message: "Argument 'destinationStop' is deprecated.")
+  public init(
+    route: Int32,
+    stop: Int32,
+    destinationStops: GraphQLNullable<[Int32]> = nil,
+    destinationStop: GraphQLNullable<Int32> = nil,
+    after: GraphQLNullable<LocalTime> = nil,
+    limit: GraphQLNullable<Int32> = nil,
+    logLimit: GraphQLNullable<Int32> = nil,
+    logAfter: GraphQLNullable<LocalTime> = nil,
+    dates: GraphQLNullable<[Date]> = nil,
+    weekdays: GraphQLNullable<[String]> = nil
+  ) {
+    __data = InputDict([
+      "route": route,
+      "stop": stop,
+      "destinationStops": destinationStops,
+      "destinationStop": destinationStop,
+      "after": after,
+      "limit": limit,
+      "logLimit": logLimit,
+      "logAfter": logAfter,
+      "dates": dates,
+      "weekdays": weekdays
+    ])
+  }
+
   public var route: Int32 {
     get { __data["route"] }
     set { __data["route"] = newValue }
@@ -48,6 +74,12 @@ nonisolated public struct BusRouteStopInput: InputObject {
   public var destinationStops: GraphQLNullable<[Int32]> {
     get { __data["destinationStops"] }
     set { __data["destinationStops"] = newValue }
+  }
+
+  @available(*, deprecated, message: "Use destinationStops to request travel times for multiple destinations")
+  public var destinationStop: GraphQLNullable<Int32> {
+    get { __data["destinationStop"] }
+    set { __data["destinationStop"] = newValue }
   }
 
   public var after: GraphQLNullable<LocalTime> {

@@ -32,7 +32,6 @@ nonisolated public struct WithdrawCafeteriaMenuReportMutation: GraphQLMutation {
       WithdrawCafeteriaMenuReportMutation.Data.self
     ] }
 
-    ///  이 설치 ID가 남긴 제보를 철회한다.
     public var withdrawCafeteriaMenuReport: WithdrawCafeteriaMenuReport { __data["withdrawCafeteriaMenuReport"] }
 
     /// WithdrawCafeteriaMenuReport

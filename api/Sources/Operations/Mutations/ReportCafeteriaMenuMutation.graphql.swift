@@ -32,7 +32,6 @@ nonisolated public struct ReportCafeteriaMenuMutation: GraphQLMutation {
       ReportCafeteriaMenuMutation.Data.self
     ] }
 
-    ///  오늘 메뉴 한 행에 대한 익명 제보. 같은 설치 ID의 같은 제보는 한 번만 센다.
     public var reportCafeteriaMenu: ReportCafeteriaMenu { __data["reportCafeteriaMenu"] }
 
     /// ReportCafeteriaMenu
