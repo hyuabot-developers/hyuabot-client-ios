@@ -3,6 +3,7 @@
 //  hyuabot
 //
 
+import CryptoKit
 import Foundation
 import OSLog
 
@@ -19,7 +20,30 @@ private let shuttleLiveActivityRemotePushServiceLogger = Logger(
         static let shared = ShuttleLiveActivityRemotePushService()
 
         private let endpoint = URL(string: "https://backend.hyuabot.app/api/v1/live-activity/shuttle")!
+        private static let serverKeySecretDefaultsKey = "shuttleLiveActivity.serverKeySecret"
         private init() {}
+
+        /// The local activity key is built from stop, route and departure time, so it is shared by every
+        /// device tracking the same departure. The server keys registrations by it, so a shared key let
+        /// one device replace or delete another's registration. The server receives a key derived from a
+        /// per-install random secret instead, which is unique per device and can be re-derived after relaunch.
+        static func serverKey(for localKey: String, secret: String) -> String {
+            SHA256.hash(data: Data("\(secret):\(localKey)".utf8))
+                .map { String(format: "%02x", $0) }
+                .joined()
+        }
+
+        private func serverKey(for localKey: String) -> String {
+            let defaults = UserDefaults.standard
+            let secret: String
+            if let stored = defaults.string(forKey: Self.serverKeySecretDefaultsKey) {
+                secret = stored
+            } else {
+                secret = UUID().uuidString
+                defaults.set(secret, forKey: Self.serverKeySecretDefaultsKey)
+            }
+            return Self.serverKey(for: localKey, secret: secret)
+        }
 
         func register(
             tokenData: Data,
@@ -29,7 +53,7 @@ private let shuttleLiveActivityRemotePushServiceLogger = Logger(
             expiresAt: Date
         ) async {
             let requestBody = ShuttleLiveActivityRegisterRequest(
-                key: activity.attributes.key,
+                key: serverKey(for: activity.attributes.key),
                 pushToken: tokenData.map { String(format: "%02x", $0) }.joined(),
                 apnsEnvironment: apnsEnvironment,
                 alarmKind: activity.attributes.alarmKind ?? "boarding",
@@ -70,7 +94,7 @@ private let shuttleLiveActivityRemotePushServiceLogger = Logger(
         }
 
         func unregister(key: String) {
-            let url = endpoint.appendingPathComponent(key)
+            let url = endpoint.appendingPathComponent(serverKey(for: key))
             var request = URLRequest(url: url)
             request.httpMethod = "DELETE"
             URLSession.shared.dataTask(with: request).resume()
