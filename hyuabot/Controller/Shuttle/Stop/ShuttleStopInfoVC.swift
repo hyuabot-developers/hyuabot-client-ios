@@ -11,11 +11,11 @@ import SnapKit
 import UIKit
 
 class ShuttleStopInfoVC: UIViewController {
-    private typealias StopTimetableDestination = ShuttleStopDialogQuery.Data.Shuttle.Stop.Timetable.Destination
-    private typealias StopTimetableEntry = ShuttleStopDialogQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
+    private typealias StopTimetableDestination = ShuttleStopSpanQuery.Data.Shuttle.Stop.Timetable.Destination
+    private typealias StopTimetableEntry = ShuttleStopSpanQuery.Data.Shuttle.Stop.Timetable.Destination.Entry
 
     private let stop: ShuttleStopEnum
-    private let stopInfo: BehaviorRelay<ShuttleStopDialogQuery.Data.Shuttle.Stop?> = BehaviorRelay(value: nil)
+    private let stopInfo: BehaviorRelay<ShuttleStopSpanQuery.Data.Shuttle.Stop?> = BehaviorRelay(value: nil)
     private let disposeBag = DisposeBag()
     /// Opens the full timetable of the direction at `section` (the card order); set by the presenter.
     var onOpenTimetable: ((_ section: Int) -> Void)?
@@ -175,14 +175,17 @@ class ShuttleStopInfoVC: UIViewController {
         let stopID = ShuttleDisplayLogic.stopKey(stop)
         render(.loading)
         Task {
-            var stop: ShuttleStopDialogQuery.Data.Shuttle.Stop?
+            var stop: ShuttleStopSpanQuery.Data.Shuttle.Stop?
             var merged: [StopTimetableDestination] = []
             var failed = false
-            for date in Self.sampleDates() {
-                let response = try? await Network.shared.client.fetch(query: ShuttleStopDialogQuery(
-                    date: ShuttleDisplayLogic.timetableQueryDateString(date),
-                    stopID: stopID
-                ))
+            // Ask by service period, not by date: a date only returns that day's schedule, so on a public
+            // holiday the weekday sample came back with holiday trips and the weekday row read "no service".
+            for period in await Self.samplePeriods() {
+                guard let period else {
+                    failed = true
+                    continue
+                }
+                let response = try? await Network.shared.client.fetch(query: ShuttleStopSpanQuery(stopID: stopID, period: [period]))
                 guard let data = response?.data else {
                     failed = true
                     continue
@@ -199,7 +202,25 @@ class ShuttleStopInfoVC: UIViewController {
         }
     }
 
-    /// The API only returns the schedule of the requested day, so sample one weekday and one weekend day.
+    /// Service periods of the next weekday and the next weekend day, without duplicates (usually one).
+    /// `nil` marks a failed lookup; a day outside every period contributes nothing.
+    private static func samplePeriods() async -> [String?] {
+        var periods: [String?] = []
+        for date in sampleDates() {
+            let response = try? await Network.shared.client.fetch(query: ShuttleTimetablePeriodQuery(
+                date: ShuttleDisplayLogic.timetableQueryDateString(date)
+            ))
+            guard let data = response?.data else {
+                periods.append(nil)
+                continue
+            }
+            guard let type = data.shuttle.period?.type, !periods.contains(type) else { continue }
+            periods.append(type)
+        }
+        return periods
+    }
+
+    /// One weekday and one weekend day within the next week, used to find the service period in effect.
     private static func sampleDates() -> [Foundation.Date] {
         let calendar = BusDisplayLogic.serviceCalendar
         let today = Foundation.Date.now
