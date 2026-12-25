@@ -1523,7 +1523,9 @@ extension ShuttleRealtimeVC {
         // The floating tab bar overlaps the bottom of the list. The table adds the safe area itself, so only the rest goes here.
         let safeBottom = view.safeAreaInsets.bottom
         // At least enough for the last rows to scroll clear of the refresh button.
-        let extra = max(max(safeBottom, 34) - safeBottom + Self.tabBarClearance, RefreshFAB.contentClearance)
+        // The last card already carries its own gap below it, so that part is not added twice (same end as bus and subway).
+        let fabClearance = RefreshFAB.contentClearance - ShuttleRealtimeFooterView.cardGap
+        let extra = max(max(safeBottom, 34) - safeBottom + Self.tabBarClearance, fabClearance)
         guard abs(extra - appliedBottomInset) > 0.5 else { return }
         appliedBottomInset = extra
         allTabVCs.forEach { $0.setBottomInset(extra) }

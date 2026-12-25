@@ -85,7 +85,7 @@ enum SettingsStyle {
         static let inquiryBlock = adaptive(light: 0xDDE3DA, dark: 0x262F38)
         static let inquiryCallout = adaptive(light: 0xFFF4DC, dark: 0x33280F)
         static let inquiryCalloutIcon = adaptive(light: 0x9A5B00, dark: 0xF2C46B)
-        static let inquiryPlaceholder = adaptive(light: 0x8A93A0, dark: 0x8A93A0)
+        static let inquiryPlaceholder = adaptive(light: 0x5B6472, dark: 0x8A93A0)
         static let inquiryPin = adaptive(light: 0xD9363E, dark: 0xD9363E)
 
         private static let calendarCategoryStrongColors: [UIColor] = [
@@ -151,7 +151,7 @@ enum SettingsStyle {
 
     enum Metric {
         static let cardRadius: CGFloat = HYUMetrics.Radius.card
-        static let cardInset: CGFloat = 16
+        static let cardInset: CGFloat = HYUMetrics.Layout.screenGutter
         static let sectionHeaderTop: CGFloat = HYUMetrics.Layout.cardGap
         /// Headers outside a card line up with the card's text (card inset + card padding), not 8pt left of the card.
         static let sectionHeaderInsetX: CGFloat = cardInset + HYUMetrics.Space.large
@@ -261,13 +261,23 @@ enum SettingsNavigationStyle {
         viewController.navigationItem.largeTitleDisplayMode = largeTitle ? .always : .never
         if largeTitle, let bar = viewController.navigationController?.navigationBar {
             bar.prefersLargeTitles = true
+            applyGutter(to: bar)
             bar.setNeedsLayout()
         }
+    }
+
+    /// Lines the large title up with the 20pt content gutter (the system default is 16).
+    private static func applyGutter(to bar: UINavigationBar) {
+        let gutter = HYUMetrics.Layout.screenGutter
+        guard bar.directionalLayoutMargins.leading != gutter || bar.directionalLayoutMargins.trailing != gutter else { return }
+        bar.directionalLayoutMargins.leading = gutter
+        bar.directionalLayoutMargins.trailing = gutter
     }
 
     static func screenWillAppear(_ viewController: UIViewController) {
         guard let bar = viewController.navigationController?.navigationBar else { return }
         bar.tintColor = SettingsStyle.Color.link
+        applyGutter(to: bar)
         if !bar.prefersLargeTitles, !(viewController.navigationController is DuoDetailNC) {
             bar.prefersLargeTitles = true
         }

@@ -68,7 +68,8 @@ final class ContactVC: UIViewController, SettingsStyledScreen {
         let searchWrapper = UIView()
         searchWrapper.addSubview(searchField)
         searchField.snp.makeConstraints { make in
-            make.top.leading.trailing.equalToSuperview().inset(16)
+            make.top.equalToSuperview().inset(16)
+            make.leading.trailing.equalToSuperview().inset(HYUMetrics.Layout.screenGutter)
             make.bottom.equalToSuperview()
         }
         let headerStack = UIStackView(arrangedSubviews: [searchWrapper, chipBar])

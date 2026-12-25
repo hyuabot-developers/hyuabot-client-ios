@@ -128,7 +128,7 @@ class ShuttleRealtimeFooterView: UITableViewHeaderFooterView {
         cardContainer.clipsToBounds = true
         contentView.addSubview(cardContainer)
         cardContainer.snp.makeConstraints { make in
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.leading.trailing.equalToSuperview().inset(HYUMetrics.Layout.screenGutter)
             make.top.equalToSuperview()
             make.bottom.equalToSuperview().offset(-Self.cardGap)
         }

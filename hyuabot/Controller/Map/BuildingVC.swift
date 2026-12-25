@@ -84,7 +84,7 @@ final class BuildingVC: UIViewController, WKNavigationDelegate {
         view.addSubview(closeButton)
         header.snp.makeConstraints { make in
             make.top.equalTo(view.safeAreaLayoutGuide).offset(20)
-            make.leading.equalToSuperview().offset(16)
+            make.leading.equalToSuperview().offset(HYUMetrics.Layout.sheetHorizontalInset)
             make.trailing.lessThanOrEqualTo(closeButton.snp.leading).offset(-12)
         }
         closeButton.snp.makeConstraints { make in

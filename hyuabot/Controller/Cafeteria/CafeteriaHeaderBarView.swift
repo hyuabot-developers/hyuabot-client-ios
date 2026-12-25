@@ -55,7 +55,7 @@ final class CafeteriaHeaderBarView: UIView {
         subtitleRow.snp.makeConstraints { make in
             make.leading.equalToSuperview().offset(4)
             make.centerY.equalToSuperview()
-            make.height.equalTo(20)
+            // No fixed height: a 20pt row squeezed the 44pt month button down to a 20pt hit area.
             make.trailing.lessThanOrEqualTo(todayButton.snp.leading).offset(-12)
         }
         todayButton.snp.makeConstraints { make in

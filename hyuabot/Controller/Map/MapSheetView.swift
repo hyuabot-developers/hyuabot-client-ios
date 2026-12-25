@@ -108,6 +108,7 @@ final class MapSheetView: UIView {
         cancelButton.configuration = config
         cancelButton.accessibilityIdentifier = "map.search_cancel"
         cancelButton.isHidden = true
+        cancelButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(HYUMetrics.Layout.headerButtonHitHeight) }
         cancelButton.setContentHuggingPriority(.required, for: .horizontal)
         cancelButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         cancelButton.addAction(UIAction { [weak self] _ in self?.onCancel?() }, for: .touchUpInside)

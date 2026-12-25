@@ -22,7 +22,8 @@ final class CalendarTodayPillView: HYUHeaderButton {
 final class CalendarCategoryFilterView: UIView {
     var onToggle: ((Int) -> Void)?
     private let scrollView = UIScrollView()
-    private let stack = UIStackView()
+    // Overflow stack: the 32pt chips are tappable across the full 44pt row.
+    private let stack = HYUOverflowHitStackView()
     private var buttons: [CategoryChipButton] = []
 
     override var intrinsicContentSize: CGSize {
@@ -48,7 +49,7 @@ final class CalendarCategoryFilterView: UIView {
             make.height.equalTo(scrollView.frameLayoutGuide.snp.height)
         }
         stack.snp.makeConstraints { make in
-            make.leading.trailing.equalTo(scrollView.contentLayoutGuide).inset(16)
+            make.leading.trailing.equalTo(scrollView.contentLayoutGuide).inset(HYUMetrics.Layout.screenGutter)
             make.centerY.equalTo(scrollView.frameLayoutGuide.snp.centerY)
             make.height.equalTo(32)
         }
@@ -72,6 +73,11 @@ final class CalendarCategoryFilterView: UIView {
 }
 
 private final class CategoryChipButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let extra = max(0, (HYUMetrics.Layout.headerButtonHitHeight - bounds.height) / 2)
+        return bounds.insetBy(dx: 0, dy: -extra).contains(point)
+    }
+
     private let item: CalendarCategoryItem
     private let isHiddenCategory: Bool
     private let dotView = UIView()

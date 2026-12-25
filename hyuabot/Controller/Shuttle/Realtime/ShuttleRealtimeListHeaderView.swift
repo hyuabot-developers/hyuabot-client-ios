@@ -25,10 +25,11 @@ final class ShuttleRealtimeListHeaderView: UIView {
     private let presencePill = UIView()
     private let presenceDot = UIView()
     private let presenceLabel = UILabel()
-    private let locationRow = UIStackView()
+    // Overflow stacks: the 34pt stop-info pill has a 44pt hit area that reaches past the row.
+    private let locationRow = HYUOverflowHitStackView()
     /// Full row width for the label when the row stacks vertically (otherwise `.leading` gives it no width).
     private var locationFullWidth: Constraint?
-    private let locationTrailingStack = UIStackView()
+    private let locationTrailingStack = HYUOverflowHitStackView()
     /// Android ShuttleHero: sits under the location row, above the first direction card.
     let heroView = ShuttleHeroView()
     private let heroSkeleton = ShuttleHeroSkeletonView()
@@ -52,7 +53,9 @@ final class ShuttleRealtimeListHeaderView: UIView {
         stack.setCustomSpacing(4, after: locationRow)
         setHero(.hidden, showsDepartureTime: false)
         stack.isLayoutMarginsRelativeArrangement = true
-        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16)
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 8, leading: HYUMetrics.Layout.screenGutter, bottom: 4, trailing: HYUMetrics.Layout.screenGutter
+        )
         addSubview(stack)
         stack.snp.makeConstraints { $0.edges.equalToSuperview() }
 

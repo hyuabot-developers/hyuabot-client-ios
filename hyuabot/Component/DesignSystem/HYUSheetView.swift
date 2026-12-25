@@ -14,7 +14,7 @@ final class HYUSheetView: UIView {
     private var headerLeading: Constraint?
     private var headerTrailing: Constraint?
     private let titleLabel = UILabel()
-    let closeButton = UIButton(type: .system)
+    let closeButton = HYUSheetCloseButton()
 
     init(title: String, titleIdentifier: String? = nil) {
         super.init(frame: .zero)
@@ -71,22 +71,13 @@ final class HYUSheetView: UIView {
     private func buildLayout() {
         let header = headerContainer
         header.addSubview(titleLabel)
-        var closeConfig = UIButton.Configuration.plain()
-        closeConfig.image = UIImage(
-            systemName: "xmark",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
-        )
-        closeConfig.baseForegroundColor = SettingsStyle.Color.secondaryText
-        closeConfig.background.backgroundColor = SettingsStyle.Color.segmentBackground
-        closeConfig.background.cornerRadius = 15
-        closeButton.configuration = closeConfig
         closeButton.isHidden = true
-        closeButton.accessibilityLabel = String(localized: "close")
         header.addSubview(closeButton)
         closeButton.snp.makeConstraints { make in
-            make.trailing.equalToSuperview().offset(-16)
+            // 44pt hit box around the 30pt circle: the circle edge stays 16pt from the sheet edge.
+            make.trailing.equalToSuperview().offset(-9)
             make.centerY.equalToSuperview()
-            make.size.equalTo(30)
+            make.size.equalTo(HYUMetrics.Layout.headerButtonHitHeight)
         }
         addSubview(header)
         addSubview(scrollView)
@@ -95,7 +86,7 @@ final class HYUSheetView: UIView {
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.snp.makeConstraints { make in
             make.leading.equalToSuperview().offset(20)
-            make.trailing.lessThanOrEqualTo(closeButton.snp.leading).offset(-8)
+            make.trailing.lessThanOrEqualTo(closeButton.snp.leading).offset(-1)
             make.centerY.equalToSuperview()
         }
         header.snp.makeConstraints { make in
@@ -116,7 +107,9 @@ final class HYUSheetView: UIView {
         contentStack.axis = .vertical
         contentStack.spacing = 0
         contentStack.isLayoutMarginsRelativeArrangement = true
-        contentStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 16, bottom: 34, trailing: 16)
+        contentStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 4, leading: HYUMetrics.Layout.sheetHorizontalInset, bottom: 34, trailing: HYUMetrics.Layout.sheetHorizontalInset
+        )
         scrollView.addSubview(contentStack)
         contentStack.snp.makeConstraints { make in
             make.edges.equalTo(scrollView.contentLayoutGuide)

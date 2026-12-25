@@ -34,7 +34,7 @@ class ShuttleTimetableTabVC: UIViewController {
     private lazy var shuttleTimetableTableView: UITableView = .init(frame: .zero, style: .grouped).then {
         $0.backgroundColor = SettingsStyle.Color.background
         $0.separatorStyle = .none
-        $0.contentInset.bottom = 28
+        $0.contentInset.bottom = 20
         $0.delegate = self
         $0.dataSource = self
         $0.sectionHeaderTopPadding = 0

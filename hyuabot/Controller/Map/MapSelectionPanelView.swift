@@ -117,14 +117,14 @@ final class MapSelectionPanelView: UIView {
         )
         config.titleLineBreakMode = .byTruncatingTail
         config.baseForegroundColor = SettingsStyle.Color.accent
-        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
-        config.background.cornerRadius = 20
+        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
+        config.background.cornerRadius = 22
         config.background.strokeWidth = 1
         config.background.strokeColor = SettingsStyle.Android.outline
         config.cornerStyle = .fixed
         showAllButton.configuration = config
         showAllButton.accessibilityIdentifier = "map.show_all"
-        showAllButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(40) }
+        showAllButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
         showAllButton.addAction(UIAction { [weak self] _ in self?.onShowAll?() }, for: .touchUpInside)
     }
 

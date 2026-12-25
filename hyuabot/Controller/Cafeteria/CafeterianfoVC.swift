@@ -326,7 +326,8 @@ extension CafeteriaInfoVC {
         }
         closeButton.snp.makeConstraints { make in
             make.centerY.equalToSuperview()
-            make.trailing.equalToSuperview().offset(-HYUMetrics.Layout.sheetHorizontalInset)
+            // 44pt hit box around the 30pt circle: the circle edge is 16pt from the sheet edge, as on the other sheets.
+            make.trailing.equalToSuperview().offset(-9)
             make.size.equalTo(HYUMetrics.Layout.headerButtonHitHeight)
         }
         closeButton.addTarget(self, action: #selector(closeSheet), for: .touchUpInside)

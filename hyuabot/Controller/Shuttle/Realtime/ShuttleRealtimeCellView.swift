@@ -191,7 +191,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
     private func setupConstraints() {
         cardBackground.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.leading.trailing.equalToSuperview().inset(HYUMetrics.Layout.screenGutter)
         }
         accessibilityRow.snp.makeConstraints { $0.edges.equalToSuperview() }
         // Android: padding 16 left / 12 right, items 10 apart, chevron in a 28 box.

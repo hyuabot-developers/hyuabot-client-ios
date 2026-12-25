@@ -38,7 +38,9 @@ final class CommuterStopMapSheetVC: UIViewController {
             CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
         )
-        return fitted.height
+        // A custom detent excludes the bottom safe area, which the fitted height already contains (map bottom pin).
+        // Without this the extra 34pt is spread between the title, subtitle and map.
+        return fitted.height - view.safeAreaInsets.bottom
     }
 
     override func viewDidLoad() {
@@ -92,7 +94,7 @@ final class CommuterStopMapSheetVC: UIViewController {
         }
         mapHolder.snp.makeConstraints {
             $0.top.equalTo(header.snp.bottom).offset(12)
-            $0.leading.trailing.equalToSuperview().inset(16)
+            $0.leading.trailing.equalToSuperview().inset(HYUMetrics.Layout.sheetHorizontalInset)
             $0.height.equalTo(360)
             $0.bottom.equalTo(view.safeAreaLayoutGuide).inset(16)
         }

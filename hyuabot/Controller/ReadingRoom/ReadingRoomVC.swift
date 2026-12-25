@@ -24,7 +24,6 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
     private let refreshControl = UIRefreshControl()
     let roomSubject = BehaviorRelay<[ReadingRoomPageQuery.Data.ReadingRoom]>(value: [])
     let alarmCard = ReadingRoomAlarmCardView()
-    let footerView = ReadingRoomListFooterView()
     private let headerView = UIView()
     private var headerLeadingConstraint: Constraint?
     private var headerTrailingConstraint: Constraint?
@@ -147,7 +146,6 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
             make.bottom.equalToSuperview().inset(16)
         }
         readingRoomView.tableHeaderView = headerView
-        readingRoomView.tableFooterView = footerView
         view.addSubview(readingRoomView)
         readingRoomView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
@@ -230,17 +228,14 @@ class ReadingRoomVC: UIViewController, SettingsStyledScreen {
             #endif
             self.showsSkeleton = isLoading
             self.readingRoomView.reloadDataPreservingScrollPosition()
-            self.footerView.isHidden = isLoading || self.roomSubject.value.isEmpty
         }).disposed(by: disposeBag)
         roomSubject.distinctUntilChanged().subscribe(onNext: { [weak self] _ in
             self?.readingRoomView.reloadDataPreservingScrollPosition()
-            self?.footerView.isHidden = self?.showsSkeleton == true || self?.roomSubject.value.isEmpty == true
         }).disposed(by: disposeBag)
         observeUserDefaultsStringArray(forKey: "readingRoomNotificationArray")
             .subscribe(onNext: { [weak self] _ in
                 guard let self else { return }
                 self.readingRoomView.reloadDataPreservingScrollPosition()
-                self.footerView.isHidden = self.showsSkeleton || self.roomSubject.value.isEmpty
             })
             .disposed(by: disposeBag)
     }
