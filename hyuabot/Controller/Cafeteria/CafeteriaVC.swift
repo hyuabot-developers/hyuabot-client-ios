@@ -48,8 +48,6 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     private let errorStateView = StateView(sourceScreen: .cafeteria)
     var loadFailed = false
     var loadedDate: String?
-    private let footnote = UILabel()
-    private let footnoteContainer = UIView()
     private let bottomFade = CafeteriaBottomFadeView()
     let reportFAB = CafeteriaReportFAB()
     private let coachMarkFlow = CafeteriaCoachMarkFlow()
@@ -150,27 +148,19 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         emptyCard.isHidden = true
         errorStateView.isHidden = true
         errorStateView.apply(.error(onRetry: { [weak self] in self?.retryLoad() }))
-        footnote.numberOfLines = 0
-        footnote.attributedText = SettingsStyle.attributedText(
-            String(localized: "cafeteria.footnote"), font: SettingsStyle.font(12),
-            color: SettingsStyle.Color.commuterFaint, lineHeight: 16
-        )
-        footnoteContainer.addSubview(footnote)
-        footnote.snp.makeConstraints { $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)) }
-        [headerBar, weekStrip, mealSegment, skeletonList, cardsStack, emptyCard, errorStateView, footnoteContainer]
+        [headerBar, weekStrip, mealSegment, skeletonList, cardsStack, emptyCard, errorStateView]
             .forEach(contentStack.addArrangedSubview)
         contentStack.setCustomSpacing(HYUMetrics.Layout.titleToControl, after: headerBar)
         contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: weekStrip)
         contentStack.setCustomSpacing(HYUMetrics.Layout.controlToContent, after: mealSegment)
         contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: skeletonList)
-        contentStack.setCustomSpacing(HYUMetrics.Layout.contentToFootnote, after: cardsStack)
         contentStack.setCustomSpacing(HYUMetrics.Layout.cardGap, after: emptyCard)
         view.addSubview(scrollView)
         scrollView.addSubview(contentStack)
         view.addSubview(bottomFade)
         view.addSubview(reportFAB)
         reportFAB.onTap = { [weak self] in self?.reportFABTapped() }
-        // Lets the footnote scroll clear of the report button.
+        // Lets the last card scroll clear of the report button.
         scrollView.contentInset.bottom = RefreshFAB.contentClearance - HYUMetrics.Layout.screenBottom
         reportFAB.snp.makeConstraints {
             $0.trailing.equalTo(view.safeAreaLayoutGuide).inset(RefreshFAB.margin)
@@ -268,7 +258,6 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         let showsError = !isLoading && loadFailed
         emptyCard.isHidden = isLoading || showsError || !cards.isEmpty
         errorStateView.isHidden = !showsError
-        footnoteContainer.isHidden = isLoading || cards.isEmpty
         cardsStack.arrangedSubviews.forEach { cardsStack.removeArrangedSubview($0); $0.removeFromSuperview() }
         duoColumn.stack.arrangedSubviews.forEach { duoColumn.stack.removeArrangedSubview($0); $0.removeFromSuperview() }
         splitWide = syncDuoSecondary(duoColumn)
