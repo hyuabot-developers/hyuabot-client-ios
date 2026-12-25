@@ -28,6 +28,8 @@ enum HYUMetrics {
     }
 
     enum Layout {
+        /// Left and right edge of page content (cards, controls, lists), the same as Android's 20dp gutter.
+        static let screenGutter: CGFloat = 20
         static let titleToControl: CGFloat = 6
         static let controlToContent: CGFloat = 6
         static let rowToCard: CGFloat = 4

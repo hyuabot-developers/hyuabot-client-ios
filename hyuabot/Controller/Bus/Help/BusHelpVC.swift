@@ -3,6 +3,7 @@
 //  hyuabot
 //
 
+import SnapKit
 import UIKit
 
 class BusHelpVC: UIViewController {
@@ -13,20 +14,18 @@ class BusHelpVC: UIViewController {
         "bus.help.content3",
         "bus.help.content4"
     ]
-    private let titleLabel = UILabel().then {
-        $0.font = .godo(size: 20, weight: .bold)
-        $0.textColor = .white
-        $0.backgroundColor = .hanyangBlue
-        $0.textAlignment = .left
-        $0.text = String(localized: "bus.help")
-        $0.accessibilityIdentifier = "bus.help.title"
-    }
-
     private lazy var helpTableView = UITableView().then {
         $0.dataSource = self
         $0.delegate = self
-        $0.register(ShuttleHelpItemCell.self, forCellReuseIdentifier: ShuttleViaCellView.reuseIdentifier)
+        $0.register(ShuttleHelpItemCell.self, forCellReuseIdentifier: ShuttleHelpItemCell.reuseIdentifier)
+        $0.isScrollEnabled = false
+        $0.backgroundColor = .clear
+        $0.separatorStyle = .none
+        $0.rowHeight = UITableView.automaticDimension
+        $0.estimatedRowHeight = 100
     }
+
+    private var helpTableHeightConstraint: Constraint?
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -38,24 +37,28 @@ class BusHelpVC: UIViewController {
         setupUI()
     }
 
+    /// Same sheet layout as the shuttle help: shared header, cards inset by the sheet gutter.
     private func setupUI() {
-        view.backgroundColor = .hanyangBlue
-        view.addSubview(titleLabel)
-        view.addSubview(helpTableView)
-        titleLabel.snp.makeConstraints { make in
-            // In the Duo detail pane the nav bar (with the close button) occupies the top safe area; phones keep the original anchor.
-            if navigationController is DuoDetailNC {
-                make.top.equalTo(view.safeAreaLayoutGuide).offset(10)
-            } else {
-                make.top.equalToSuperview().offset(10)
-            }
-            make.leading.trailing.equalToSuperview().inset(20)
-            make.height.equalTo(50)
-        }
+        let sheet = HYUSheetView(title: String(localized: "bus.help"), titleIdentifier: "bus.help.title")
+        view.addSubview(sheet)
+        sheet.contentStack.addArrangedSubview(helpTableView)
+        sheet.snp.makeConstraints { $0.edges.equalToSuperview() }
         helpTableView.snp.makeConstraints { make in
-            make.top.equalTo(self.titleLabel.snp.bottom)
-            make.leading.trailing.bottom.equalToSuperview()
+            helpTableHeightConstraint = make.height.equalTo(0).constraint
         }
+        helpTableView.reloadData()
+        view.layoutIfNeeded()
+        updateHelpTableHeight()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateHelpTableHeight()
+    }
+
+    private func updateHelpTableHeight() {
+        helpTableView.layoutIfNeeded()
+        helpTableHeightConstraint?.update(offset: helpTableView.contentSize.height)
     }
 }
 

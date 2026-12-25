@@ -174,7 +174,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         contentStack.snp.makeConstraints { make in
             make.top.equalTo(scrollView.contentLayoutGuide).offset(8)
             make.bottom.equalTo(scrollView.contentLayoutGuide).offset(-HYUMetrics.Layout.screenBottom)
-            make.leading.trailing.equalTo(scrollView.frameLayoutGuide).inset(16)
+            make.leading.trailing.equalTo(scrollView.frameLayoutGuide).inset(HYUMetrics.Layout.screenGutter)
         }
         bottomFade.snp.makeConstraints { make in
             make.bottom.equalToSuperview()

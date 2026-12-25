@@ -94,8 +94,8 @@ final class InquiryHomeViewTests: XCTestCase {
 
         let inputField = find("inquiry.input", in: composer)
         let sendButton = find("inquiry.send_button", in: composer)
-        XCTAssertEqual(inputField?.frame.minX ?? -1, 16, accuracy: 1)
-        XCTAssertEqual(sendButton?.frame.maxX ?? -1, 390, accuracy: 1)
+        XCTAssertEqual(inputField?.frame.minX ?? -1, 20, accuracy: 1)
+        XCTAssertEqual(sendButton?.frame.maxX ?? -1, 382, accuracy: 1)
     }
 
     func testComposerSendingAndChipVisibility() {

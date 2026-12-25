@@ -28,7 +28,7 @@ final class ShuttleOrderCardHeaderView: UITableViewHeaderFooterView {
         card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         contentView.addSubview(card)
         card.snp.makeConstraints { make in
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.leading.trailing.equalToSuperview().inset(HYUMetrics.Layout.screenGutter)
             make.top.bottom.equalToSuperview()
         }
         titleLabel.numberOfLines = 1
@@ -80,7 +80,7 @@ final class ShuttleOrderCardFooterView: UITableViewHeaderFooterView {
         card.clipsToBounds = true
         contentView.addSubview(card)
         card.snp.makeConstraints { make in
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.leading.trailing.equalToSuperview().inset(HYUMetrics.Layout.screenGutter)
             make.top.equalToSuperview()
             make.bottom.equalToSuperview().offset(-ShuttleRealtimeFooterView.cardGap)
         }

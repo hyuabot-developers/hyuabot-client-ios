@@ -191,7 +191,9 @@ final class ContactFilterChipBarView: UIView {
             make.height.equalTo(44)
         }
         stack.snp.makeConstraints { make in
-            make.edges.equalTo(scrollView.contentLayoutGuide).inset(UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16))
+            make.edges.equalTo(scrollView.contentLayoutGuide).inset(UIEdgeInsets(
+                top: 0, left: HYUMetrics.Layout.screenGutter, bottom: 0, right: HYUMetrics.Layout.screenGutter
+            ))
             make.height.equalTo(scrollView.frameLayoutGuide)
         }
     }

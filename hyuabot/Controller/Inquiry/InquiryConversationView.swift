@@ -46,7 +46,7 @@ final class InquiryConversationView: UIView {
         stack.alignment = .fill
         contentView.addSubview(stack)
         stack.snp.makeConstraints {
-            $0.leading.trailing.equalToSuperview().inset(16)
+            $0.leading.trailing.equalToSuperview().inset(HYUMetrics.Layout.screenGutter)
             $0.top.greaterThanOrEqualToSuperview().offset(12)
             $0.bottom.equalToSuperview().inset(16)
         }

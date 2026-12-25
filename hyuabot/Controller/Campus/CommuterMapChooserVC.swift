@@ -77,8 +77,8 @@ final class CommuterMapChooserVC: UIViewController {
         view.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: HYUMetrics.Layout.sheetHorizontalInset),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -HYUMetrics.Layout.sheetHorizontalInset),
             stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
             cancel.heightAnchor.constraint(equalToConstant: 48)
         ])

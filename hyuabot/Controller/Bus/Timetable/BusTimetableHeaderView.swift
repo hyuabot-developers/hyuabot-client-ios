@@ -225,7 +225,7 @@ final class BusTimetableHeaderView: UIView {
             title, font: SettingsStyle.monospacedDigitFont(14, bold: true), color: ink, lineHeight: 20
         ))
         config.titleLineBreakMode = .byClipping
-        let button = UIButton(configuration: config)
+        let button = RouteChipButton(configuration: config)
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         button.accessibilityTraits = selected ? [.button, .selected] : [.button]
@@ -244,7 +244,7 @@ final class BusTimetableHeaderView: UIView {
         case let .list(hiddenPastCount):
             let showsFold = hiddenPastCount > 0 || content.foldExpanded
             stateContainer.isHidden = !showsFold
-            spacing = showsFold ? 4 : 0
+            spacing = showsFold ? 8 : 0
             if showsFold {
                 makeFoldButton(hiddenPastCount, expanded: content.foldExpanded, color: content.theme.text)
             }
@@ -356,5 +356,13 @@ final class BusTimetableHeaderView: UIView {
         let view = UIView()
         view.snp.makeConstraints { $0.height.equalTo(height) }
         return view
+    }
+}
+
+/// 32pt chip that is tappable across the full 44pt row it sits in.
+private final class RouteChipButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let extra = max(0, (HYUMetrics.Layout.headerButtonHitHeight - bounds.height) / 2)
+        return bounds.insetBy(dx: 0, dy: -extra).contains(point)
     }
 }

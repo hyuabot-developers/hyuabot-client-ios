@@ -17,6 +17,7 @@ final class InquiryComposerView: UIView, UITextFieldDelegate {
     private let inputField = InquiryComposerTextField()
     private let sendButton = UIButton(type: .custom)
     private var isSending = false
+    private static let gutter = HYUMetrics.Layout.screenGutter
 
     init() {
         super.init(frame: .zero)
@@ -32,7 +33,7 @@ final class InquiryComposerView: UIView, UITextFieldDelegate {
         chipsStack.spacing = 8
         chipsScroll.addSubview(chipsStack)
         chipsStack.snp.makeConstraints {
-            $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 8, left: 16, bottom: 0, right: 16))
+            $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 8, left: Self.gutter, bottom: 0, right: Self.gutter))
             $0.height.equalTo(44)
         }
         for reply in InquiryQuickReply.allCases {
@@ -72,7 +73,7 @@ final class InquiryComposerView: UIView, UITextFieldDelegate {
         inputRow.spacing = 8
         inputRow.alignment = .center
         inputRow.isLayoutMarginsRelativeArrangement = true
-        inputRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12)
+        inputRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: Self.gutter, bottom: 8, trailing: Self.gutter)
         constrainInputRow(inputRow)
         let stack = UIStackView(arrangedSubviews: [chipsScroll, inputRow])
         stack.axis = .vertical
