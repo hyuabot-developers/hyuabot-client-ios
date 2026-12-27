@@ -44,6 +44,27 @@ final class ShuttleHeroTests: XCTestCase {
         XCTAssertTrue(header.heroView.isHidden)
     }
 
+    /// iPhone Duo: the system strip is a horizontal safe-area inset; refreshes must not add it to the margins again.
+    func testRefreshingHeroKeepsHeaderWidthBesideTheSystemStrip() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 466, height: 678))
+        let controller = UIViewController()
+        controller.additionalSafeAreaInsets.right = 84
+        window.rootViewController = controller
+        window.isHidden = false
+        let header = ShuttleRealtimeListHeaderView(stopTitles: ["A", "B", "C"])
+        controller.view.addSubview(header)
+        header.frame = CGRect(x: 0, y: 0, width: 466, height: 340)
+        window.layoutIfNeeded()
+        let width = header.segmentView.frame.width
+        XCTAssertEqual(width, 466 - 84 - 2 * HYUMetrics.Layout.screenGutter, accuracy: 0.5)
+        for _ in 0 ..< 3 {
+            header.setHero(.loading, showsDepartureTime: false)
+            header.setHero(.hidden, showsDepartureTime: false)
+            header.layoutIfNeeded()
+        }
+        XCTAssertEqual(header.segmentView.frame.width, width, accuracy: 0.5)
+    }
+
     func testLongRouteFlagStaysInsideItsNarrowColumn() throws {
         let hero = ShuttleHeroView()
         let departure = Date().addingTimeInterval(600)

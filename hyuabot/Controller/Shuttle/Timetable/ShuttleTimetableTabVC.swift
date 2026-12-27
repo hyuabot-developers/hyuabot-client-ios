@@ -181,7 +181,8 @@ class ShuttleTimetableTabVC: UIViewController {
         container.addSubview(button)
         button.snp.makeConstraints { make in
             make.top.equalToSuperview().inset(2)
-            make.centerX.equalToSuperview()
+            // Table headers span the full width; centre on the part clear of the cover display's system strip.
+            make.centerX.equalTo(container.safeAreaLayoutGuide)
             make.height.equalTo(44)
         }
         shuttleTimetableTableView.tableHeaderView = container

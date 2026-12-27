@@ -53,9 +53,6 @@ final class ShuttleRealtimeListHeaderView: UIView {
         stack.setCustomSpacing(4, after: locationRow)
         setHero(.hidden, showsDepartureTime: false)
         stack.isLayoutMarginsRelativeArrangement = true
-        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(
-            top: 8, leading: HYUMetrics.Layout.screenGutter, bottom: 4, trailing: HYUMetrics.Layout.screenGutter
-        )
         addSubview(stack)
         stack.snp.makeConstraints { $0.edges.equalToSuperview() }
 
@@ -222,7 +219,15 @@ final class ShuttleRealtimeListHeaderView: UIView {
             heroView.configure(cells: cells, showsDepartureTime: showsDepartureTime)
         }
         // Android leaves 16 between the hero and the first direction card; without a hero the cards follow the location row.
-        stack.directionalLayoutMargins.bottom = heroView.isHidden && heroSkeleton.isHidden ? 4 : 16
+        setBottomMargin(heroView.isHidden && heroSkeleton.isHidden ? 4 : 16)
+    }
+
+    /// Assigns every edge: the getter already includes the safe area, so changing one edge in place would write
+    /// the system strip's inset (unfolded or cover iPhone Duo) back into the margins on every refresh.
+    private func setBottomMargin(_ bottom: CGFloat) {
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 8, leading: HYUMetrics.Layout.screenGutter, bottom: bottom, trailing: HYUMetrics.Layout.screenGutter
+        )
     }
 
     func setNoticeHidden(_ hidden: Bool) {
