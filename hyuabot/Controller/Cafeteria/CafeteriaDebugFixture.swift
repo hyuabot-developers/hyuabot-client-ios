@@ -14,6 +14,8 @@
             case emptyMeal
             /// The standard menus with every report state: public, admin-confirmed, the user's own pending one and none.
             case reports
+            /// The standard menus with dish photos on some rows, one of them unreachable.
+            case photos
         }
 
         static var activeMode: Mode? {
@@ -72,6 +74,17 @@
             ]
             switch mode {
             case .standard, .reports: return standard
+            case .photos:
+                let portal = "https://life.hanyang.ac.kr/uploads/facilities/"
+                let photos = ["menu_1796608308_6b161134c4206.jpg", "menu_1796608314_6b16113a3e418.jpg", nil, "missing.jpg"]
+                return standard.enumerated().map { offset, item in
+                    let menus = item.menus.enumerated().map { index, menu in
+                        var menu = menu
+                        menu.imageURL = photos[(offset * 2 + index) % photos.count].map { portal + $0 }
+                        return menu
+                    }
+                    return CafeteriaSource(seq: item.seq, runningTimes: item.runningTimes, menus: menus)
+                }
             case .emptyMeal:
                 return standard.filter { $0.menus.contains { $0.type == "조식" } }.map { item in
                     let meals = item.menus.filter { $0.type == "조식" }.map {

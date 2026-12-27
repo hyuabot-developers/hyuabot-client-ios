@@ -10,6 +10,7 @@ extension CafeteriaVC {
     func refreshReportsOnForeground() {
         renderIfCardsChanged()
         refreshReports()
+        refreshMenusIfStale()
     }
 
     /// Reports exist only for today; a failed fetch keeps the menu as it is and shows no report lines.

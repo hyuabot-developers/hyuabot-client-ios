@@ -9,6 +9,8 @@ import UIKit
 final class CafeteriaMenuCardView: UIView {
     let infoButton = UIButton(type: .system)
     var onInfoTap: ((Int) -> Void)?
+    /// Opens a dish photo; the text is the dish name as shown.
+    var onPhotoTap: ((URL, String) -> Void)?
     /// Report or withdraw (`true`) a kind for a row.
     var onReport: ((CafeteriaMenuReportTarget, CafeteriaReportKind, Bool) -> Void)?
 
@@ -173,18 +175,31 @@ final class CafeteriaMenuCardView: UIView {
         let soldOut = CafeteriaDisplayLogic.isSoldOut(row.report)
         column.addArrangedSubview(makeMainLabel(main, soldOut: soldOut))
         if let sides {
-            column.addArrangedSubview(makeSideLabel(sides, soldOut: soldOut))
+            column.addArrangedSubview(makeSideLabel(sides, soldOut: soldOut, lines: row.photoURL == nil ? 2 : 3))
+        }
+        if let price = row.price {
+            column.addArrangedSubview(makePriceLabel(price))
         }
         let badges = CafeteriaDisplayLogic.reportBadges(row.report)
         badges.forEach { column.addArrangedSubview(makeReportBadge($0)) }
         container.addSubview(column)
-        let price = makePriceLabel(row.price)
-        container.addSubview(price)
-        column.snp.makeConstraints { $0.leading.equalToSuperview(); $0.top.equalToSuperview(); $0.bottom.equalToSuperview() }
+        column.snp.makeConstraints { make in
+            make.leading.centerY.equalToSuperview()
+            make.top.greaterThanOrEqualToSuperview()
+            // The row hugs its text, but a taller photo must not stretch the labels apart.
+            make.top.equalToSuperview().priority(.low.advanced(by: -100))
+        }
         addReportControls(to: container, row: row, index: index)
-        price.snp.makeConstraints { make in
-            make.trailing.equalToSuperview(); make.centerY.equalToSuperview(); make.width
-                .greaterThanOrEqualTo(64); make.leading.greaterThanOrEqualTo(column.snp.trailing).offset(12)
+        addPhotoAccessibilityAction(to: container, row: row, title: main)
+        if let photo = makePhotoButton(row: row, title: main, soldOut: soldOut) {
+            container.addSubview(photo)
+            photo.snp.makeConstraints { make in
+                make.trailing.centerY.equalToSuperview()
+                make.top.greaterThanOrEqualToSuperview()
+                make.leading.greaterThanOrEqualTo(column.snp.trailing).offset(12)
+            }
+        } else {
+            column.snp.makeConstraints { $0.trailing.lessThanOrEqualToSuperview() }
         }
         let accessibility = ([tag, main, sides, row.price] + badges.map(\.text)).compactMap { $0 }.joined(separator: ", ")
         container.isAccessibilityElement = true
@@ -236,9 +251,10 @@ final class CafeteriaMenuCardView: UIView {
         return label
     }
 
-    private func makeSideLabel(_ sides: String, soldOut: Bool) -> UILabel {
+    /// A photo narrows the text, so its side dishes get a third line.
+    private func makeSideLabel(_ sides: String, soldOut: Bool, lines: Int) -> UILabel {
         let label = UILabel()
-        label.numberOfLines = 2
+        label.numberOfLines = lines
         label.lineBreakMode = .byTruncatingTail
         label.lineBreakStrategy = .hangulWordPriority
         label.attributedText = SettingsStyle.attributedText(
@@ -250,11 +266,10 @@ final class CafeteriaMenuCardView: UIView {
         return label
     }
 
-    private func makePriceLabel(_ text: String?) -> UILabel {
+    private func makePriceLabel(_ text: String) -> UILabel {
         let label = UILabel()
         label.font = SettingsStyle.monospacedDigitFont(15, bold: true)
         label.textColor = SettingsStyle.Color.link
-        label.textAlignment = .right
         label.text = text
         return label
     }
