@@ -66,6 +66,7 @@ final class DuoDetailNC: UINavigationController, UINavigationControllerDelegate 
     /// show an explicit control in a reserved strip instead.
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        cancelInheritedSystemStrip()
         let collapsed = !isNavigationBarHidden && navigationBar.frame.height < 1
         let inset = collapsed ? Self.fallbackInset : 0
         if additionalSafeAreaInsets.top != inset { additionalSafeAreaInsets.top = inset }
@@ -84,6 +85,18 @@ final class DuoDetailNC: UINavigationController, UINavigationControllerDelegate 
             ])
         }
         view.bringSubviewToFront(fallbackButton)
+    }
+
+    /// The pane already stops before the system strip, but UIKit still hands the strip's inset to the screens inside
+    /// this navigation controller. Give them this view's own horizontal insets so their content is not inset twice.
+    private func cancelInheritedSystemStrip() {
+        for screen in viewControllers where screen.isViewLoaded {
+            let additional = screen.additionalSafeAreaInsets
+            let left = view.safeAreaInsets.left - (screen.view.safeAreaInsets.left - additional.left)
+            let right = view.safeAreaInsets.right - (screen.view.safeAreaInsets.right - additional.right)
+            if abs(additional.left - left) > 0.5 { screen.additionalSafeAreaInsets.left = left }
+            if abs(additional.right - right) > 0.5 { screen.additionalSafeAreaInsets.right = right }
+        }
     }
 
     private func fallbackAction() {
