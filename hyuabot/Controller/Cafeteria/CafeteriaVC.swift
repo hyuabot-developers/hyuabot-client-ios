@@ -52,6 +52,9 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
     let reportFAB = CafeteriaReportFAB()
     private let coachMarkFlow = CafeteriaCoachMarkFlow()
     var fetchTask: Task<Void, Never>?
+    /// When today's menus last came from the server; photos are uploaded shortly before each meal.
+    var menusCheckedAt: Foundation.Date?
+    var menuRefreshTask: Task<Void, Never>?
     var reports: CafeteriaReportService.Reports?
     var reportTask: Task<Void, Never>?
     /// Bumped when a report is sent and when its reply is applied; a fetch spanning either is stale and fetched again.
@@ -127,6 +130,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
         logScreenView(.cafeteria)
         renderIfCardsChanged()
         refreshReports()
+        refreshMenusIfStale()
         startClock()
         showCoachMarksIfNeeded()
         presentPendingInfoCoachMarkIfPossible()
@@ -272,6 +276,7 @@ class CafeteriaVC: UIViewController, SettingsStyledScreen, UIScrollViewDelegate 
                 let view = CafeteriaMenuCardView()
                 view.configure(card)
                 view.onInfoTap = { [weak self] id in self?.openCafeteriaInfoVC(cafeteriaID: id) }
+                view.onPhotoTap = { [weak self] url, title in self?.present(CafeteriaPhotoVC(url: url, title: title), animated: true) }
                 view.onReport = { [weak self] target, kind, withdraw in self?.sendReport(kind, for: target, withdraw: withdraw) }
                 if splitWide, !cardsStack.arrangedSubviews.isEmpty, spilled || leftWeight + weight / 2 > half {
                     spilled = true

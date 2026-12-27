@@ -17,6 +17,7 @@ extension CafeteriaVC {
         let date = feedDate.toLocalDateString()
         let campusID = campusID
         fetchTask?.cancel()
+        menuRefreshTask?.cancel()
         fetchTask = Task {
             let response = try? await Network.shared.client.fetch(
                 query: CafeteriaPageQuery(date: date, campusID: Int32(campusID)),
@@ -28,6 +29,9 @@ extension CafeteriaVC {
                     self.sources = data.cafeteria.map(CafeteriaSource.init)
                     self.loadedDate = date
                     self.loadFailed = false
+                    if response?.source == .server, date == self.today.toLocalDateString() {
+                        self.menusCheckedAt = .now
+                    }
                 } else if self.loadedDate != date {
                     // Another day's menus must not stay on screen, so a failed load of a new day shows the error.
                     self.sources = []
@@ -36,6 +40,31 @@ extension CafeteriaVC {
                 CafeteriaData.shared.isLoading.accept(false)
                 self.isLoading = false
                 self.render()
+                self.refreshMenusIfStale()
+            }
+        }
+    }
+
+    /// Fetches today's menus again in the background, so photos uploaded after the menus were cached appear.
+    /// A failed refresh keeps what is on screen.
+    func refreshMenusIfStale() {
+        #if DEBUG
+            guard CafeteriaDebugFixture.activeMode == nil else { return }
+        #endif
+        let selectedDate = CafeteriaData.shared.feedDate.value
+        let date = selectedDate.toLocalDateString()
+        guard !isLoading, loadedDate == date, CafeteriaDisplayLogic.seoulCalendar.isDate(selectedDate, inSameDayAs: today),
+              CafeteriaDisplayLogic.shouldRefreshMenus(checkedAt: menusCheckedAt, now: .now) else { return }
+        menusCheckedAt = .now
+        let query = CafeteriaPageQuery(date: date, campusID: Int32(campusID))
+        menuRefreshTask?.cancel()
+        menuRefreshTask = Task {
+            guard let data = try? await Network.shared.client.fetch(query: query, cachePolicy: .networkOnly).data,
+                  !Task.isCancelled else { return }
+            await MainActor.run {
+                guard self.loadedDate == date else { return }
+                self.sources = data.cafeteria.map(CafeteriaSource.init)
+                self.renderIfCardsChanged()
             }
         }
     }
@@ -65,6 +94,7 @@ extension CafeteriaVC {
 
     private func clockTicked() {
         renderIfCardsChanged()
+        refreshMenusIfStale()
         // Tomorrow picked at night becomes today at midnight; its reports were never fetched.
         guard clockDay != today else { return }
         clockDay = today

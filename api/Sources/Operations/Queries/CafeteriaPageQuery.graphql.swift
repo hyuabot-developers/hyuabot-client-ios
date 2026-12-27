@@ -8,7 +8,7 @@ nonisolated public struct CafeteriaPageQuery: GraphQLQuery {
   public static let operationName: String = "CafeteriaPageQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
     definition: .init(
-      #"query CafeteriaPageQuery($date: Date!, $campusID: Int!) { cafeteria(input: { date: $date, campus: $campusID }) { __typename seq runningTime { __typename breakfast lunch dinner } menus { __typename type food price } } }"#
+      #"query CafeteriaPageQuery($date: Date!, $campusID: Int!) { cafeteria(input: { date: $date, campus: $campusID }) { __typename seq runningTime { __typename breakfast lunch dinner } menus { __typename type food price imageUrl } } }"#
     ))
 
   public var date: Date
@@ -102,6 +102,7 @@ nonisolated public struct CafeteriaPageQuery: GraphQLQuery {
           .field("type", String.self),
           .field("food", String.self),
           .field("price", String.self),
+          .field("imageUrl", String?.self),
         ] }
         @_spi(Execution) public static var __fulfilledFragments: [any ApolloAPI.SelectionSet.Type] { [
           CafeteriaPageQuery.Data.Cafeterium.Menu.self
@@ -110,6 +111,7 @@ nonisolated public struct CafeteriaPageQuery: GraphQLQuery {
         public var type: String { __data["type"] }
         public var food: String { __data["food"] }
         public var price: String { __data["price"] }
+        public var imageUrl: String? { __data["imageUrl"] }
       }
     }
   }

@@ -46,6 +46,7 @@ struct CafeteriaMenuSource: Equatable {
     let type: String
     let food: String
     let price: String
+    var imageURL: String?
 }
 
 struct CafeteriaSource: Equatable {
@@ -63,7 +64,7 @@ struct CafeteriaSource: Equatable {
         self.init(
             seq: item.seq,
             runningTimes: [item.runningTime.breakfast, item.runningTime.lunch, item.runningTime.dinner],
-            menus: item.menus.map { CafeteriaMenuSource(type: $0.type, food: $0.food, price: $0.price) }
+            menus: item.menus.map { CafeteriaMenuSource(type: $0.type, food: $0.food, price: $0.price, imageURL: $0.imageUrl) }
         )
     }
 
@@ -77,6 +78,7 @@ struct CafeteriaMenuRowModel: Equatable {
     let main: String
     let sides: String?
     let price: String?
+    var photoURL: URL?
     /// Raw identity of the menu row for reports. Never derived from localized or translated text.
     var target: CafeteriaMenuReportTarget?
     var report: CafeteriaMenuReportSnapshot?
@@ -203,6 +205,12 @@ enum CafeteriaDisplayLogic {
         return String(format: String(localized: "cafeteria.price.format"), number)
     }
 
+    /// App Transport Security blocks plain HTTP, so only HTTPS photos are shown.
+    static func photoURL(_ text: String?) -> URL? {
+        guard let url = text.flatMap(URL.init(string:)), url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
     static func menuRow(food: String, price: String, korean: Bool = isKoreanApp) -> CafeteriaMenuRowModel {
         let trimmed = food.trimmingCharacters(in: .whitespacesAndNewlines)
         let pattern = #"^\s*(?:\[([^\]]+)\]|<([^>]+)>|([\w가-힣]+\)))\s*"#
@@ -230,6 +238,12 @@ enum CafeteriaDisplayLogic {
             sides: parts.dropFirst().isEmpty ? nil : parts.dropFirst().map { localizedFood($0, korean: korean) }.joined(separator: " · "),
             price: priceText(price)
         )
+    }
+
+    /// The server caches menus for ten minutes, so checking more often than every five gains nothing.
+    static func shouldRefreshMenus(checkedAt: Foundation.Date?, now: Foundation.Date) -> Bool {
+        guard let checkedAt else { return true }
+        return abs(now.timeIntervalSince(checkedAt)) >= 300
     }
 
     static func minutesRange(_ runningTime: String?) -> (start: Int, end: Int)? {
@@ -301,6 +315,7 @@ enum CafeteriaDisplayLogic {
                     .map { menu in
                         var row = menuRow(food: menu.food, price: menu.price, korean: korean)
                         let target = CafeteriaMenuReportTarget(cafeteriaID: source.seq, type: menu.type, food: menu.food)
+                        row.photoURL = photoURL(menu.imageURL)
                         row.target = target
                         row.report = reports[target]
                         row.canReport = canReport

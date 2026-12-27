@@ -92,6 +92,7 @@ None. Two mismatches found by the audit (T5 tag radius, T7 section title top mar
 - Page content uses native safe-area inset adjustment around the specified content offsets, following the plan assumption for safe-area anchoring.
 - The sheet uses the system page-sheet presentation and scrim behavior, following the plan assumption for system sheet scrim.
 - The map preview is a live `MKMapView`, following the plan assumption for a real map view.
+- The price sits under the side dishes instead of at the trailing edge, and rows with a dish photo show a trailing 96x72 (4:3) thumbnail. The design source predates photos.
 
 ## Simulator verification
 
