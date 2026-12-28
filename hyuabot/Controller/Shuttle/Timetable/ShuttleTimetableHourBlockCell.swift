@@ -4,7 +4,7 @@
 //
 //  Android ShuttleTimetableScreen.kt ShuttleHourBlock: an hour column (min 44, 16 down, "%d시" titleSmall tnum,
 //  primary when it holds the next shuttle, trips before 04:00 follow 23:00) and a 4-column grid
-//  (3 in large-font mode or with temporary trips) of minute chips, 6 apart. Blocks are split by a full-width divider.
+//  (3 in large-font mode) of minute chips, 6 apart. Blocks are split by a full-width divider.
 //  iOS keeps white chips on the grey page; the next shuttle fills with brandDeep.
 //
 
@@ -22,6 +22,11 @@ struct ShuttleTimetableChipModel: Equatable {
 
     var label: String {
         isTemporary ? String(format: String(localized: "shuttle.c.tt_temporary_route"), chip.label) : chip.label
+    }
+
+    /// The narrow chip puts the mark on its own line where the language spaces it: "Dormitory" / "(Extra)".
+    var chipText: String {
+        isTemporary ? label.replacingOccurrences(of: " (", with: "\n(") : label
     }
 }
 
@@ -85,12 +90,11 @@ final class ShuttleTimetableHourBlockCell: UITableViewCell {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// Three wider columns also fit "기숙사(임시)" on days with temporary trips.
-    static func columns(for category: UIContentSizeCategory, hasTemporary: Bool) -> Int {
-        hasTemporary || category >= .extraExtraExtraLarge ? 3 : 4
+    static func columns(for category: UIContentSizeCategory) -> Int {
+        category >= .extraExtraExtraLarge ? 3 : 4
     }
 
-    func configure(_ model: ShuttleTimetableHourModel, showsDivider: Bool, topGap: CGFloat, hasTemporary: Bool) {
+    func configure(_ model: ShuttleTimetableHourModel, showsDivider: Bool, topGap: CGFloat) {
         divider.isHidden = !showsDivider
         topConstraint?.update(inset: topGap)
         let hourText = String(format: String(localized: "shuttle.c.tt_hour"), model.hour)
@@ -100,7 +104,7 @@ final class ShuttleTimetableHourBlockCell: UITableViewCell {
         )
         hourStack.accessibilityLabel = hourText
         grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let columns = Self.columns(for: traitCollection.preferredContentSizeCategory, hasTemporary: hasTemporary)
+        let columns = Self.columns(for: traitCollection.preferredContentSizeCategory)
         var index = 0
         while index < model.chips.count {
             let slice = model.chips[index ..< min(index + columns, model.chips.count)]
@@ -147,15 +151,15 @@ final class ShuttleTimetableMinuteChip: UIControl {
         )
         let label = UILabel()
         label.attributedText = SettingsStyle.attributedText(
-            model.label, font: SettingsStyle.font(12, bold: true), color: labelColor,
+            model.chipText, font: SettingsStyle.font(12, bold: true), color: labelColor,
             lineHeight: 16, lineBreakMode: .byTruncatingTail
         )
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         if model.isTemporary {
-            // Languages with a space ("Shuttlecock (Extra)") wrap; the others shrink slightly on narrow screens.
-            label.numberOfLines = model.label.contains(" ") ? 2 : 1
-            label.adjustsFontSizeToFitWidth = label.numberOfLines == 1
-            label.minimumScaleFactor = 0.8
+            // The column width stays the same, so "기숙사(임시)" shrinks to fit.
+            label.numberOfLines = model.chipText.contains("\n") ? 2 : 1
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.65
         }
         let stack = UIStackView(arrangedSubviews: [minute, label])
         stack.axis = .vertical
@@ -165,7 +169,7 @@ final class ShuttleTimetableMinuteChip: UIControl {
         addSubview(stack)
         stack.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(10)
-            make.trailing.lessThanOrEqualToSuperview().inset(10)
+            make.trailing.lessThanOrEqualToSuperview().inset(model.isTemporary ? 4 : 10)
             make.centerY.equalToSuperview()
             make.top.greaterThanOrEqualToSuperview().inset(6)
             make.bottom.lessThanOrEqualToSuperview().inset(6)

@@ -306,10 +306,7 @@ extension ShuttleTimetableTabVC: UITableViewDelegate, UITableViewDataSource {
             return cell
         }
         let isFirst = indexPath.row == 0
-        cell.configure(
-            blocks[indexPath.row], showsDivider: !isFirst, topGap: isFirst ? (showsFold ? 4 : 16) : 12,
-            hasTemporary: items.contains(where: \.temporary)
-        )
+        cell.configure(blocks[indexPath.row], showsDivider: !isFirst, topGap: isFirst ? (showsFold ? 4 : 16) : 12)
         cell.onSelect = { [weak self] itemIndex in
             guard let self, items.indices.contains(itemIndex) else { return }
             AnalyticsManager.logSelect(.shuttleSelectViaRow, type: .listItem)
