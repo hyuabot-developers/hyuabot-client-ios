@@ -23561,34 +23561,7 @@
         }
       }
     },
-    "shuttle.c.tt_midnight" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After midnight"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "深夜"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "자정 이후"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "午夜后"
-          }
-        }
-      }
-    },
+
     "shuttle.c.tt_no_period_action" : {
       "localizations" : {
         "en" : {
@@ -23701,7 +23674,34 @@
         }
       }
     },
-    "shuttle.c.tt_weekdays" : {
+    "shuttle.c.tt_temporary_route" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (Extra)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(臨時)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(임시)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(临时)"
+          }
+        }
+      }
+    },    "shuttle.c.tt_weekdays" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {

@@ -277,6 +277,22 @@ extension ShuttleDisplayLogicTests {
         XCTAssertEqual(ShuttleDisplayLogic.timetableServiceDate(selected: nil, now: night, calendar: calendar), serviceDay)
     }
 
+    @MainActor
+    func testTimetableGridWidensForTemporaryTrips() {
+        XCTAssertEqual(ShuttleTimetableHourBlockCell.columns(for: .large, hasTemporary: false), 4)
+        XCTAssertEqual(ShuttleTimetableHourBlockCell.columns(for: .large, hasTemporary: true), 3)
+        XCTAssertEqual(ShuttleTimetableHourBlockCell.columns(for: .accessibilityLarge, hasTemporary: false), 3)
+    }
+
+    func testTimetableChipLabelMarksTemporaryTrips() {
+        var chip = ShuttleTimetableChipModel(
+            itemIndex: 0, clock: "22:15", minute: "15", chip: .init(label: "A", kind: .direct), state: .upcoming
+        )
+        XCTAssertEqual(chip.label, "A")
+        chip.isTemporary = true
+        XCTAssertEqual(chip.label, String(format: String(localized: "shuttle.c.tt_temporary_route"), "A"))
+    }
+
     func testHeroRouteTextMarksTemporaryTrips() {
         let mark = String(localized: "shuttle.c.flag_temporary")
         XCTAssertEqual(ShuttleHeroLogic.routeText("A", isTemporary: false), "A")
