@@ -48,6 +48,7 @@ query ShuttleRealtimePageQuery(
             timetable {
                 order {
                     seq
+                    temporary
                     route {
                         tag
                         name
@@ -62,6 +63,7 @@ query ShuttleRealtimePageQuery(
                     destination
                     entries {
                         seq
+                        temporary
                         route {
                             tag
                             name

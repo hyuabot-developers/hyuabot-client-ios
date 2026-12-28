@@ -1412,7 +1412,9 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
             return .cells([ShuttleHeroCell(
                 label: String(localized: "shuttle.c.hero_next"),
                 direction: "",
-                route: ShuttleRouteText.orderName(stopID: stopID, item: item) ?? "",
+                route: ShuttleHeroLogic.routeText(
+                    ShuttleRouteText.orderName(stopID: stopID, item: item), isTemporary: item.temporary
+                ),
                 departure: departure
             )])
         }
@@ -1427,7 +1429,9 @@ extension ShuttleRealtimeTabVC: UITableViewDelegate, UITableViewDataSource {
                     cellCount: selected.count, title: title, shortTitle: Self.heroDirectionName(ref)
                 ),
                 direction: title,
-                route: ShuttleRouteText.name(stopID: ref.stop, section: ref.section, item: item) ?? "",
+                route: ShuttleHeroLogic.routeText(
+                    ShuttleRouteText.name(stopID: ref.stop, section: ref.section, item: item), isTemporary: item.temporary
+                ),
                 departure: departure
             )
         }

@@ -43,6 +43,12 @@ enum ShuttleHeroLogic {
         cellCount == 1 ? title : shortTitle
     }
 
+    /// The route flag: "직행", or "직행 · 임시" for a temporary trip.
+    static func routeText(_ route: String?, isTemporary: Bool) -> String {
+        [route, isTemporary ? String(localized: "shuttle.c.flag_temporary") : nil]
+            .compactMap(\.self).joined(separator: " · ")
+    }
+
     /// "곧 출발" only when less than a minute is left, like the departure rows.
     static func remainingText(minutes: Int) -> String {
         minutes == 0
