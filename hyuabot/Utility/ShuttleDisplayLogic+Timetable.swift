@@ -60,6 +60,21 @@ extension ShuttleDisplayLogic {
         return isWeekdays ? !isWeekend : isWeekend
     }
 
+    /// The operating day whose temporary trips the timetable shows: the picked date, or the current service day
+    /// (which lasts until 04:00) for today and for a period picked without a date.
+    static func timetableServiceDate(
+        selected: Date?, now: Date, calendar: Calendar = BusDisplayLogic.serviceCalendar
+    ) -> Date {
+        guard let selected, !calendar.isDate(selected, inSameDayAs: now) else {
+            return serviceDate(now: now, calendar: calendar)
+        }
+        return selected
+    }
+
+    static func timetableServiceDateString(selected: Date?, now: Date) -> String {
+        timetableQueryDateString(timetableServiceDate(selected: selected, now: now))
+    }
+
     struct TimetableProjection: Equatable {
         // Section belongs to the projection API required by its consumers.
         // swiftlint:disable:next nesting

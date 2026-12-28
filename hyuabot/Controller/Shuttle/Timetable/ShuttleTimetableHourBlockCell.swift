@@ -17,6 +17,8 @@ struct ShuttleTimetableChipModel: Equatable {
     let minute: String
     let chip: ShuttleDisplayLogic.TimetableChip
     let state: ShuttleDisplayLogic.TimetableRowState
+    /// Runs on certain dates only; gets an "임시" line under the route label.
+    var isTemporary = false
 }
 
 struct ShuttleTimetableHourModel: Equatable {
@@ -137,7 +139,9 @@ final class ShuttleTimetableMinuteChip: UIControl {
         layer.cornerCurve = .continuous
         isAccessibilityElement = true
         accessibilityTraits = .button
-        accessibilityLabel = "\(model.clock), \(model.chip.label)"
+        let temporaryText = String(localized: "shuttle.c.flag_temporary")
+        accessibilityLabel = [model.clock, model.chip.label, model.isTemporary ? temporaryText : nil]
+            .compactMap(\.self).joined(separator: ", ")
         accessibilityIdentifier = model.state == .next ? "shuttle.timetable.next" : nil
         let isNext = model.state == .next
         let isPast = model.state == .past
@@ -159,6 +163,16 @@ final class ShuttleTimetableMinuteChip: UIControl {
         stack.alignment = .leading
         stack.spacing = 1
         stack.isUserInteractionEnabled = false
+        if model.isTemporary {
+            let temporary = UILabel()
+            temporary.attributedText = SettingsStyle.attributedText(
+                temporaryText, font: SettingsStyle.font(12),
+                color: isNext ? .white : SettingsStyle.Color.secondaryText,
+                lineHeight: 16, lineBreakMode: .byTruncatingTail
+            )
+            temporary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            stack.addArrangedSubview(temporary)
+        }
         addSubview(stack)
         stack.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(10)

@@ -136,7 +136,8 @@ class ShuttleTimetableTabVC: UIViewController {
                         routeTag: item.route.tag,
                         routeName: item.route.name
                     ),
-                    state: projection.states[index]
+                    state: projection.states[index],
+                    isTemporary: item.temporary
                 )
             }
             let firstMinutes = section.itemIndices.first.map { departures[$0] } ?? 0

@@ -223,7 +223,7 @@ class ShuttleTimetableVC: UIViewController {
                     )
                     return
                 }
-                let timetable = await fetchTimetablePage(period: period, stopID: stopID, destinations: destinations)
+                let timetable = await fetchTimetablePage(date: options.date, period: period, stopID: stopID, destinations: destinations)
                 let caption = String(
                     format: String(localized: "shuttle.c.tt_caption_date"), Self.periodName(period), dateText
                 )
@@ -236,7 +236,7 @@ class ShuttleTimetableVC: UIViewController {
             }
             ShuttleTimetableData.shared.isLoading.accept(true)
             Task {
-                let timetable = await fetchTimetablePage(period: period, stopID: stopID, destinations: destinations)
+                let timetable = await fetchTimetablePage(date: options.date, period: period, stopID: stopID, destinations: destinations)
                 let caption = String(format: String(localized: "shuttle.c.tt_caption"), Self.periodName(period))
                 finish(generation: generation, response: timetable, caption: caption)
             }
@@ -244,11 +244,12 @@ class ShuttleTimetableVC: UIViewController {
     }
 
     /// Both weekday and weekend rows of one period, so the day tabs switch without another request.
+    /// Temporary trips are included for `date` only.
     private func fetchTimetablePage(
-        period: String, stopID: String, destinations: [String]
+        date: Foundation.Date?, period: String, stopID: String, destinations: [String]
     ) async -> ShuttleTimetablePageQuery.Data? {
         let response = try? await Network.shared.client.fetch(query: ShuttleTimetablePageQuery(
-            date: .none,
+            serviceDate: ShuttleDisplayLogic.timetableServiceDateString(selected: date, now: ShuttleDisplayLogic.now),
             period: [period],
             weekdays: [true, false],
             stopID: stopID,

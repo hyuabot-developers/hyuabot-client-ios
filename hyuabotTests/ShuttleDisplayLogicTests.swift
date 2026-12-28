@@ -266,6 +266,24 @@ extension ShuttleDisplayLogicTests {
         ))
     }
 
+    func testTimetableServiceDateFollowsThePickedDate() throws {
+        let night = try date(hour: 2)
+        let picked = try date(day: 13, hour: 10)
+        XCTAssertEqual(ShuttleDisplayLogic.timetableServiceDate(selected: picked, now: night, calendar: calendar), picked)
+        // Before 04:00 "today" is still the previous service day, with or without a date.
+        let serviceDay = ShuttleDisplayLogic.serviceDate(now: night, calendar: calendar)
+        XCTAssertFalse(calendar.isDate(serviceDay, inSameDayAs: night))
+        XCTAssertEqual(ShuttleDisplayLogic.timetableServiceDate(selected: night, now: night, calendar: calendar), serviceDay)
+        XCTAssertEqual(ShuttleDisplayLogic.timetableServiceDate(selected: nil, now: night, calendar: calendar), serviceDay)
+    }
+
+    func testHeroRouteTextMarksTemporaryTrips() {
+        let mark = String(localized: "shuttle.c.flag_temporary")
+        XCTAssertEqual(ShuttleHeroLogic.routeText("A", isTemporary: false), "A")
+        XCTAssertEqual(ShuttleHeroLogic.routeText("A", isTemporary: true), "A · \(mark)")
+        XCTAssertEqual(ShuttleHeroLogic.routeText(nil, isTemporary: false), "")
+    }
+
     func testFoldedProjectionAndIndexMapping() {
         let projection = ShuttleDisplayLogic.timetableProjection(
             departureMinutes: [480, 490, 545, 600, 610], nowMinutes: 545, scrollNowMinutes: 544, showsPastRows: false

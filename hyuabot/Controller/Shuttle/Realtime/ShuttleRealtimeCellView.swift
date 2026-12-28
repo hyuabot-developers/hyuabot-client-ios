@@ -82,6 +82,13 @@ class ShuttleRealtimeCellView: UITableViewCell {
         ink: SettingsStyle.Color.link
     )
 
+    /// "임시" flag for a trip that runs on certain dates only.
+    private let temporaryFlag = ShuttleFlagView(
+        text: String(localized: "shuttle.c.flag_temporary"),
+        fill: SettingsStyle.Color.background,
+        ink: SettingsStyle.Color.secondaryText
+    )
+
     /// "막차" flag with an alert-circle icon.
     private let lastRunView = ShuttleFlagView(
         text: String(localized: "shuttle.c.flag_last"),
@@ -106,7 +113,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
     }
 
     private lazy var leftStack = UIStackView(
-        arrangedSubviews: [routeLabel, alarmFlag, lastRunView, shuttleAlertView]
+        arrangedSubviews: [routeLabel, temporaryFlag, alarmFlag, lastRunView, shuttleAlertView]
     ).then {
         $0.axis = .horizontal
         $0.alignment = .center
@@ -176,11 +183,13 @@ class ShuttleRealtimeCellView: UITableViewCell {
         cardBackground.accessibilityElements = [accessibilityRow, shuttleAlertView]
         selectionStyle = .none
         routeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        temporaryFlag.setContentCompressionResistancePriority(.required, for: .horizontal)
         alarmFlag.setContentCompressionResistancePriority(.required, for: .horizontal)
         lastRunView.setContentCompressionResistancePriority(.required, for: .horizontal)
         valueStack.setContentCompressionResistancePriority(.required, for: .horizontal)
         trailingLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         detailLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        temporaryFlag.isHidden = true
         alarmFlag.isHidden = true
         lastRunView.isHidden = true
         setupConstraints()
@@ -259,6 +268,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
     ) {
         shuttleTypeLabel.text = nil
         shuttleAlertView.isHidden = true
+        temporaryFlag.isHidden = !item.temporary
         lastRunView.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
         itemByDestination = nil
         self.isBoardingAlarmActive = isBoardingAlarmActive
@@ -281,6 +291,7 @@ class ShuttleRealtimeCellView: UITableViewCell {
     ) {
         shuttleTypeLabel.text = nil
         shuttleAlertView.isHidden = true
+        temporaryFlag.isHidden = !item.temporary
         lastRunView.isHidden = !isLastRun(stopID: stopID, indexPath: indexPath, item: item)
         itemByOrder = nil
         self.isBoardingAlarmActive = isBoardingAlarmActive
@@ -365,6 +376,9 @@ class ShuttleRealtimeCellView: UITableViewCell {
             .filter { !$0.isEmpty }
         if let arrivalText, !arrivalText.isEmpty {
             parts.append(arrivalText)
+        }
+        if !temporaryFlag.isHidden {
+            parts.append(String(localized: "shuttle.c.flag_temporary"))
         }
         if isBoardingAlarmActive {
             parts.append(String(localized: "shuttle.c.flag_alarm_on"))

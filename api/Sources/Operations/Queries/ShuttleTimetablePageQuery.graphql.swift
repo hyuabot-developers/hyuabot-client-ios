@@ -8,23 +8,23 @@ nonisolated public struct ShuttleTimetablePageQuery: GraphQLQuery {
   public static let operationName: String = "ShuttleTimetablePageQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
     definition: .init(
-      #"query ShuttleTimetablePageQuery($date: Date, $period: [String!]!, $weekdays: [Boolean!]!, $stopID: String!, $destination: [String!]!) { shuttle( input: { date: $date stops: [ { name: $stopID limit: { order: null, destination: null } destinations: $destination } ] periods: $period weekdays: $weekdays } ) { __typename stops { __typename timetable { __typename order { __typename time weekday route { __typename tag name } stops { __typename stop time } } } } } }"#
+      #"query ShuttleTimetablePageQuery($serviceDate: Date!, $period: [String!]!, $weekdays: [Boolean!]!, $stopID: String!, $destination: [String!]!) { shuttle( input: { stops: [ { name: $stopID limit: { order: null, destination: null } destinations: $destination } ] periods: $period weekdays: $weekdays serviceDate: $serviceDate } ) { __typename stops { __typename timetable { __typename order { __typename time weekday temporary route { __typename tag name } stops { __typename stop time } } } } } }"#
     ))
 
-  public var date: GraphQLNullable<Date>
+  public var serviceDate: Date
   public var period: [String]
   public var weekdays: [Bool]
   public var stopID: String
   public var destination: [String]
 
   public init(
-    date: GraphQLNullable<Date>,
+    serviceDate: Date,
     period: [String],
     weekdays: [Bool],
     stopID: String,
     destination: [String]
   ) {
-    self.date = date
+    self.serviceDate = serviceDate
     self.period = period
     self.weekdays = weekdays
     self.stopID = stopID
@@ -32,7 +32,7 @@ nonisolated public struct ShuttleTimetablePageQuery: GraphQLQuery {
   }
 
   @_spi(Unsafe) public var __variables: Variables? { [
-    "date": date,
+    "serviceDate": serviceDate,
     "period": period,
     "weekdays": weekdays,
     "stopID": stopID,
@@ -46,7 +46,6 @@ nonisolated public struct ShuttleTimetablePageQuery: GraphQLQuery {
     @_spi(Execution) public static var __parentType: any ApolloAPI.ParentType { Api.Objects.Query }
     @_spi(Execution) public static var __selections: [ApolloAPI.Selection] { [
       .field("shuttle", Shuttle.self, arguments: ["input": [
-        "date": .variable("date"),
         "stops": [[
           "name": .variable("stopID"),
           "limit": [
@@ -56,7 +55,8 @@ nonisolated public struct ShuttleTimetablePageQuery: GraphQLQuery {
           "destinations": .variable("destination")
         ]],
         "periods": .variable("period"),
-        "weekdays": .variable("weekdays")
+        "weekdays": .variable("weekdays"),
+        "serviceDate": .variable("serviceDate")
       ]]),
     ] }
     @_spi(Execution) public static var __fulfilledFragments: [any ApolloAPI.SelectionSet.Type] { [
@@ -131,6 +131,7 @@ nonisolated public struct ShuttleTimetablePageQuery: GraphQLQuery {
               .field("__typename", String.self),
               .field("time", Api.LocalTime.self),
               .field("weekday", Bool.self),
+              .field("temporary", Bool.self),
               .field("route", Route.self),
               .field("stops", [Stop].self),
             ] }
@@ -140,6 +141,8 @@ nonisolated public struct ShuttleTimetablePageQuery: GraphQLQuery {
 
             public var time: Api.LocalTime { __data["time"] }
             public var weekday: Bool { __data["weekday"] }
+            /// Whether this trip was added for certain dates and is not part of the regular timetable.
+            public var temporary: Bool { __data["temporary"] }
             public var route: Route { __data["route"] }
             public var stops: [Stop] { __data["stops"] }
 
