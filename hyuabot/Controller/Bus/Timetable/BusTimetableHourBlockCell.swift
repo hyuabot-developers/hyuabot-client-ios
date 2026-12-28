@@ -3,7 +3,7 @@
 //  hyuabot
 //
 //  Android BusTimetableScreen.kt HourBlock: an hour column (min 44, 16 down, "%d시" titleSmall tnum, in the route
-//  theme colour when it holds the next bus, "자정 이후" under trips before 04:00) and a 4-column grid (3 in
+//  theme colour when it holds the next bus) and a 4-column grid (3 in
 //  large-font mode) of minute cells, 6 apart. Row padding 20 / 12, hour blocks split by a full-width divider.
 //  iOS keeps white cells on the grey page (like the shuttle timetable); the next bus fills with the route's hero colour.
 //
@@ -20,7 +20,6 @@ final class BusTimetableHourBlockCell: UITableViewCell {
     private let divider = UIView()
     private let hourStack = UIStackView()
     private let hourLabel = UILabel()
-    private let midnightLabel = UILabel()
     private let grid = UIStackView()
     private var topConstraint: Constraint?
 
@@ -34,12 +33,9 @@ final class BusTimetableHourBlockCell: UITableViewCell {
         divider.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.equalTo(1) }
         hourLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         hourLabel.adjustsFontForContentSizeCategory = true
-        midnightLabel.numberOfLines = 1
-        midnightLabel.adjustsFontForContentSizeCategory = true
         hourStack.axis = .vertical
         hourStack.alignment = .leading
         hourStack.addArrangedSubview(hourLabel)
-        hourStack.addArrangedSubview(midnightLabel)
         hourStack.isAccessibilityElement = true
         hourStack.accessibilityTraits = .header
         hourStack.setContentHuggingPriority(.required, for: .horizontal)
@@ -77,7 +73,6 @@ final class BusTimetableHourBlockCell: UITableViewCell {
     ) {
         divider.isHidden = !showsDivider
         topConstraint?.update(inset: topGap)
-        let afterMidnight = group.hour >= 24
         let displayHour = group.hour % 24
         let hasNext = group.rows.contains { if case .next = $0.state { return true } else { return false } }
         hourLabel.attributedText = SettingsStyle.attributedText(
@@ -85,14 +80,7 @@ final class BusTimetableHourBlockCell: UITableViewCell {
             font: SettingsStyle.monospacedDigitFont(15, bold: true),
             color: hasNext ? theme.text : SettingsStyle.Color.text, lineHeight: 20
         )
-        midnightLabel.attributedText = SettingsStyle.attributedText(
-            String(localized: "bus.c.tt_midnight"), font: SettingsStyle.font(12),
-            color: SettingsStyle.Color.secondaryText, lineHeight: 16
-        )
-        midnightLabel.isHidden = !afterMidnight
-        hourStack.accessibilityLabel = String(
-            format: String(localized: afterMidnight ? "bus.c.tt_hour_midnight_a11y" : "bus.c.tt_hour_a11y"), displayHour
-        )
+        hourStack.accessibilityLabel = String(format: String(localized: "bus.c.tt_hour_a11y"), displayHour)
         grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let columns = Self.columns(for: traitCollection.preferredContentSizeCategory)
         var index = 0
