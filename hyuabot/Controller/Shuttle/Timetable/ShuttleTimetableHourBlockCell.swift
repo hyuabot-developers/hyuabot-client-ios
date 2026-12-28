@@ -3,8 +3,8 @@
 //  hyuabot
 //
 //  Android ShuttleTimetableScreen.kt ShuttleHourBlock: an hour column (min 44, 16 down, "%d시" titleSmall tnum,
-//  primary when it holds the next shuttle, "자정 이후" under trips before 04:00) and a 4-column grid
-//  (3 in large-font mode) of minute chips, 6 apart. Blocks are split by a full-width divider.
+//  primary when it holds the next shuttle, trips before 04:00 follow 23:00) and a 4-column grid
+//  (3 in large-font mode or with temporary trips) of minute chips, 6 apart. Blocks are split by a full-width divider.
 //  iOS keeps white chips on the grey page; the next shuttle fills with brandDeep.
 //
 
@@ -17,13 +17,16 @@ struct ShuttleTimetableChipModel: Equatable {
     let minute: String
     let chip: ShuttleDisplayLogic.TimetableChip
     let state: ShuttleDisplayLogic.TimetableRowState
-    /// Runs on certain dates only; gets an "임시" line under the route label.
+    /// Runs on certain dates only; the label reads "기숙사(임시)".
     var isTemporary = false
+
+    var label: String {
+        isTemporary ? String(format: String(localized: "shuttle.c.tt_temporary_route"), chip.label) : chip.label
+    }
 }
 
 struct ShuttleTimetableHourModel: Equatable {
     let hour: Int
-    let afterMidnight: Bool
     let chips: [ShuttleTimetableChipModel]
 
     var hasNext: Bool { chips.contains { $0.state == .next } }
@@ -40,7 +43,6 @@ final class ShuttleTimetableHourBlockCell: UITableViewCell {
     private let divider = UIView()
     private let hourStack = UIStackView()
     private let hourLabel = UILabel()
-    private let midnightLabel = UILabel()
     private let grid = UIStackView()
     private var topConstraint: Constraint?
 
@@ -53,11 +55,9 @@ final class ShuttleTimetableHourBlockCell: UITableViewCell {
         contentView.addSubview(divider)
         divider.snp.makeConstraints { $0.top.leading.trailing.equalToSuperview(); $0.height.equalTo(1) }
         hourLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        midnightLabel.numberOfLines = 1
         hourStack.axis = .vertical
         hourStack.alignment = .leading
         hourStack.addArrangedSubview(hourLabel)
-        hourStack.addArrangedSubview(midnightLabel)
         hourStack.isAccessibilityElement = true
         hourStack.accessibilityTraits = .header
         hourStack.setContentHuggingPriority(.required, for: .horizontal)
@@ -85,11 +85,12 @@ final class ShuttleTimetableHourBlockCell: UITableViewCell {
         fatalError("init(coder:) has not been implemented")
     }
 
-    static func columns(for category: UIContentSizeCategory) -> Int {
-        category >= .extraExtraExtraLarge ? 3 : 4
+    /// Three wider columns also fit "기숙사(임시)" on days with temporary trips.
+    static func columns(for category: UIContentSizeCategory, hasTemporary: Bool) -> Int {
+        hasTemporary || category >= .extraExtraExtraLarge ? 3 : 4
     }
 
-    func configure(_ model: ShuttleTimetableHourModel, showsDivider: Bool, topGap: CGFloat) {
+    func configure(_ model: ShuttleTimetableHourModel, showsDivider: Bool, topGap: CGFloat, hasTemporary: Bool) {
         divider.isHidden = !showsDivider
         topConstraint?.update(inset: topGap)
         let hourText = String(format: String(localized: "shuttle.c.tt_hour"), model.hour)
@@ -97,15 +98,9 @@ final class ShuttleTimetableHourBlockCell: UITableViewCell {
             hourText, font: SettingsStyle.monospacedDigitFont(15, bold: true),
             color: model.hasNext ? SettingsStyle.Color.link : SettingsStyle.Color.text, lineHeight: 20
         )
-        midnightLabel.attributedText = SettingsStyle.attributedText(
-            String(localized: "shuttle.c.tt_midnight"), font: SettingsStyle.font(12),
-            color: SettingsStyle.Color.secondaryText, lineHeight: 16
-        )
-        midnightLabel.isHidden = !model.afterMidnight
-        hourStack.accessibilityLabel = model.afterMidnight
-            ? "\(hourText), \(String(localized: "shuttle.c.tt_midnight"))" : hourText
+        hourStack.accessibilityLabel = hourText
         grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let columns = Self.columns(for: traitCollection.preferredContentSizeCategory)
+        let columns = Self.columns(for: traitCollection.preferredContentSizeCategory, hasTemporary: hasTemporary)
         var index = 0
         while index < model.chips.count {
             let slice = model.chips[index ..< min(index + columns, model.chips.count)]
@@ -139,9 +134,7 @@ final class ShuttleTimetableMinuteChip: UIControl {
         layer.cornerCurve = .continuous
         isAccessibilityElement = true
         accessibilityTraits = .button
-        let temporaryText = String(localized: "shuttle.c.flag_temporary")
-        accessibilityLabel = [model.clock, model.chip.label, model.isTemporary ? temporaryText : nil]
-            .compactMap(\.self).joined(separator: ", ")
+        accessibilityLabel = "\(model.clock), \(model.label)"
         accessibilityIdentifier = model.state == .next ? "shuttle.timetable.next" : nil
         let isNext = model.state == .next
         let isPast = model.state == .past
@@ -154,25 +147,21 @@ final class ShuttleTimetableMinuteChip: UIControl {
         )
         let label = UILabel()
         label.attributedText = SettingsStyle.attributedText(
-            model.chip.label, font: SettingsStyle.font(12, bold: true), color: labelColor,
+            model.label, font: SettingsStyle.font(12, bold: true), color: labelColor,
             lineHeight: 16, lineBreakMode: .byTruncatingTail
         )
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        if model.isTemporary {
+            // Languages with a space ("Shuttlecock (Extra)") wrap; the others shrink slightly on narrow screens.
+            label.numberOfLines = model.label.contains(" ") ? 2 : 1
+            label.adjustsFontSizeToFitWidth = label.numberOfLines == 1
+            label.minimumScaleFactor = 0.8
+        }
         let stack = UIStackView(arrangedSubviews: [minute, label])
         stack.axis = .vertical
         stack.alignment = .leading
         stack.spacing = 1
         stack.isUserInteractionEnabled = false
-        if model.isTemporary {
-            let temporary = UILabel()
-            temporary.attributedText = SettingsStyle.attributedText(
-                temporaryText, font: SettingsStyle.font(12),
-                color: isNext ? .white : SettingsStyle.Color.secondaryText,
-                lineHeight: 16, lineBreakMode: .byTruncatingTail
-            )
-            temporary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            stack.addArrangedSubview(temporary)
-        }
         addSubview(stack)
         stack.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(10)
