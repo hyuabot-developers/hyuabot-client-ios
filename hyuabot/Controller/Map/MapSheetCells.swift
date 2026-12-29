@@ -177,3 +177,52 @@ final class MapSectionHeaderCell: UITableViewCell {
         accessibilityLabel = [title, countLabel.text].compactMap { $0 }.joined(separator: ", ")
     }
 }
+
+/// Header of the recent searches shown for an empty query: the title on the left, "Clear all" on the right.
+final class MapRecentsHeaderCell: UITableViewCell {
+    static let reuseIdentifier = "MapRecentsHeaderCell"
+
+    let clearButton = UIButton(type: .system)
+    var onClear: (() -> Void)?
+    private let titleLabel = UILabel()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        selectionStyle = .none
+        titleLabel.text = String(localized: "map.recent.title")
+        titleLabel.font = SettingsStyle.font(13, bold: true)
+        titleLabel.textColor = SettingsStyle.Color.secondaryText
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.accessibilityTraits = .header
+        var config = UIButton.Configuration.plain()
+        config.attributedTitle = AttributedString(
+            String(localized: "map.recent.clear"),
+            attributes: AttributeContainer([.font: SettingsStyle.font(13, bold: true)])
+        )
+        config.baseForegroundColor = SettingsStyle.Color.accent
+        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        clearButton.configuration = config
+        clearButton.accessibilityIdentifier = "map.recents_clear"
+        clearButton.setContentHuggingPriority(.required, for: .horizontal)
+        clearButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        clearButton.addAction(UIAction { [weak self] _ in self?.onClear?() }, for: .touchUpInside)
+        contentView.addSubview(titleLabel)
+        contentView.addSubview(clearButton)
+        titleLabel.snp.makeConstraints {
+            $0.top.equalToSuperview().offset(16)
+            $0.bottom.equalToSuperview().inset(6)
+            $0.leading.equalToSuperview().inset(20)
+        }
+        // The button's own 12pt inset reaches into the 20pt margin, like the search row's cancel button.
+        clearButton.snp.makeConstraints {
+            $0.centerY.equalTo(titleLabel)
+            $0.leading.greaterThanOrEqualTo(titleLabel.snp.trailing).offset(8)
+            $0.trailing.equalToSuperview().inset(8)
+            $0.height.greaterThanOrEqualTo(HYUMetrics.Layout.headerButtonHitHeight)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}

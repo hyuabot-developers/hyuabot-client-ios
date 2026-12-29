@@ -199,7 +199,6 @@ extension MapVC: MKMapViewDelegate {
 
     /// A room result: that room's pin only, zoom 17, the room number in the search field.
     func selectResult(_ item: RoomItem) {
-        AnalyticsManager.logSelect(.mapSelectSearchResult, type: .listItem, name: item.name)
         invalidateSearch()
         searchBarView.textField.resignFirstResponder()
         mode = .result(item)
@@ -232,6 +231,26 @@ extension MapVC: MKMapViewDelegate {
         reloadBuildings()
     }
 
+    /// The guide link comes from the catalog first, so a room of a building outside the fetched region has one too;
+    /// then from the region query (MapPageSearchQuery has no `url`), looked up by name.
+    func guideURL(for buildingName: String) -> URL? {
+        if let url = MapSheetLogic.guideURL(catalogBuilding(named: buildingName)?.url) { return url }
+        return regionGuideURL(for: buildingName)
+    }
+
+    func regionGuideURL(for buildingName: String) -> URL? {
+        if case .building(let building) = mode, building.name == buildingName, let url = building.guideURL { return url }
+        return cachedBuildings.first { $0.name == buildingName }?.guideURL
+    }
+
+    func panelActions(for buildingName: String) -> MapPanelActions {
+        MapCatalogLogic.panelActions(
+            catalogLoaded: catalog != nil,
+            building: catalogBuilding(named: buildingName),
+            fallbackGuide: regionGuideURL(for: buildingName) != nil
+        )
+    }
+
     func openGuide() {
         let name: String
         switch mode {
@@ -241,6 +260,71 @@ extension MapVC: MKMapViewDelegate {
         }
         guard let url = guideURL(for: name) else { return }
         present(BuildingVC(buildingName: name, url: url), animated: true)
+    }
+
+    /// "View rooms": the building's rooms by floor, opened on the selected room when there is one.
+    func openRooms() {
+        let name: String
+        var number: String?
+        switch mode {
+        case .building(let building): name = building.name
+        case .result(let item):
+            name = item.building
+            number = item.number
+        default: return
+        }
+        guard let building = catalogBuilding(named: name), !building.rooms.isEmpty else { return }
+        let rooms = BuildingRoomsVC(building: building, selectedNumber: number)
+        // Both are called once the sheet has closed.
+        rooms.onSelectRoom = { [weak self] room in
+            AnalyticsManager.logSelect(.mapSelectRoom, type: .listItem, destinationID: building.key)
+            let item = RoomItem(MapCatalogRoomMatch(building: building, room: room))
+            self?.recordRecent(room: item)
+            self?.selectResult(item)
+            // A room that is on the indoor drawings opens the indoor map on it; any other room stays on the campus map.
+            if IndoorMapStore.shared.locate(buildingID: building.seq, room: room.number) != nil {
+                self?.openIndoor(building, room: room.number)
+            }
+        }
+        rooms.onOpenIndoor = { [weak self] in self?.openIndoor(building, room: nil) }
+        present(rooms, animated: true)
+    }
+
+    /// The indoor map of a building, on a room when one is given. Does nothing for a building without drawings.
+    func openIndoor(_ building: MapCatalogBuilding, room: String?) {
+        guard let indoor = IndoorMapVC.make(buildingID: building.seq, buildingName: building.name, room: room) else { return }
+        AnalyticsManager.logSelect(.mapOpenIndoor, destinationID: building.key)
+        navigationController?.pushViewController(indoor, animated: true)
+    }
+
+    func makeRouteBarButton() -> UIBarButtonItem {
+        let button = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.triangle.turn.up.right.diamond"),
+            primaryAction: UIAction { [weak self] _ in self?.openRoute() }
+        )
+        button.tintColor = SettingsStyle.Color.accent
+        button.accessibilityLabel = String(localized: "map.route.title")
+        button.accessibilityIdentifier = "map.route"
+        return button
+    }
+
+    /// Route finding, with the selected building or room as the destination. Without the server catalog the
+    /// building is looked up in the bundled data.
+    func openRoute() {
+        var destination: IndoorPlace?
+        switch mode {
+        case .building(let selected):
+            destination = catalogBuilding(named: selected.name).map { IndoorPlace($0) }
+                ?? IndoorMapStore.shared.place(buildingNamed: selected.name)
+        case .result(let item):
+            destination = catalogBuilding(named: item.building).map {
+                IndoorPlace($0, room: MapCatalogRoom(name: item.name, number: item.number))
+            } ?? IndoorMapStore.shared.place(buildingNamed: item.building, room: item.number)
+        default:
+            break
+        }
+        AnalyticsManager.logSelect(.mapOpenRoute)
+        navigationController?.pushViewController(IndoorRouteVC(destination: destination), animated: true)
     }
 
     func moveToCampusCenter(animated: Bool = true) {
