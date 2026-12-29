@@ -157,7 +157,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         /// Debug routes that open a bottom sheet or modal page over a tab
         /// (hyuabot://debug/bus-departure-sheet, bus-stop-sheet, bus-approach-sheet, cafeteria-info-sheet, map-building-sheet,
-        /// web-sheet).
+        /// map-rooms-sheet, map-indoor, map-route, web-sheet).
         private func handleDebugSheetRoute(
             _ route: String,
             rootVC: RootVC,
@@ -199,6 +199,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 guard let url = URL(string: query("url") ?? "https://hyuabot.app") else { return true }
                 let vc = BuildingVC(buildingName: name, url: url)
                 top.present(vc, animated: false)
+
+            case "map-rooms-sheet", "map-indoor", "map-route":
+                // map-rooms-sheet?room=304 opens on that room's floor with its row marked. The other two read only the
+                // bundled indoor data: map-indoor?building=303&room=301, map-route?from=303&fromRoom=301&to=305&toRoom=101.
+                MapDebugRoute.present(route, in: rootVC, query: query)
 
             case "web-sheet":
                 let topViewController = rootVC.selectedViewController?.presentedViewController
