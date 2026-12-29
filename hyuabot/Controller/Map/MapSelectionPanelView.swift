@@ -8,26 +8,36 @@ import UIKit
 
 /// Replaces the sheet list while a building or room is selected (Android `MapSelectionBlock`).
 /// Header: 40 tile, a 17 bold title (up to 2 lines), a 13 caption for rooms only, and a close button.
-/// Actions: the guide button alone for a building; "Show all buildings" plus the guide button for a room.
+/// Actions: the guide and rooms buttons for a building; for a room the rooms button sits above
+/// "Show all buildings" and the guide button. The rooms button is the filled one and the guide button turns outlined
+/// next to it; a pin outside the catalog keeps the filled guide button alone. A catalog building with neither
+/// rooms nor a guide shows a caption instead.
 final class MapSelectionPanelView: UIView {
     struct Content: Equatable {
         let title: String
         /// The building name for a room; nil for a building.
         let caption: String?
         let isRoom: Bool
-        let hasGuide: Bool
+        let actions: MapPanelActions
     }
 
-    let primaryButton = UIButton(type: .system)
+    let guideButton = UIButton(type: .system)
+    let roomsButton = UIButton(type: .system)
     let showAllButton = UIButton(type: .system)
     let closeButton = UIButton(type: .system)
     var onClose: (() -> Void)?
     var onShowAll: (() -> Void)?
     var onOpenGuide: (() -> Void)?
+    var onOpenRooms: (() -> Void)?
 
     private let tile = MapRowTileView(side: 40, cornerRadius: 10, iconSize: 22)
     private let titleLabel = UILabel()
     private let captionLabel = UILabel()
+    private let noInfoLabel = UILabel()
+    private let topActions = UIStackView()
+    private let bottomActions = UIStackView()
+    /// Outlined while the rooms button shows next to it.
+    private var guideIsSecondary = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -44,7 +54,22 @@ final class MapSelectionPanelView: UIView {
         tile.apply(glyph: content.isRoom ? .door : .building, selected: false)
         showAllButton.isHidden = !content.isRoom
         closeButton.accessibilityLabel = String(localized: content.isRoom ? "map.building.show_all" : "map.building.deselect")
-        primaryButton.isEnabled = content.hasGuide
+        applyActions(content.actions, isRoom: content.isRoom)
+    }
+
+    private func applyActions(_ actions: MapPanelActions, isRoom: Bool) {
+        // Three buttons do not fit one row: a room puts the rooms button on its own row above.
+        let roomsRow = isRoom ? topActions : bottomActions
+        if roomsButton.superview !== roomsRow { roomsRow.addArrangedSubview(roomsButton) }
+        roomsButton.isHidden = !actions.showsRooms
+        roomsButton.isEnabled = actions.roomsEnabled
+        guideButton.isHidden = !actions.showsGuide
+        guideButton.isEnabled = actions.guideEnabled
+        guideIsSecondary = actions.showsRooms
+        guideButton.setNeedsUpdateConfiguration()
+        noInfoLabel.isHidden = !actions.showsNoInfo
+        topActions.isHidden = !isRoom || !actions.showsRooms
+        bottomActions.isHidden = showAllButton.isHidden && guideButton.isHidden && (isRoom || roomsButton.isHidden)
     }
 
     private func configure() {
@@ -94,19 +119,36 @@ final class MapSelectionPanelView: UIView {
         }
         header.snp.makeConstraints { $0.height.greaterThanOrEqualTo(40) }
 
+        configureNoInfoLabel()
         configureShowAllButton()
-        configurePrimaryButton()
-        let actions = UIStackView(arrangedSubviews: [showAllButton, primaryButton])
-        actions.axis = .horizontal
-        actions.alignment = .center
-        actions.distribution = .fillEqually
+        configureGuideButton()
+        configureRoomsButton()
+        [topActions, bottomActions].forEach {
+            $0.axis = .horizontal
+            $0.alignment = .center
+            $0.distribution = .fillEqually
+            $0.spacing = 8
+        }
+        [showAllButton, guideButton, roomsButton].forEach(bottomActions.addArrangedSubview)
+        let actions = UIStackView(arrangedSubviews: [topActions, bottomActions])
+        actions.axis = .vertical
         actions.spacing = 8
 
-        let content = UIStackView(arrangedSubviews: [header, actions])
+        let content = UIStackView(arrangedSubviews: [header, noInfoLabel, actions])
         content.axis = .vertical
         content.spacing = 16
         addSubview(content)
         content.snp.makeConstraints { $0.edges.equalToSuperview() }
+    }
+
+    private func configureNoInfoLabel() {
+        noInfoLabel.text = String(localized: "map.building.no_info")
+        noInfoLabel.font = SettingsStyle.font(13)
+        noInfoLabel.textColor = SettingsStyle.Color.secondaryText
+        noInfoLabel.adjustsFontForContentSizeCategory = true
+        noInfoLabel.numberOfLines = 0
+        noInfoLabel.accessibilityIdentifier = "map.no_info"
+        noInfoLabel.isHidden = true
     }
 
     private func configureShowAllButton() {
@@ -128,25 +170,49 @@ final class MapSelectionPanelView: UIView {
         showAllButton.addAction(UIAction { [weak self] _ in self?.onShowAll?() }, for: .touchUpInside)
     }
 
-    private func configurePrimaryButton() {
-        var config = UIButton.Configuration.filled()
-        config.attributedTitle = AttributedString(
-            String(localized: "map.building.open_guide"),
-            attributes: AttributeContainer([.font: SettingsStyle.font(15, bold: true)])
+    private func configureGuideButton() {
+        guideButton.configuration = Self.filledConfiguration(title: String(localized: "map.building.open_guide"), symbol: "doc.text")
+        guideButton.accessibilityIdentifier = "map.open_guide"
+        guideButton.configurationUpdateHandler = { [weak self] button in
+            let enabled = button.isEnabled
+            guard self?.guideIsSecondary == true else {
+                Self.applyFilledColors(to: button)
+                button.configuration?.background.strokeWidth = 0
+                return
+            }
+            button.configuration?.baseBackgroundColor = .clear
+            button.configuration?.baseForegroundColor = enabled ? SettingsStyle.Color.accent : SettingsStyle.Color.secondaryText
+            button.configuration?.background.strokeWidth = 1
+            button.configuration?.background.strokeColor = SettingsStyle.Android.outline
+        }
+        guideButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
+        guideButton.addAction(UIAction { [weak self] _ in self?.onOpenGuide?() }, for: .touchUpInside)
+    }
+
+    private func configureRoomsButton() {
+        roomsButton.configuration = Self.filledConfiguration(
+            title: String(localized: "map.building.open_rooms"), symbol: MapRowTileView.Glyph.door.symbol
         )
+        roomsButton.accessibilityIdentifier = "map.open_rooms"
+        roomsButton.configurationUpdateHandler = { Self.applyFilledColors(to: $0) }
+        roomsButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
+        roomsButton.addAction(UIAction { [weak self] _ in self?.onOpenRooms?() }, for: .touchUpInside)
+    }
+
+    private static func filledConfiguration(title: String, symbol: String) -> UIButton.Configuration {
+        var config = UIButton.Configuration.filled()
+        config.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: SettingsStyle.font(15, bold: true)]))
         config.titleLineBreakMode = .byTruncatingTail
-        config.image = UIImage(systemName: "doc.text", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))
+        config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))
         config.imagePadding = 8
         config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
         config.background.cornerRadius = 22
         config.cornerStyle = .fixed
-        primaryButton.configuration = config
-        primaryButton.accessibilityIdentifier = "map.open_guide"
-        primaryButton.configurationUpdateHandler = { button in
-            button.configuration?.baseBackgroundColor = button.isEnabled ? SettingsStyle.Color.accent : SettingsStyle.Android.outlineVariant
-            button.configuration?.baseForegroundColor = button.isEnabled ? SettingsStyle.Color.onAccent : SettingsStyle.Color.secondaryText
-        }
-        primaryButton.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44) }
-        primaryButton.addAction(UIAction { [weak self] _ in self?.onOpenGuide?() }, for: .touchUpInside)
+        return config
+    }
+
+    private static func applyFilledColors(to button: UIButton) {
+        button.configuration?.baseBackgroundColor = button.isEnabled ? SettingsStyle.Color.accent : SettingsStyle.Android.outlineVariant
+        button.configuration?.baseForegroundColor = button.isEnabled ? SettingsStyle.Color.onAccent : SettingsStyle.Color.secondaryText
     }
 }

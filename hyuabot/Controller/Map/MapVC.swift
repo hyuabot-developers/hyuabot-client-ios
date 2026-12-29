@@ -33,6 +33,7 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
     var searchTask: Task<Void, Never>?
     var isReconcilingAnnotations = false
     var rows: [MapSheetRow] = []
+    let recentStore = MapRecentStore()
     var didSetInitialRegion = false
     weak var savedPopGestureDelegate: UIGestureRecognizerDelegate?
 
@@ -85,6 +86,7 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
         setupNavigationBar()
         setupActions()
         MapData.shared.buildingResult.subscribe(onNext: { [weak self] in self?.applyBuildings($0) }).disposed(by: disposeBag)
+        MapData.shared.catalog.skip(1).subscribe(onNext: { [weak self] _ in self?.applyCatalog() }).disposed(by: disposeBag)
         render(animated: false)
     }
 
@@ -97,6 +99,7 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         reloadBuildingsIfNeeded()
+        MapData.shared.loadCatalogIfNeeded()
         logScreenView(.map)
         savedPopGestureDelegate = navigationController?.interactivePopGestureRecognizer?.delegate
         navigationController?.interactivePopGestureRecognizer?.delegate = self
@@ -176,7 +179,7 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
         button.tintColor = SettingsStyle.Color.accent
         button.accessibilityLabel = String(localized: "map.c.my_location")
         button.accessibilityIdentifier = "map.my_location"
-        navigationItem.rightBarButtonItem = button
+        navigationItem.rightBarButtonItems = [button, makeRouteBarButton()]
     }
 
     func setupActions() {
@@ -191,6 +194,7 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
         }
         sheetView.selectionPanel.onShowAll = { [weak self] in self?.showAllBuildings() }
         sheetView.selectionPanel.onOpenGuide = { [weak self] in self?.openGuide() }
+        sheetView.selectionPanel.onOpenRooms = { [weak self] in self?.openRooms() }
     }
 
     func showCoachMarksIfNeeded() {
@@ -220,7 +224,7 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
         if searchBarView.text != query { searchBarView.text = query }
         sheetView.showSelection(isSelectionMode)
         applySelectionPanel()
-        rows = MapSheetRow.rows(mode: mode, buildings: cachedBuildings, query: query, search: search)
+        rows = MapSheetRow.rows(mode: mode, buildings: cachedBuildings, query: query, search: search, recents: recents)
         tableView.reloadData()
         updateSheetHeight(animated: animated)
     }
@@ -229,24 +233,18 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
         switch mode {
         case .building(let building):
             sheetView.selectionPanel.apply(.init(
-                title: building.name, caption: nil, isRoom: false, hasGuide: guideURL(for: building.name) != nil
+                title: building.name, caption: nil, isRoom: false, actions: panelActions(for: building.name)
             ))
         case .result(let room):
             sheetView.selectionPanel.apply(.init(
                 title: MapSearchLogic.cardTitle(number: room.number, name: room.name),
                 caption: room.building,
                 isRoom: true,
-                hasGuide: guideURL(for: room.building) != nil
+                actions: panelActions(for: room.building)
             ))
         default:
             break
         }
-    }
-
-    /// The guide link comes from the region query (MapPageSearchQuery has no `url`), looked up by name.
-    func guideURL(for buildingName: String) -> URL? {
-        if case .building(let building) = mode, building.name == buildingName, let url = building.guideURL { return url }
-        return cachedBuildings.first { $0.name == buildingName }?.guideURL
     }
 
     // MARK: Sheet height and gestures
@@ -333,9 +331,8 @@ class MapVC: UIViewController, SettingsStyledScreen, UIGestureRecognizerDelegate
         listExpanded = true
         deselectAnnotations()
         applyAnnotations()
-        search = MapSearchLogic.isSearchResultVisible(keyword: query) ? .loading : .idle
+        startSearch(query)
         render(animated: true)
-        if MapSearchLogic.isSearchResultVisible(keyword: query) { scheduleSearch(query) }
     }
 
     /// Cancel: clears the query and returns to the collapsed browse sheet.

@@ -33,18 +33,62 @@ final class MapComponentTests: XCTestCase {
         XCTAssertEqual(spinner?.superview?.isHidden, true)
     }
 
-    func testSelectionPanelBuildingWithoutGuideDisablesPrimary() {
+    func testSelectionPanelPinOutsideCatalogKeepsGuideAlone() {
         let view = MapSelectionPanelView()
-        view.apply(.init(title: "컨퍼런스홀", caption: nil, isRoom: false, hasGuide: false))
-        XCTAssertFalse(view.primaryButton.isEnabled)
+        let actions = MapCatalogLogic.panelActions(catalogLoaded: true, building: nil, fallbackGuide: false)
+        view.apply(.init(title: "컨퍼런스홀", caption: nil, isRoom: false, actions: actions))
+        XCTAssertFalse(view.guideButton.isHidden)
+        XCTAssertFalse(view.guideButton.isEnabled)
+        XCTAssertTrue(view.roomsButton.isHidden)
         XCTAssertTrue(view.showAllButton.isHidden)
     }
 
-    func testSelectionPanelRoomShowsBothActions() {
+    func testSelectionPanelRoomShowsAllActions() {
         let view = MapSelectionPanelView()
-        view.apply(.init(title: "304호", caption: "제3공학관", isRoom: true, hasGuide: true))
-        XCTAssertTrue(view.primaryButton.isEnabled)
+        let building = MapCatalogBuilding(
+            seq: "303", name: "제3공학관", latitude: 1, longitude: 2, url: "hanyang.ac.kr",
+            rooms: [MapCatalogRoom(name: "컴퓨터실습실", number: "304")]
+        )
+        let actions = MapCatalogLogic.panelActions(catalogLoaded: true, building: building, fallbackGuide: false)
+        view.apply(.init(title: "304호", caption: "제3공학관", isRoom: true, actions: actions))
+        XCTAssertTrue(view.guideButton.isEnabled)
+        XCTAssertTrue(view.roomsButton.isEnabled)
+        XCTAssertFalse(view.roomsButton.isHidden)
         XCTAssertFalse(view.showAllButton.isHidden)
+    }
+
+    func testSelectionPanelWithoutCatalogDisablesRooms() {
+        let view = MapSelectionPanelView()
+        let actions = MapCatalogLogic.panelActions(catalogLoaded: false, building: nil, fallbackGuide: true)
+        view.apply(.init(title: "제3공학관", caption: nil, isRoom: false, actions: actions))
+        XCTAssertTrue(view.guideButton.isEnabled)
+        XCTAssertFalse(view.roomsButton.isHidden)
+        XCTAssertFalse(view.roomsButton.isEnabled)
+    }
+
+    func testSelectionPanelWithoutRoomsOrGuideShowsCaption() {
+        let view = MapSelectionPanelView()
+        let building = MapCatalogBuilding(seq: "315", name: "BMR센터", latitude: 1, longitude: 2, url: nil, rooms: [])
+        let actions = MapCatalogLogic.panelActions(catalogLoaded: true, building: building, fallbackGuide: false)
+        XCTAssertTrue(actions.showsNoInfo)
+        view.apply(.init(title: "BMR센터", caption: nil, isRoom: false, actions: actions))
+        XCTAssertTrue(view.guideButton.isHidden)
+        XCTAssertTrue(view.roomsButton.isHidden)
+        let caption = descendants(of: view).compactMap { $0 as? UILabel }.first { $0.accessibilityIdentifier == "map.no_info" }
+        XCTAssertEqual(caption?.isHidden, false)
+        XCTAssertEqual(caption?.text, String(localized: "map.building.no_info"))
+        // Back on a building with rooms, the caption goes and the buttons return.
+        let withRooms = MapCatalogBuilding(
+            seq: "303", name: "제3공학관", latitude: 1, longitude: 2, url: nil, rooms: [MapCatalogRoom(name: "강의실", number: "101")]
+        )
+        view.apply(.init(
+            title: "제3공학관", caption: nil, isRoom: false,
+            actions: MapCatalogLogic.panelActions(catalogLoaded: true, building: withRooms, fallbackGuide: false)
+        ))
+        XCTAssertEqual(caption?.isHidden, true)
+        XCTAssertTrue(view.roomsButton.isEnabled)
+        XCTAssertFalse(view.guideButton.isHidden)
+        XCTAssertFalse(view.guideButton.isEnabled)
     }
 
     func testRowCellAccessibilityLabel() {
@@ -86,6 +130,81 @@ final class MapComponentTests: XCTestCase {
             [.empty(keyword: "x")]
         )
         XCTAssertEqual(MapSheetRow.rows(mode: .searching, buildings: [], query: "", search: .idle), [])
+    }
+
+    func testSearchRowsUseRealRoomTotalInHeader() {
+        let room = RoomItem(name: "강의실", number: "301", building: "제3공학관", latitude: 1, longitude: 2)
+        let results = MapSearchResults(buildings: [], rooms: [room], roomTotal: 460)
+        let rows = MapSheetRow.rows(mode: .searching, buildings: [], query: "3", search: .done(results))
+        guard case .header(_, let count, _) = rows[0] else { return XCTFail("header first") }
+        XCTAssertEqual(count, 460)
+        XCTAssertEqual(rows.count, 2)
+    }
+
+    func testEmptyQueryShowsRecentsOnlyInSearchMode() {
+        let building = MapCatalogBuilding(
+            seq: "303", name: "제3공학관", latitude: 1, longitude: 2, url: nil, rooms: [MapCatalogRoom(name: "강의실", number: "301")]
+        )
+        let match = MapCatalogRoomMatch(building: building, room: building.rooms[0])
+        let recents: [MapRecentItem] = [.room(match), .building(building)]
+        let rows = MapSheetRow.rows(mode: .searching, buildings: [], query: " ", search: .idle, recents: recents)
+        XCTAssertEqual(rows, [
+            .recentsHeader,
+            .room(RoomItem(match), divider: false),
+            .building(MapBuilding(building), selected: false, divider: true, isResult: true)
+        ])
+        XCTAssertEqual(MapSheetRow.rows(mode: .searching, buildings: [], query: "", search: .idle, recents: []), [])
+        // A typed query shows results, not recents.
+        let typed = MapSheetRow.rows(mode: .searching, buildings: [], query: "x", search: .failed, recents: recents)
+        XCTAssertEqual(typed, [.failed])
+        XCTAssertFalse(MapSheetRow.rows(mode: .browse, buildings: [], query: "", search: .idle, recents: recents).contains(.recentsHeader))
+    }
+
+    func testRecentsHeaderCellClears() {
+        let cell = MapRecentsHeaderCell(style: .default, reuseIdentifier: nil)
+        var cleared = false
+        cell.onClear = { cleared = true }
+        cell.clearButton.sendActions(for: .touchUpInside)
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(cell.clearButton.accessibilityIdentifier, "map.recents_clear")
+    }
+
+    func testRoomsScreenOpensOnSelectedRoomFloor() {
+        let building = MapCatalogBuilding(
+            seq: "1", name: "제3공학관", latitude: 1, longitude: 2, url: nil,
+            rooms: ["B01", "101", "102", "301", "304"].map { MapCatalogRoom(name: "강의실", number: $0) }
+        )
+        let screen = BuildingRoomsVC(building: building, selectedNumber: "304")
+        var picked: MapCatalogRoom?
+        screen.onSelectRoom = { picked = $0 }
+        screen.loadViewIfNeeded()
+        let table = descendants(of: screen.view).compactMap { $0 as? UITableView }.first
+        XCTAssertEqual(table?.accessibilityIdentifier, "map.rooms.list")
+        XCTAssertEqual(table?.numberOfRows(inSection: 0), 2)
+        let chips = descendants(of: screen.view).filter { $0.accessibilityIdentifier?.hasPrefix("map.rooms.floor.") == true }
+        XCTAssertEqual(chips.map(\.accessibilityLabel), ["지하 1층", "1층", "3층"])
+        XCTAssertEqual(chips.map { $0.accessibilityTraits.contains(.selected) }, [false, false, true])
+        guard let table else { return }
+        screen.tableView(table, didSelectRowAt: IndexPath(row: 1, section: 0))
+        XCTAssertEqual(picked?.number, "304")
+
+        let plain = BuildingRoomsVC(building: building)
+        plain.loadViewIfNeeded()
+        let plainTable = descendants(of: plain.view).compactMap { $0 as? UITableView }.first
+        XCTAssertEqual(plainTable?.numberOfRows(inSection: 0), 2)
+        let selected = descendants(of: plain.view).first { $0.accessibilityIdentifier == "map.rooms.floor.1" }
+        XCTAssertEqual(selected?.accessibilityTraits.contains(.selected), true)
+    }
+
+    func testRoomsScreenHidesSelectorForOneFloor() {
+        let building = MapCatalogBuilding(
+            seq: "1", name: "행복관", latitude: 1, longitude: 2, url: nil,
+            rooms: ["01~12", "56~75"].map { MapCatalogRoom(name: "생활관", number: $0) }
+        )
+        let screen = BuildingRoomsVC(building: building)
+        screen.loadViewIfNeeded()
+        let bar = descendants(of: screen.view).compactMap { $0 as? MapFloorChipBarView }.first
+        XCTAssertEqual(bar?.isHidden, true)
     }
 
     func testSheetLogic() {

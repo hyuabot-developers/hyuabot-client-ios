@@ -8,16 +8,19 @@ import MapKit
 import UIKit
 
 /// One row of the sheet table. Browse shows the visible-building list; search shows the skeleton,
-/// a message, or the 건물 / 강의실 sections.
+/// a message, or the 건물 / 강의실 sections, and the recent searches while the query is empty.
 enum MapSheetRow: Equatable {
     case header(title: String, count: Int?, topPadding: CGFloat)
+    case recentsHeader
     case building(MapBuilding, selected: Bool, divider: Bool, isResult: Bool)
     case room(RoomItem, divider: Bool)
     case skeleton(index: Int)
     case empty(keyword: String)
     case failed
 
-    static func rows(mode: MapScreenMode, buildings: [MapBuilding], query: String, search: MapSearchState) -> [MapSheetRow] {
+    static func rows(
+        mode: MapScreenMode, buildings: [MapBuilding], query: String, search: MapSearchState, recents: [MapRecentItem] = []
+    ) -> [MapSheetRow] {
         switch mode {
         case .building, .result:
             return []
@@ -27,7 +30,7 @@ enum MapSheetRow: Equatable {
                 .building(building, selected: false, divider: index > 0, isResult: false)
             }
         case .searching:
-            guard MapSearchLogic.isSearchResultVisible(keyword: query) else { return [] }
+            guard MapSearchLogic.isSearchResultVisible(keyword: query) else { return recentRows(recents) }
             switch search {
             case .idle:
                 return []
@@ -46,10 +49,21 @@ enum MapSheetRow: Equatable {
                     rows += results.buildings.enumerated().map { .building($1, selected: false, divider: $0 > 0, isResult: true) }
                 }
                 if !results.rooms.isEmpty {
-                    rows.append(.header(title: String(localized: "map.c.section_room"), count: results.rooms.count, topPadding: 16))
+                    rows.append(.header(title: String(localized: "map.c.section_room"), count: results.roomTotal, topPadding: 16))
                     rows += results.rooms.enumerated().map { .room($1, divider: $0 > 0) }
                 }
                 return rows
+            }
+        }
+    }
+
+    /// Recents use the result rows, so picking one behaves like picking the same search result.
+    private static func recentRows(_ recents: [MapRecentItem]) -> [MapSheetRow] {
+        guard !recents.isEmpty else { return [] }
+        return [.recentsHeader] + recents.enumerated().map { index, recent in
+            switch recent {
+            case .building(let building): .building(MapBuilding(building), selected: false, divider: index > 0, isResult: true)
+            case .room(let match): .room(RoomItem(match), divider: index > 0)
             }
         }
     }
@@ -61,10 +75,8 @@ extension MapVC: UITableViewDataSource, UITableViewDelegate {
     func onQueryChange(_ text: String) {
         query = text
         if isSelectionMode { mode = .searching }
-        let visible = MapSearchLogic.isSearchResultVisible(keyword: text)
-        search = visible ? .loading : .idle
+        startSearch(text)
         render(animated: false)
-        scheduleSearch(text)
     }
 
     /// Clear: only the query; a room result goes back to browse.
@@ -80,12 +92,80 @@ extension MapVC: UITableViewDataSource, UITableViewDelegate {
     }
 
     func retrySearch() {
+        // A failed search means the catalog is missing, so ask for it again as well.
+        MapData.shared.loadCatalogIfNeeded()
         guard MapSearchLogic.isSearchResultVisible(keyword: query) else { return }
-        search = .loading
+        startSearch(query, debounce: false)
         render(animated: false)
-        scheduleSearch(query, debounce: false)
     }
 
+    /// Sets `search` for the keyword: at once from the catalog when it is loaded, otherwise through the server search.
+    func startSearch(_ keyword: String, debounce: Bool = true) {
+        invalidateSearch()
+        guard MapSearchLogic.isSearchResultVisible(keyword: keyword) else {
+            search = .idle
+            return
+        }
+        guard let catalog else {
+            search = .loading
+            scheduleSearch(keyword, debounce: debounce)
+            return
+        }
+        let results = MapSearchResults(MapCatalogLogic.search(keyword, in: catalog))
+        search = .done(results)
+        // Local results change on every keystroke; announce only once typing pauses, as the server search did.
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(MapSheetLogic.searchDebounceMilliseconds))
+            guard !Task.isCancelled else { return }
+            self?.announce(results)
+        }
+    }
+
+    func announce(_ results: MapSearchResults) {
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: String(format: String(localized: "map.c.results_summary"), results.buildings.count, results.roomTotal)
+        )
+    }
+
+    /// The catalog arrived (or was refreshed): the panel buttons and recents can resolve, and a search that is
+    /// waiting for the server, or failed, is answered locally.
+    func applyCatalog() {
+        if isSearchMode { startSearch(query) }
+        render(animated: false)
+    }
+
+    // MARK: Recents
+
+    var catalog: [MapCatalogBuilding]? { MapData.shared.catalog.value }
+
+    /// Shown for an empty query in search mode; empty without a catalog to resolve against.
+    var recents: [MapRecentItem] {
+        guard isSearchMode, let catalog else { return [] }
+        return MapCatalogLogic.resolve(recentStore.recents, in: catalog)
+    }
+
+    func catalogBuilding(named name: String) -> MapCatalogBuilding? {
+        catalog.flatMap { MapCatalogLogic.building(named: name, in: $0) }
+    }
+
+    /// Recents are kept by building key, which only the catalog knows; without it nothing is recorded.
+    func recordRecent(building name: String) {
+        guard let building = catalogBuilding(named: name) else { return }
+        recentStore.add(.building(key: building.key))
+    }
+
+    func recordRecent(room: RoomItem) {
+        guard let building = catalogBuilding(named: room.building) else { return }
+        recentStore.add(.room(key: building.key, number: room.number))
+    }
+
+    func clearRecents() {
+        recentStore.clear()
+        render(animated: false)
+    }
+
+    /// Server search, used only while the catalog is not loaded.
     /// Waits 300ms after typing; only the latest query's response is used.
     func scheduleSearch(_ keyword: String, debounce: Bool = true) {
         invalidateSearch()
@@ -113,10 +193,7 @@ extension MapVC: UITableViewDataSource, UITableViewDelegate {
                 }
                 let results = MapSearchResults(buildings: MapSheetLogic.matchBuildings(keyword: keyword, in: found), rooms: rooms)
                 self.search = .done(results)
-                UIAccessibility.post(
-                    notification: .announcement,
-                    argument: String(format: String(localized: "map.c.results_summary"), results.buildings.count, results.rooms.count)
-                )
+                self.announce(results)
             } else {
                 self.search = .failed
             }
@@ -135,6 +212,10 @@ extension MapVC: UITableViewDataSource, UITableViewDelegate {
         case let .header(title, count, topPadding):
             let cell = tableView.dequeueReusableCell(withIdentifier: MapSectionHeaderCell.reuseIdentifier, for: indexPath)
             (cell as? MapSectionHeaderCell)?.configure(title: title, count: count, topPadding: topPadding)
+            return cell
+        case .recentsHeader:
+            let cell = tableView.dequeueReusableCell(withIdentifier: MapRecentsHeaderCell.reuseIdentifier, for: indexPath)
+            (cell as? MapRecentsHeaderCell)?.onClear = { [weak self] in self?.clearRecents() }
             return cell
         case let .building(building, selected, divider, isResult):
             let cell = tableView.dequeueReusableCell(withIdentifier: MapListRowCell.reuseIdentifier, for: indexPath)
@@ -176,8 +257,14 @@ extension MapVC: UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         switch rows[indexPath.row] {
-        case .building(let building, _, _, _): selectBuilding(building, moveCamera: true)
-        case .room(let room, _): selectResult(room)
+        // Search results and recents are remembered; the browse list is not.
+        case let .building(building, _, _, isResult):
+            if isResult { recordRecent(building: building.name) }
+            selectBuilding(building, moveCamera: true)
+        case .room(let room, _):
+            AnalyticsManager.logSelect(.mapSelectSearchResult, type: .listItem, name: room.name)
+            recordRecent(room: room)
+            selectResult(room)
         default: break
         }
     }

@@ -139,6 +139,7 @@ final class MapSheetView: UIView {
         tableView.accessibilityIdentifier = "map.sheet_list"
         tableView.register(MapListRowCell.self, forCellReuseIdentifier: MapListRowCell.reuseIdentifier)
         tableView.register(MapSectionHeaderCell.self, forCellReuseIdentifier: MapSectionHeaderCell.reuseIdentifier)
+        tableView.register(MapRecentsHeaderCell.self, forCellReuseIdentifier: MapRecentsHeaderCell.reuseIdentifier)
         tableView.register(MapSearchSkeletonCellView.self, forCellReuseIdentifier: MapSearchSkeletonCellView.reuseIdentifier)
         tableView.register(SearchEmptyCellView.self, forCellReuseIdentifier: SearchEmptyCellView.reuseIdentifier)
         addSubview(tableView)

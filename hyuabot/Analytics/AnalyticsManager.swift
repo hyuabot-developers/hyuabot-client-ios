@@ -46,6 +46,9 @@ enum AnalyticsScreen: String, CaseIterable {
     // Map
     case map
     case mapBuilding = "map_building"
+    case mapRooms = "map_rooms"
+    case mapIndoor = "map_indoor"
+    case mapRoute = "map_route"
     // Others
     case campus
     case commuterBus = "commuter_bus"
@@ -80,6 +83,8 @@ enum AnalyticsParameter {
 
 /// GA4 event name for a state view (empty, ended, suspended, error, permission denied) being shown.
 let analyticsEventEmptyStateShown = "empty_state_shown"
+/// A route between two buildings was worked out: a result, not a selection.
+let analyticsEventMapRouteFound = "map_route_found"
 
 let analyticsSchemaVersion = "2"
 
@@ -159,6 +164,11 @@ enum AnalyticsItem: String, CaseIterable {
 
     /// Map
     case mapSelectSearchResult = "map_select_search_result"
+    case mapOpenIndoor = "map_open_indoor"
+    case mapOpenRoute = "map_open_route"
+    case mapIndoorRouteFrom = "map_indoor_route_from"
+    case mapIndoorRouteTo = "map_indoor_route_to"
+    case mapSelectRoom = "map_select_room"
 
     // Setting
     case settingSelectCampus = "setting_select_campus"
@@ -234,6 +244,20 @@ enum AnalyticsManager {
             analyticsEventEmptyStateShown,
             parameters: emptyStateParameters(kind: kind, screen: screen)
         )
+    }
+
+    /// Logs `map_route_found` for a route that was found. `destinationID` is the building it leads to.
+    static func logRouteFound(destinationID: String) {
+        guard isCollectionEnabled else { return }
+        Analytics.logEvent(analyticsEventMapRouteFound, parameters: routeFoundParameters(destinationID: destinationID))
+    }
+
+    static func routeFoundParameters(destinationID: String) -> [String: Any] {
+        [
+            AnalyticsParameter.destinationID: destinationID,
+            AnalyticsParameter.sourceScreen: AnalyticsScreen.mapRoute.rawValue,
+            AnalyticsParameter.schemaVersion: analyticsSchemaVersion,
+        ]
     }
 
     static func emptyStateParameters(kind: StateKind, screen: AnalyticsScreen) -> [String: Any] {
