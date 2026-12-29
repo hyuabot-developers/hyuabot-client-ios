@@ -27,13 +27,54 @@ struct MapBuilding: Equatable, Hashable {
         self.init(name: building.name, latitude: building.latitude, longitude: building.longitude, url: building.url)
     }
 
+    init(_ building: MapCatalogBuilding) {
+        self.init(name: building.name, latitude: building.latitude, longitude: building.longitude, url: building.url)
+    }
+
     var guideURL: URL? { MapSheetLogic.guideURL(url) }
 }
 
-/// Search results inside the sheet: buildings whose name contains the query, then the rooms the server returned.
+extension RoomItem {
+    init(_ match: MapCatalogRoomMatch) {
+        self.init(
+            name: match.room.name,
+            number: match.room.number,
+            building: match.building.name,
+            latitude: match.building.latitude,
+            longitude: match.building.longitude
+        )
+    }
+}
+
+extension MapCatalogBuilding {
+    init(_ building: MapBuildingCatalogQuery.Data.Building) {
+        self.init(
+            seq: building.seq,
+            name: building.name,
+            latitude: building.latitude,
+            longitude: building.longitude,
+            url: building.url,
+            rooms: building.rooms.map { MapCatalogRoom(name: $0.name, number: $0.number) }
+        )
+    }
+}
+
+/// Search results inside the sheet: buildings whose name contains the query, then the matching rooms.
+/// A local search shows at most `MapCatalogLogic.roomLimit` rooms; `roomTotal` is the count in the header.
 struct MapSearchResults: Equatable {
     let buildings: [MapBuilding]
     let rooms: [RoomItem]
+    let roomTotal: Int
+
+    init(buildings: [MapBuilding], rooms: [RoomItem], roomTotal: Int? = nil) {
+        self.buildings = buildings
+        self.rooms = rooms
+        self.roomTotal = roomTotal ?? rooms.count
+    }
+
+    init(_ result: MapCatalogSearchResult) {
+        self.init(buildings: result.buildings.map(MapBuilding.init), rooms: result.rooms.map(RoomItem.init), roomTotal: result.roomTotal)
+    }
 
     var isEmpty: Bool { buildings.isEmpty && rooms.isEmpty }
 }
@@ -109,4 +150,22 @@ class MapData {
     static let shared = MapData()
     /// Buildings in the last fetched map region.
     let buildingResult = BehaviorRelay<[MapBuilding]>(value: [])
+    /// Every building with its rooms; nil until the first load succeeds. Kept for the process and refetched
+    /// once it is older than 24 hours. A failed refresh keeps the previous copy.
+    let catalog = BehaviorRelay<[MapCatalogBuilding]?>(value: nil)
+    private var catalogLoadedAt: Foundation.Date?
+    private var loadingCatalog = false
+
+    /// The Apollo store is in memory only, so the fetch always goes to the network.
+    func loadCatalogIfNeeded(now: Foundation.Date = Foundation.Date()) {
+        guard !loadingCatalog, MapCatalogLogic.needsRefresh(loadedAt: catalogLoadedAt, now: now) else { return }
+        loadingCatalog = true
+        Task {
+            let response = try? await Network.shared.client.fetch(query: MapBuildingCatalogQuery(), cachePolicy: .networkOnly)
+            loadingCatalog = false
+            guard let data = response?.data else { return }
+            catalogLoadedAt = now
+            catalog.accept(MapCatalogLogic.prepared(data.building.map(MapCatalogBuilding.init)))
+        }
+    }
 }
